@@ -4,6 +4,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/HexTTX/HexLM/sdk/go/termcrypto"
 	"hexlm/internal/kit"
 )
 
@@ -93,6 +94,16 @@ func (s *SharedStore) Remove(match Match) int {
 // List implements Store.
 func (s *SharedStore) List(match Match, now time.Time) []Session {
 	return s.current().List(match, now)
+}
+
+// CryptoSession returns the cached immutable session crypto state when backed by MemoryStore.
+func (s *SharedStore) CryptoSession(sessionID string) *termcrypto.Session {
+	if provider, ok := s.current().(interface {
+		CryptoSession(string) *termcrypto.Session
+	}); ok {
+		return provider.CryptoSession(sessionID)
+	}
+	return nil
 }
 
 // CountLive counts matching live sessions without cloning when the active store supports it.

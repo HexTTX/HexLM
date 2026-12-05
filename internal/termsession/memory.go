@@ -15,6 +15,8 @@ var ErrDuplicate = errors.New("terminal session already exists")
 
 type memoryEntry struct {
 	session Session
+	// crypto caches derived AEAD ciphers and response MAC key for this immutable SessionKey.
+	crypto *termcrypto.Session
 	// lastSeq is the last server-to-client sequence number handed out; 0 means none yet.
 	lastSeq uint64
 }
@@ -116,6 +118,7 @@ func (m *MemoryStore) Create(session Session, quota int, now time.Time) ([]Sessi
 	if session.SessionID == "" || session.EndUserID == "" {
 		return nil, errors.New("terminal session needs an ID and an identity")
 	}
+	crypto, _ := termcrypto.NewSession(session.SessionKey)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if _, exists := m.sessions[session.SessionID]; exists {
@@ -146,7 +149,7 @@ func (m *MemoryStore) Create(session Session, quota int, now time.Time) ([]Sessi
 			mine = mine[1:]
 		}
 	}
-	m.store(session)
+	m.store(session, crypto)
 	return displaced, nil
 }
 
@@ -155,6 +158,7 @@ func (m *MemoryStore) CreateSeated(session Session, seatCap int, now time.Time) 
 	if session.SessionID == "" || session.EndUserID == "" || session.OrganizationID == "" || session.ChainID == "" {
 		return nil, errors.New("seated terminal session needs an ID, an identity, an organization and a chain")
 	}
+	crypto, _ := termcrypto.NewSession(session.SessionKey)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if _, exists := m.sessions[session.SessionID]; exists {
@@ -176,13 +180,13 @@ func (m *MemoryStore) CreateSeated(session Session, seatCap int, now time.Time) 
 			displaced = append(displaced, clone(entry.session))
 		}
 	}
-	m.store(session)
+	m.store(session, crypto)
 	return displaced, nil
 }
 
 // store indexes a new session; the caller holds mu.
-func (m *MemoryStore) store(session Session) {
-	m.sessions[session.SessionID] = &memoryEntry{session: clone(session)}
+func (m *MemoryStore) store(session Session, crypto *termcrypto.Session) {
+	m.sessions[session.SessionID] = &memoryEntry{session: clone(session), crypto: crypto}
 	if m.byUser[session.EndUserID] == nil {
 		m.byUser[session.EndUserID] = map[string]struct{}{}
 	}
@@ -382,6 +386,17 @@ func (m *MemoryStore) List(match Match, now time.Time) []Session {
 		}
 	})
 	return out
+}
+
+// CryptoSession returns the pre-derived immutable crypto state for a live session, or nil if absent.
+func (m *MemoryStore) CryptoSession(sessionID string) *termcrypto.Session {
+	m.mu.RLock()
+	entry := m.sessions[sessionID]
+	m.mu.RUnlock()
+	if entry == nil {
+		return nil
+	}
+	return entry.crypto
 }
 
 // CountLive counts matching live sessions without allocating or cloning session keys.

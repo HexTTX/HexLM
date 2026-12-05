@@ -82,6 +82,22 @@ func (s *Server) session(x *exchange, sessionID string) (termsession.Session, []
 	return session, nil
 }
 
+func (s *Server) cachedCryptoSession(sessionID string) *termcrypto.Session {
+	if provider, ok := s.store().(interface {
+		CryptoSession(string) *termcrypto.Session
+	}); ok {
+		return provider.CryptoSession(sessionID)
+	}
+	return nil
+}
+
+func (s *Server) cryptoSession(session termsession.Session) (*termcrypto.Session, error) {
+	if cached := s.cachedCryptoSession(session.SessionID); cached != nil {
+		return cached, nil
+	}
+	return termcrypto.NewSession(session.SessionKey)
+}
+
 // heartbeat is the bypass for PING frames: signature, then a TTL refresh, with no replay entry
 // and no decryption. A replayed heartbeat can at most refresh the TTL once more.
 func (s *Server) heartbeat(x *exchange) []byte {
@@ -111,11 +127,15 @@ func (s *Server) heartbeat(x *exchange) []byte {
 		return x.reject(termv1.Status_STATUS_INTERNAL_ERROR, nil)
 	}
 	header := termwire.ResponseHeader{NonceEcho: x.req.Header.Nonce, SrvTime: UnixMilli(x.now)}
-	sig, err := termcrypto.ResponseMACForKey(session.SessionKey, header.SignedBytes(), payload)
-	if err != nil {
-		return x.reject(termv1.Status_STATUS_INTERNAL_ERROR, nil)
+	if cached := s.cachedCryptoSession(session.SessionID); cached != nil {
+		header.Signature = cached.ResponseMAC(header.SignedBytes(), payload)
+	} else {
+		sig, err := termcrypto.ResponseMACForKey(session.SessionKey, header.SignedBytes(), payload)
+		if err != nil {
+			return x.reject(termv1.Status_STATUS_INTERNAL_ERROR, nil)
+		}
+		header.Signature = sig
 	}
-	header.Signature = sig
 	return termwire.EncodeResponse(&header, payload)
 }
 
@@ -166,7 +186,7 @@ func (s *Server) daily(x *exchange) []byte {
 		return rejection
 	}
 
-	keys, err := termcrypto.NewSession(session.SessionKey)
+	keys, err := s.cryptoSession(session)
 	if err != nil {
 		return x.reject(termv1.Status_STATUS_INTERNAL_ERROR, nil)
 	}

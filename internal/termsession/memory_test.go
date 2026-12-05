@@ -352,7 +352,12 @@ func TestSetDefaultRestores(t *testing.T) {
 
 func TestMemoryStoreIndexedCountsAndLiveness(t *testing.T) {
 	store := NewMemoryStore()
-	mustCreate(t, store, testSession("s1", "u1", "c1", t0), 0)
+	s1 := testSession("s1", "u1", "c1", t0)
+	s1.SessionKey = make([]byte, termcrypto.SecretSize)
+	for i := range s1.SessionKey {
+		s1.SessionKey[i] = byte(i + 1)
+	}
+	mustCreate(t, store, s1, 0)
 	mustCreate(t, store, testSession("s2", "u1", "c2", t0.Add(time.Minute)), 0)
 	other := testSession("s3", "u1", "c3", t0.Add(2*time.Minute))
 	other.AppID = "line-2"
@@ -377,5 +382,20 @@ func TestMemoryStoreIndexedCountsAndLiveness(t *testing.T) {
 	}
 	if got := store.CountActiveSince(t0.Add(90*time.Second), now); got != 2 {
 		t.Fatalf("CountActiveSince(90s) = %d, want 2", got)
+	}
+	if cs := store.CryptoSession("s1"); cs == nil {
+		t.Fatal("CryptoSession returned nil for live valid session")
+	} else {
+		want, err := termcrypto.NewSession(s1.SessionKey)
+		if err != nil || !termcrypto.EqualMAC(cs.ResponseMAC([]byte("ping")), want.ResponseMAC([]byte("ping"))) {
+			t.Fatal("cached CryptoSession MAC did not match freshly derived session")
+		}
+	}
+	if cs := store.CryptoSession("s2"); cs != nil {
+		t.Fatal("CryptoSession must stay nil for non-32-byte test key")
+	}
+	store.EndOne("s1", EndLoggedOut, now)
+	if cs := store.CryptoSession("s1"); cs != nil {
+		t.Fatal("CryptoSession must return nil once session ends")
 	}
 }
