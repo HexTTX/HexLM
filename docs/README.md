@@ -8,7 +8,7 @@
 
 - API 分组与入口说明
 - 认证方式与响应约定
-- 管理端、客户端、代理端和云服务接口概览
+- 管理端、终端协议、代理端和云服务接口概览
 - 内置接口文档入口说明
 
 ### 2. 部署文档 ([DEPLOYMENT.md](DEPLOYMENT.md))
@@ -75,8 +75,8 @@
 
 ### 11. 容量压测 ([CAPACITY_TESTING.md](CAPACITY_TESTING.md))
 
-- 真实客户端协议压测方法与安全前提
-- 已测的轻量协议鉴权、注册和在线会话阶梯结果
+- 历史 `/client` 协议压测方法与安全前提（供 `/term` 新压测脚本参考）
+- 3.6.x 历史鉴权、注册和在线会话阶梯基线结果
 - 目标机资源采样和结果解读边界
 
 ### 12. 代码签名工具 ([CODE_SIGNING.md](CODE_SIGNING.md))
@@ -85,9 +85,30 @@
 - 给版本签升级清单并交给后台
 - 本地核验与私钥保管
 
+### 13. 审计日志留存与清理 ([AUDIT_LOG_RETENTION.md](AUDIT_LOG_RETENTION.md))
+
+- 登录日志留存策略与索引
+- 定时清理、分批删除、过期设备链回收与 SQLite 空间回收
+
+### 14. 发布与构建说明 ([RELEASE.md](RELEASE.md) / [RELEASE_NOTES_GUIDE.md](RELEASE_NOTES_GUIDE.md))
+
+- 发布前预检、二进制与容器镜像构建及校验流程
+- GitHub Release 英文说明编写规范（模板位于 `docs/releases/`）
+
+### 15. 前端工程与测试 ([browser-support.md](browser-support.md) / [performance-testing.md](performance-testing.md))
+
+- 浏览器兼容基线（[browser-support.md](browser-support.md)）
+- 性能与压测说明（[performance-testing.md](performance-testing.md)）
+- 前端长驻视图资源与请求生命周期（[frontend/resource-lifecycle.md](frontend/resource-lifecycle.md)）
+- 跨引擎视觉回归测试（[frontend/cross-engine-visual-regression.md](frontend/cross-engine-visual-regression.md)）
+
+### 16. 仓库协作自动化 ([ISSUE_BOT.md](ISSUE_BOT.md))
+
+- Issue 分拣与自动化协作说明
+
 ## 快速开始
 
 1. 新用户先阅读根目录 [README.md](../README.md) 或 [README.zh-CN.md](../README.zh-CN.md)。
 2. 部署前阅读 [DEPLOYMENT.md](DEPLOYMENT.md) 和 [CONFIGURATION.md](CONFIGURATION.md)。
 3. 开发前阅读 [ARCHITECTURE.md](ARCHITECTURE.md)、[ACCESS_CONTROL.md](ACCESS_CONTROL.md) 和 [CONTRIBUTING.md](CONTRIBUTING.md)。
-4. 对接客户端或后台接口时阅读 [API.md](API.md)。
+4. 对接终端协议或后台接口时阅读 [API.md](API.md)。

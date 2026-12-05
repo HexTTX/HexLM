@@ -64,13 +64,13 @@ HexLM 属于典型的**混合负载授权与云控服务**，不同业务路径�
 
 ## 四、典型机型能力对照（SQLite + 内存缓存单机）
 
-> 以下均假设**已开启 180s 长连接复用**，且按各机型合理配置了 `GOMEMLIMIT`、`ADMISSION_ARGON2_POOL`、`RATE_LIMIT_MEMORY_MAX_ENTRIES` 与 SQLite `cache_size`。
+> 以下均假设**已开启 180s 长连接复用**，且按各机型合理配置了 `HEXLM_GOMEMLIMIT`（映射为容器 `GOMEMLIMIT`）、`ADMISSION_ARGON2_POOL`、`RATE_LIMIT_MEMORY_MAX_ENTRIES` 与 SQLite `cache_size`。
 
 ### 推荐参数配置
 
 | 参数 | 入门：`1C1G-30G-3Mbps-200G` | 机型 A：`2C2G-50G-5Mbps-400G` | 机型 B：`4C4G-40G-3Mbps-300G` |
 |---|---|---|---|
-| `HEXLM_MEM_LIMIT` / `GOMEMLIMIT` | `512m` / `420MiB`（或默认 `384m` / `320MiB`） | `1400m` / `1200MiB` | `3000m` / `2600MiB` |
+| `HEXLM_MEM_LIMIT` / `HEXLM_GOMEMLIMIT`（容器 `GOMEMLIMIT`） | `512m` / `420MiB`（或默认 `384m` / `320MiB`） | `1400m` / `1200MiB` | `3000m` / `2600MiB` |
 | `ADMISSION_ARGON2_POOL` | `2` | `4` | `8` |
 | `RATE_LIMIT_MEMORY_MAX_ENTRIES` | `16384` | `65536` | `65536` |
 | SQLite `cache_size`（写池） | `-20000`（~20 MiB） | `-65536`（~64 MiB） | `-131072`（~128 MiB） |

@@ -2,9 +2,9 @@
 
 本文档说明 `1C1G + SQLite + 内存缓存` 轻量部署的合理承载边界。这里的用户量指注册用户规模，不等同于同时在线人数，更不等同于 HTTP 并发请求数。
 
-> 重要：下述注册用户区间是基于当前运行策略和容量告警阈值的工程估算，不是注册用户规模的 SLA 承诺。已完成两轮真实 HTTPS k6 阶梯压测：**2026-07-15（3.6.x，lightweight 轻量协议，短时）** 与 **2026-08-30（3.7.5，plain 协议 v2 HMAC 签名，2000 在线会话、60-1024 QPS 分档 + 注册风暴 + 30min soak，详见 `OpenSpec/Pressure Test Report.md`）**。本文档以 2026-08-30 复测为准，旧测保留作 3.6.x 基线对照；压测不能替代真实工作日业务比例下的长时容量验证。
+> 重要：下述注册用户区间是基于当前运行策略和容量告警阈值的工程估算，不是注册用户规模的 SLA 承诺。已完成两轮真实 HTTPS k6 阶梯压测：**2026-07-15（3.6.x，lightweight 轻量协议，短时）** 与 **2026-08-30（3.7.5，plain 协议 v2 HMAC 签名，2000 在线会话、60-1024 QPS 分档 + 注册风暴 + 30min soak）**。本文档保留这两轮历史基线对照；压测不能替代真实工作日业务比例下的长时容量验证。
 
-> 协议变更：两轮压测测的都是已经移除的 JSON 客户端协议（`/client`）。新终端协议上线后要按新协议重测；在那之前，本文的数字只作量级参考，“前提条件”里关于 SDK 调用方式的几条也要随新协议改写。
+> 协议变更：两轮压测测的都是已经移除的 JSON 客户端协议（`/client`）。当前 `v3.8.1` 已切换至二进制终端协议 `/term`（默认 120s 心跳、SQLite WAL 读写分离、180s 长连接复用）；现代机型的工程评估与选型请以 [CAPACITY_ASSESSMENT.md](CAPACITY_ASSESSMENT.md) 为准，本文的历史压测数据仅作量级参考，正式上线前应按新协议重测。
 
 ## 结论
 
@@ -28,7 +28,7 @@
 | 心跳鉴权 | 40 RPS、100% 成功、P95 113.7ms | 已证明至少 40 RPS，尚未测得上限 |
 | 注册写入 | 1 TPS 为 100%；3-5 TPS 已在成功率阈值附近；10 TPS 为 95.33% | 单 IP 防刷以外的服务写入能力暂按不高于 1 TPS 规划 |
 
-在超过 400 会话的短时样本中同时观察到 SQLite 写繁忙、容量保护告警和心跳 401；这些信号不足以证明 401 由 SQLite 引起。排查必须记录 `runtime.sqlite_capacity` 的 `code`、heartbeat diagnostics 的 `stage/reason` 与数据库连接池等待数据。无论归因结果如何，原有“峰值在线 500-800”的升级观察线都不应被视为当前配置下的稳定承诺。
+在超过 400 会话的短时样本中同时观察到 SQLite 写繁忙、容量保护告警和心跳 401；这些信号不足以证明 401 由 SQLite 引起。排查应记录 `runtime.sqlite_capacity` 的 `code`、数据库连接池等待数据与服务端日志。无论归因结果如何，原有“峰值在线 500-800”的升级观察线都不应被视为当前配置下的稳定承诺。
 
 ### 已测运行边界（2026-08-30，hexlm 3.7.5 复测）
 
@@ -73,7 +73,7 @@
 
 ## 应用容器内存上限
 
-SQLite production Compose 的 `HEXLM_MEM_LIMIT` 默认值为 `384m`，限制 `hexlm` 应用容器；嵌入式 SQLite 的 pager/page cache 与应用同在该 cgroup 内，会计入这个上限。该 `embedded-micro` 档仅面向 1C1G，保持 Redis 禁用和一个后台 worker；它不为外部数据库、Redis 或宿主机设置独立限制，也不是本节容量结论的 SLA。达到 cgroup 上限时 Docker 可能终止应用容器，并按既有 `unless-stopped` 策略尝试恢复。
+SQLite production Compose 的 `HEXLM_MEM_LIMIT` 默认值为 `384m`，限制 `hexlm` 应用容器，并默认联动配置 `HEXLM_GOMEMLIMIT=320MiB`（映射到容器内 `GOMEMLIMIT`）、`ADMISSION_ARGON2_POOL=2` 与 `RATE_LIMIT_MEMORY_MAX_ENTRIES=16384`；嵌入式 SQLite 的 pager/page cache 与应用同在该 cgroup 内，会计入这个上限。该 `embedded-micro` 档仅面向 1C1G，保持 Redis 禁用和一个后台 worker；它不为外部数据库、Redis 或宿主机设置独立限制，也不是本节容量结论的 SLA。达到 cgroup 上限时 Docker 可能终止应用容器，并按既有 `unless-stopped` 策略尝试恢复。
 
 应用 RSS 持续接近该限制、内存缓存持续处于压力线、宿主机频繁换页或出现重启循环时，应扩容、降低缓存压力或迁移到外部数据库和 Redis；不要仅通过无限提高 `HEXLM_MEM_LIMIT` 掩盖问题。
 
@@ -100,8 +100,7 @@ SQLite production Compose 的 `HEXLM_MEM_LIMIT` 默认值为 `384m`，限制 `he
 
 - API P95/P99 延迟，按登录、心跳、verify、access decision、扣点分组。
 - SQLite locked/busy 错误、慢查询次数和写事务耗时。
-- 管理员运行时指标中的数据库连接池 `WaitCount`、`WaitDurationMS`、`InUse`、`Idle` 与 SQLite lock conflict；必须与 k6 窗口同时间采集。
-- 管理员运行时指标中的 heartbeat diagnostics `stage/reason` 分布；401 必须先按认证或会话阶段归类。
+- 管理员运行时指标（`/api/v1/system/runtime-stats`）中的数据库连接池 `WaitCount`、`WaitDurationMS`、`InUse`、`Idle`、SQLite lock conflict 与内存/GC 采样；必须与压测窗口同时间采集（旧 `/client` 协议的 `heartbeat_diagnostics` 已随旧协议移除）。
 - `GetMemoryCachePressureStats` 暴露的通用缓存压力。
 - 在线 session 数、每分钟心跳数、每分钟登录数。
 - CPU、RSS、磁盘 I/O 和可用内存。
@@ -112,7 +111,7 @@ SQLite 轻量模式启动后会定期采集 `runtime.sqlite_capacity` 指标并�
 
 | Guardrail | 默认阈值 | 含义 | 处理建议 |
 | --- | ---: | --- | --- |
-| `online_sessions` | 800 | `status = online` 的 session 行数接近轻量模式上限 | 检查 SDK 心跳间隔、登录峰值和陈旧 session 清理 |
+| `online_sessions` | 800 | 终端会话存储（`termsession.Default()`，内存/Redis）中最近 `2 × 心跳间隔`（默认 240s）内活跃的在线会话数接近轻量模式上限 | 检查终端心跳间隔、登录峰值和会话过期窗口 |
 | `memory_cache_usage` | 80% | 通用内存缓存接近 LRU 淘汰压力线 | 启用 Redis，或降低热点缓存、认证 nonce、会话状态对内存的占用 |
 
 这些告警不是硬性熔断。它们表示轻量部署已经进入需要观察或升级的区间：短时触发可先确认业务峰值；持续触发应按“升级触发条件”规划 Redis、外部数据库或更高规格机器。

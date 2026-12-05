@@ -15,18 +15,21 @@ cannot update detached state.
 - `SystemStatus.vue` owns metrics, services, and profile hydration controllers.
   Each response checks the component-active guard before updating stores or
   status data. Its metrics and services intervals are stopped on unmount.
-- `SessionMonitor.vue` owns the bind-device and session-list controllers.
-  Bind-device requests use a sequence guard when the selected app changes;
-  session requests use a sequence guard for filters, refreshes, and app changes.
-  The refresh interval and resize listener are removed on unmount.
+- `SessionMonitor.vue` guards session-list requests with `useLatestAppRequest`
+  so late responses from previous apps, filters, or pages are ignored, and
+  checks the active app ID when loading version filter options. Auto-refresh
+  runs through `useSafeTimers().setSafeInterval` (automatically cleared on
+  unmount), and responsive table/card switching uses VueUse `useMediaQuery`.
 
 ## Cancellation Rules
 
-Axios receives the owner controller's `signal` together with the existing URL
-and parameters. Abort errors (`ERR_CANCELED` or an aborted signal) return
-silently: they do not toast, log browser errors, clear valid cached data, or
-replace a view with an error state. Genuine request failures continue through
-the existing error UI and logging paths.
+`DashboardOverview.vue` and `SystemStatus.vue` pass each owner controller's
+`signal` to Axios alongside the URL and parameters. Abort errors (`ERR_CANCELED`
+or an aborted signal) return silently: they do not toast, log browser errors,
+clear valid cached data, or replace a view with an error state. `SessionMonitor.vue`
+uses `useLatestAppRequest` sequence/app tokens and `useSafeTimers` cleanup
+instead of Axios `AbortController` signals. Across all three views, genuine
+request failures continue through the existing error UI and logging paths.
 
 ## Validation
 
@@ -37,6 +40,8 @@ npm run test -- --run src/views/dashboard/DashboardOverview.test.ts src/views/sy
 npm run build
 ```
 
-The focused tests assert URL/parameter contracts, Axios signals, unmount aborts,
-late-response guards, silent cancellation, stale-data behavior, and genuine
-failure behavior.
+The `DashboardOverview` and `SystemStatus` tests assert URL/parameter contracts,
+Axios signals, unmount aborts, late-response guards, silent cancellation, and
+genuine failure behavior; `SessionMonitor.test.ts` covers URL/parameter
+contracts, stale-response ignoring on app/filter switches, stale-data banners,
+auto-refresh timer lifecycle, and disconnect/error flows.

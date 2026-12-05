@@ -2,14 +2,14 @@
 
 HexLM capacity testing uses the real client protocol through Caddy HTTPS. The k6 suite, its environment file, generated accounts, and result data intentionally remain in the Git-local `.local/k6/` directory.
 
-> The workloads and the reference run below drove the former JSON client API (`/client`), which has been removed. They will be rewritten and re-measured for the new terminal protocol; until then the numbers are a historical baseline.
+> The workloads and the reference run below drove the former JSON client API (`/client`), which has been removed. They are retained as an archived 3.6.x historical baseline and must be rewritten for the current binary terminal protocol (`/term`); for current `v3.8.1` single-node sizing and resource budgets, see [CAPACITY_ASSESSMENT.md](CAPACITY_ASSESSMENT.md) and [SINGLE_NODE_CAPACITY.md](SINGLE_NODE_CAPACITY.md).
 
 ## Prerequisites
 
 - Use an isolated server whose SQLite data may be reset.
 - Enable `APP_ENV=pressure_test` only for the test container and configure an explicit client rate and burst.
 - Limit any reverse-proxy exception to the fixed test-runner source IP.
-- Create a dedicated application for each encryption mode. Do not place version keys, session tokens, passwords, or generated account pools in Git.
+- Create a dedicated application line for the test workload. Do not place version keys, session tokens, passwords, or generated account pools in Git.
 - Start the target sampler before k6. It records container CPU, memory, PIDs, SQLite lock logs and, when supplied with an administrator credential, database runtime metrics.
 
 ## Workloads
@@ -42,7 +42,7 @@ Interpretation:
 
 - The 40 RPS authorization tiers prove a short-hold lower bound, not an authorization ceiling.
 - Registration is a SQLite write path. One TPS was stable in this run; three to five TPS were already at the error threshold, and ten TPS was unstable.
-- Four hundred active sessions is the current recommended operating boundary. Five hundred and six hundred sessions produced increasing heartbeat failures, SQLite write-busy delays, and capacity guardrail warnings.
+- Four hundred active sessions was the archived 3.6.x `/client` baseline operating boundary in this run (superseded by the 2026-08-30 retest in [SINGLE_NODE_CAPACITY.md](SINGLE_NODE_CAPACITY.md) and the current `/term` estimates in [CAPACITY_ASSESSMENT.md](CAPACITY_ASSESSMENT.md)). Five hundred and six hundred sessions in this 3.6.x run produced increasing heartbeat failures, SQLite write-busy delays, and capacity guardrail warnings.
 - Registration capacity above is measured with the temporary pressure-test override. Production keeps the per-IP registration anti-abuse limit and must not be interpreted as accepting these rates from one public IP.
 
 ### Target Sampling
@@ -59,4 +59,4 @@ The target sampler collected 282 samples at roughly three-second intervals over 
 
 Stop or mark a tier invalid when non-expected failures occur, SQLite locked/busy conflicts grow, database pool wait time rises continuously, CPU remains above 70 percent, or container memory exceeds 80 percent of its limit.
 
-The stable capacity is the highest tier that remains below all stop conditions for its full hold period, reduced by a 30 percent operating reserve. Report the proxy limit, application rate limit, encryption mode, cache backend, SQLite settings, and host resource limits alongside every result.
+The stable capacity is the highest tier that remains below all stop conditions for its full hold period, reduced by a 30 percent operating reserve. Report the proxy limit, application rate limit, protocol/transport configuration, cache backend, SQLite settings, and host resource limits alongside every result.

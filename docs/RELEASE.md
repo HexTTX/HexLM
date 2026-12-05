@@ -39,7 +39,7 @@ Keep these files synchronized before release owner review:
 | Release workflow | `.github/workflows/release.yml` |
 | SDK version | `sdk/go/hexlm/config.go`, `sdk/cpp/src/session/client.h`, `sdk/cpp/CMakeLists.txt`, `sdk/csharp/src/HexLM.Sdk/HexLM.Sdk.csproj`, `sdk/python/src/hexlm/__init__.py` |
 
-`TestReleaseFactsStayInSync` verifies the runtime version, frontend version, bundled changelog, public changelog, OpenSpec anchor, and single `latest` tag invariant. `TestSDKVersionsAgree` verifies that the five SDK version declarations match.
+`TestReleaseFactsStayInSync` verifies the runtime version, frontend version, example app version, assets helper reference, bundled changelog, public changelog, and single `latest` tag invariant. `TestSDKVersionsAgree` verifies that the five SDK version declarations match.
 
 ## SDK Archives
 
