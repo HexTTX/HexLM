@@ -973,7 +973,7 @@ func DefaultConfig() *Config {
 			},
 		},
 		Preflight:  PreflightConfig{Bypass: false, BypassReason: ""},
-		App:        AppConfig{Name: "HexLM", Version: "3.8.2", Environment: "production", PublicBaseURL: "", IDPrefix: "Hex", Defaults: AppDefaults{LoginMode: "account,card", BillingMode: "time", Status: "active", MarketEnabled: true, MarketAllowRefund: false, PromotionEnabled: true, AgentEnabled: true, CloudEnabled: true}},
+		App:        AppConfig{Name: "HexLM", Version: "3.8.3", Environment: "production", PublicBaseURL: "", IDPrefix: "Hex", Defaults: AppDefaults{LoginMode: "account,card", BillingMode: "time", Status: "active", MarketEnabled: true, MarketAllowRefund: false, PromotionEnabled: true, AgentEnabled: true, CloudEnabled: true}},
 		Password:   PasswordConfig{MinLength: 8, BcryptCost: 10, KdfMemory: DefaultKdfMemoryMiB, KdfTime: DefaultKdfTime, RequireUpper: true, RequireLower: true, RequireDigit: true, RequireSpecial: false},
 		Admin:      AdminConfig{},
 		CardIssue:  CardIssueConfig{TrialCap: DefaultTrialCap},
@@ -1916,7 +1916,7 @@ func GetAppVersion() string {
 	if cfg != nil {
 		return cfg.App.Version
 	}
-	return "3.8.2"
+	return "3.8.3"
 }
 
 // GetAppEnvironment 获取应用环境

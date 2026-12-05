@@ -129,7 +129,7 @@ default_release_tag() {
     printf '%s' "$version"
     return
   fi
-  printf 'v3.8.2'
+  printf 'v3.8.3'
 }
 
 backup_existing_env() {

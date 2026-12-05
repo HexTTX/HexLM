@@ -1,9 +1,33 @@
 [
   {
+    "id": "3.8.3",
+    "version": "3.8.3",
+    "date": "2026-12-05",
+    "tag": "latest",
+    "changes": [
+      {
+        "type": "fix",
+        "desc": "修复安装向导完成并热切换配置时覆盖进程实际监听端口、反代与运行时预算参数的问题，并在安装完成后自动加载 ip2region 归属地库、写入当前构建版本号，消除安装后未重启导致的「服务中断」误报与「未知地区」显示。"
+      },
+      {
+        "type": "fix",
+        "desc": "修复管理台账户「会话详情」隐藏来源 IP 原文的问题，完整展示 IP [归属地]；同时根据浏览器 User-Agent 自动识别并填充 Chrome / Windows、Edge / Windows 等设备信息，替代原来的「未知设备」。"
+      },
+      {
+        "type": "fix",
+        "desc": "修复生产环境严格 CSP（script-src 'self'）拦截内联脚本时导致浏览器标签页缺少站点图标的问题，应用挂载时自动补建并同步主题色 SVG 图标。"
+      },
+      {
+        "type": "fix",
+        "desc": "Docker 镜像发布同时推送 X.Y.Z 与 vX.Y.Z 双标签以对齐部署模板；GitHub Release 工作流未配置自定义 RELEASE_TOKEN 时自动回退使用内置 GITHUB_TOKEN；修复系统 Webhook 调度器启动日志格式串笔误。"
+      }
+    ]
+  },
+  {
     "id": "3.8.2",
     "version": "3.8.2",
     "date": "2026-12-05",
-    "tag": "latest",
+    "tag": "stable",
     "changes": [
       {
         "type": "fix",
