@@ -91,14 +91,14 @@ describe('SonarQube new-code regressions', () => {
     expect(workflow).toContain("sonar_javascript_lcov='frontend/coverage/lcov.info,coverage/node-scripts.lcov'")
     expect(workflow).toContain('-Dsonar.javascript.lcov.reportPaths="$sonar_javascript_lcov"')
     expect(workflow).toContain('-Dsonar.go.coverage.reportPaths=coverage.out')
-    expect(workflow).toContain("-Dsonar.exclusions='frontend/public/fonts/**'")
+    expect(workflow).toContain("-Dsonar.exclusions='frontend/public/fonts/**,sdk/cpp/third_party/**'")
   })
 
   it('classifies test-only files outside production coverage', () => {
     const workflow = readRepositorySource('.gitea/workflows/sonarqube.yml')
 
     expect(workflow).toContain('-Dsonar.tests=.')
-    expect(workflow).toContain("sonar_test_inclusions='**/*_test.go,frontend/e2e/**/*.ts,frontend/src/**/*.test.ts,frontend/src/test/**/*.ts,scripts/**/*.test.mjs'")
+    expect(workflow).toContain("sonar_test_inclusions='**/*_test.go,frontend/e2e/**/*.ts,frontend/src/**/*.test.ts,frontend/src/test/**/*.ts,scripts/**/*.test.mjs,sdk/cpp/tests/**,sdk/csharp/tests/**,sdk/python/tests/**'")
     expect(workflow).toContain('-Dsonar.test.inclusions="$sonar_test_inclusions"')
     expect(workflow).not.toContain('sonar.coverage.exclusions')
   })

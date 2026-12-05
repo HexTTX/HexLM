@@ -47,8 +47,6 @@ redis:
     addr: localhost:6379
     password: ""
     db: 0
-    default_expiration: 3600
-    peak_expiration: 172800
 # 部署形态与 Redis 熔断：没开 Redis 一律单机；开了 Redis 时 shape 缺省为 multi，
 # Redis 断了只报暂时不可用、不切内存；写 single 才在等满 breaker_wait_seconds 后切内存。
 # 写 multi 却没开 Redis 拒绝启动。Redis 请配 maxmemory-policy noeviction。
@@ -78,9 +76,6 @@ rate_limit:
     login:
         requests: 5
         burst: 10
-    api:
-        requests: 100
-        burst: 200
 logging:
     enabled: true
     level: info
@@ -141,13 +136,9 @@ app:
         agent_enabled: true
         cloud_enabled: true
 password:
-    min_length: 8
+    # 账号密码策略固定为 8-16 位且包含大小写字母与数字；下方配置控制哈希强度。
     # 新生成密码的 bcrypt cost；缺省或非法值使用 10。
     bcrypt_cost: 10
-    require_upper: true
-    require_lower: true
-    require_digit: true
-    require_special: false
     # 终端用户口令的 Argon2id 内存（MiB，8-1024）与迭代次数（1-10）；缺省或越界取 32 与 3。
     kdf_memory: 32
     kdf_time: 3

@@ -71,7 +71,7 @@ body:
       label: 环境信息
       value: |
         - HexLM 版本或 commit：
-        - 部署方式：Docker SQLite / Docker MySQL / 源码运行 / 其他
+        - 部署方式：Docker SQLite / Docker MySQL / Docker PostgreSQL / 外置数据库 / 源码运行 / 其他
         - 操作系统：
         - 浏览器（前端问题填写）：
         - 数据库：

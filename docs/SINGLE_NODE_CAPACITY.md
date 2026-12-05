@@ -51,16 +51,15 @@
 
 ## 前提条件
 
-这个容量区间依赖以下服务端和 SDK 行为同时成立：
+当前 `/term` 协议与轻量部署容量边界依赖以下服务端和 SDK 行为同时成立（历史 2026-08 归档压测基于旧 `/client` 60s 心跳，仅作下界参考）：
 
-- 心跳接口只做 liveness，不扣余额、不返回余额。
-- 心跳数据库写入已降频，缓存命中时不会每次心跳都写 `last_heartbeat_at`。
-- SDK 按 `next_heartbeat` 调度心跳，常规间隔不低于 60 秒。
-- SDK 按 `verify_interval` 做低频兜底校验，不固定 30 秒轮询 `/client/verify`。
-- SDK 对 `/client/access/decision` 采用事件触发，而不是固定轮询。
-- SQLite 使用 WAL、busy timeout、受控连接池和合理 cache size。
+- 心跳帧（`FLAG_PING`）只做 liveness，不扣余额、不返回完整权益负载。
+- 终端会话活跃时间保存在 `termsession` 内存/Redis 热态中，心跳热路径不写 SQLite。
+- SDK 按服务端下发的 `heartbeat_interval`（默认 `120s`）加 ±10% 抖动调度心跳，并复用 HTTP/2 / HTTP/1.1 Keep-Alive（`180s` 空闲超时）。
+- 业务动作按事件触发发送日常加密帧，不在后台做高频无意义轮询。
+- SQLite 使用 WAL、`busy_timeout`、单写连接池与合理的 `cache_size`。
 
-如果任一条件不成立，尤其是 SDK 固定轮询 verify/access decision，注册用户临界值应按 1,000-3,000 重新评估。
+如果客户端关闭长连接复用或改为短周期高频轮询，实际并发容量应显著向下修正。
 
 ## 瓶颈
 
@@ -98,7 +97,7 @@ SQLite production Compose 的 `HEXLM_MEM_LIMIT` 默认值为 `384m`，限制 `he
 
 轻量部署至少应观察：
 
-- API P95/P99 延迟，按登录、心跳、verify、access decision、扣点分组。
+- `/term` 协议 P95/P99 延迟，按首次认证（`FirstAuth`）、会话重建（`Reissue`）、心跳（`Ping`）与业务动作（如扣点/查变量/发版检查）分组。
 - SQLite locked/busy 错误、慢查询次数和写事务耗时。
 - 管理员运行时指标（`/api/v1/system/runtime-stats`）中的数据库连接池 `WaitCount`、`WaitDurationMS`、`InUse`、`Idle`、SQLite lock conflict 与内存/GC 采样；必须与压测窗口同时间采集（旧 `/client` 协议的 `heartbeat_diagnostics` 已随旧协议移除）。
 - `GetMemoryCachePressureStats` 暴露的通用缓存压力。

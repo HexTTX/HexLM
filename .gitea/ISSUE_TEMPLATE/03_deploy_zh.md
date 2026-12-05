@@ -16,6 +16,8 @@ labels: "type/deploy"
 
 - [ ] Docker SQLite
 - [ ] Docker MySQL
+- [ ] Docker PostgreSQL
+- [ ] 外置数据库 (docker-compose.external.yml)
 - [ ] 源码运行
 - [ ] 其他：
 

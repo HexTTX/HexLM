@@ -257,14 +257,14 @@ jobs:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
           SONAR_HOST_URL: ${{ secrets.SONAR_HOST_URL }}
         run: |
-          sonar_test_inclusions='**/*_test.go,frontend/e2e/**/*.ts,frontend/src/**/*.test.ts,frontend/src/test/**/*.ts,scripts/**/*.test.mjs'
+          sonar_test_inclusions='**/*_test.go,frontend/e2e/**/*.ts,frontend/src/**/*.test.ts,frontend/src/test/**/*.ts,scripts/**/*.test.mjs,sdk/cpp/tests/**,sdk/csharp/tests/**,sdk/python/tests/**'
           sonar_javascript_lcov='frontend/coverage/lcov.info,coverage/node-scripts.lcov'
           sonar-scanner \
             -Dsonar.projectKey=HexLM \
             -Dsonar.sources=. \
             -Dsonar.tests=. \
             -Dsonar.test.inclusions="$sonar_test_inclusions" \
-            -Dsonar.exclusions='frontend/public/fonts/**' \
+            -Dsonar.exclusions='frontend/public/fonts/**,sdk/cpp/third_party/**' \
             -Dsonar.javascript.lcov.reportPaths="$sonar_javascript_lcov" \
             -Dsonar.go.coverage.reportPaths=coverage.out
 

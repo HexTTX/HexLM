@@ -54,6 +54,7 @@ copies of the templates:
 ```bash
 caddy fmt --diff hexlm-caddy-validation.Caddyfile
 caddy validate --config hexlm-caddy-validation.Caddyfile
+# hexlm.conf is an http{} include fragment; wrap it in an events{} + http{ include ...; } test file for standalone nginx -t.
 nginx -t -c hexlm-nginx-validation.conf
 curl -I --compressed https://example.invalid/assets/app-<hash>.js
 curl -I -H 'Accept-Encoding: identity' https://example.invalid/assets/app-<hash>.js

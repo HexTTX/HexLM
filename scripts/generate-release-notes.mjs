@@ -119,10 +119,22 @@ export function resolveGitExecutable() {
 	if (configured && path.isAbsolute(configured)) {
 		return configured;
 	}
-	if (process.platform === "win32") {
-		return String.raw`C:\Program Files\Git\cmd\git.exe`;
-	}
-	return "/usr/bin/git";
+	const binaryName = process.platform === "win32" ? "git.exe" : "git";
+	const pathDirs = (process.env.PATH || "").split(path.delimiter).filter(Boolean);
+	const pathCandidates = pathDirs.map((dir) => path.join(dir, binaryName));
+	const defaults =
+		process.platform === "win32"
+			? [
+					...[process.env.ProgramW6432, process.env.ProgramFiles]
+						.filter(Boolean)
+						.map((dir) => path.join(dir, "Git", "cmd", "git.exe")),
+					String.raw`C:\Program Files\Git\cmd\git.exe`,
+				]
+			: ["/usr/bin/git", "/usr/local/bin/git"];
+	const found = [...pathCandidates, ...defaults].find((candidate) =>
+		fs.existsSync(candidate),
+	);
+	return found || defaults[defaults.length - 1];
 }
 
 function findRelease(targetVersion) {

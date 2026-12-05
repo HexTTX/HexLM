@@ -26,7 +26,9 @@ jobs:
         uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
-          cache-dependency-path: go.sum
+          cache-dependency-path: |
+            go.sum
+            sdk/go/go.sum
 
       - name: Set up Node.js
         uses: actions/setup-node@v6
@@ -45,7 +47,9 @@ jobs:
         run: go install golang.org/x/vuln/cmd/govulncheck@latest
 
       - name: Run govulncheck
-        run: govulncheck ./...
+        run: |
+          govulncheck ./...
+          (cd sdk/go && govulncheck ./...)
 
   frontend-security:
     name: frontend Dependency Audit

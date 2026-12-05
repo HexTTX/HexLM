@@ -139,7 +139,7 @@ docker compose --env-file .env -f deploy/compose/docker-compose.sqlite.local.yml
 升级镜像部署（或直接重跑 `bash deploy/deploy.sh`，自动保留密钥、执行迁移并支持回滚）：
 
 ```bash
-# 1. 将 .env 中的 HEXLM_IMAGE 更新为目标版本标签（例如 v3.8.1）
+# 1. 将 .env 中的 HEXLM_IMAGE 更新为目标版本标签（例如 v3.8.3）
 docker compose --env-file .env -f deploy/compose/docker-compose.yml pull
 # 2. 生产默认关闭 DB_AUTO_MIGRATE，启动新版本前须先执行版本化迁移
 docker compose --env-file .env -f deploy/compose/docker-compose.yml --profile migration run --rm dbmigrate

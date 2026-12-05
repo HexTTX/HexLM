@@ -32,12 +32,13 @@
 
 | 变量名 | 必填 | 默认值 | 说明 |
 | :--- | :--- | :--- | :--- |
-| `CPA_API_KEY` | 是 | - | 大模型 API 密钥（可填写 OpenAI Key 或 CPA 代理 Key） |
+| `CPA_API_KEY` | 是 | - | 大模型 API 密钥（可填写 OpenAI Key 或 CPA 代理 Key；兼容 `OPENAI_API_KEY` 兜底） |
 | `GIT_TOKEN` | 是 | - | 具备 Issue 写入/修改权限的 GitHub Token 或 Forgejo Token |
 | `FORGEJO_URL` | 是 (仅自建端) | - | 自建 Forgejo 的访问基址（例如 `https://forgejo.example.com`） |
 | `BOT_PORT` | 否 | `3000` | Bot Webserver 监听的端口 |
+| `WEBHOOK_SECRET` | 否 | - | 可选 Webhook HMAC-SHA256 验签密钥（校验 `X-Hub-Signature-256` / `X-Gitea-Signature` / `X-Forgejo-Signature`） |
 | `CPA_BASE_URL` | 是 | - | 大模型 API 接口基址（无默认值；缺失时请求直接报错。兼容 `OPENAI_BASE_URL` 兜底） |
-| `CPA_MODEL` | 否 | `gemini-3.5-flash-extra-low` | 大模型 ID |
+| `CPA_MODEL` | 否 | `gemini-3.5-flash-extra-low` | 大模型 ID（兼容 `OPENAI_MODEL` 兜底） |
 | `IM_WEBHOOK_URL` | 否 | - | 即时通讯软件机器人的 Webhook 地址（配置后才能触发紧急告警与发版广播） |
 | `IM_TYPE` | 否 | `raw` | IM 机器人类型：`wecom`（企业微信）、`feishu`（飞书）、`dingtalk`（钉钉）或 `raw` |
 
@@ -49,7 +50,9 @@ pm2 start scripts/issue-bot/bot-server.mjs --name hexlm-issue-bot
 
 # 或者使用 Node.js 直接运行
 export CPA_API_KEY="your-api-key"
+export CPA_BASE_URL="https://api.openai.com/v1"
 export GIT_TOKEN="your-git-token"
+export WEBHOOK_SECRET="your-webhook-secret"
 export IM_WEBHOOK_URL="https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=xxx"
 export IM_TYPE="wecom"
 node scripts/issue-bot/bot-server.mjs
@@ -81,11 +84,8 @@ node scripts/issue-bot/bot-server.mjs
 在本地，您可以通过以下命令验证 AI 判定逻辑与适配器代码是否正常工作：
 
 ```bash
-# 运行单元测试 (包含 mock 离线测试)
-node scripts/issue-bot/triage.test.mjs
-node scripts/issue-bot/adapter.test.mjs
-node scripts/issue-bot/reporter.test.mjs
-node scripts/issue-bot/release-notifier.test.mjs
+# 运行全部单元测试 (包含 mock 离线测试与 Webhook 服务测试)
+node --test scripts/issue-bot/*.test.mjs
 ```
 
 如果需要在本地运行**真实大模型接口联调测试**，可以设置：
@@ -116,8 +116,8 @@ async function runCron() {
   const imWebhookUrl = process.env.IM_WEBHOOK_URL;
   const imType = process.env.IM_TYPE;
 
-  // 1. 调用 GitHub/Forgejo API 获取最近 24 小时的开放中 Issue 列表
-  // (此处省略具体 fetch 调用，实际生产环境可用 GitProviderClient 读取 items)
+  // 1. 调用 GitHub/Forgejo Issues 列表 API 获取最近 24 小时的开放中 Issue
+  // （对单个 Issue 的评论/改正文/打标/关闭操作可使用 ./adapter.mjs 中的 createGitClient）
   const activeIssues = [
     { number: 12, title: "卡密批量导入超时", category: "NORMAL", summary: "数据量超 1w 条时后端事务锁超时", user: "customer-a" }
   ];

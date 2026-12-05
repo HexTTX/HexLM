@@ -17,15 +17,46 @@ import re
 import sys
 import zipfile
 
-NAME = "hexlm-sdk"
-SUMMARY = "HexLM terminal SDK for Python on Windows x86 and x64."
-AUTHOR = "HexLM"
-LICENSE = "Apache-2.0"
-REPOSITORY_URL = "https://github.com/HexTTX/HexLM"
-REQUIRES_PYTHON = ">=3.10"
+try:
+    import tomllib
+except ModuleNotFoundError:  # Python 3.10 fallback
+    tomllib = None
+
 PLATFORM_TAGS = {"x64": "win_amd64", "x86": "win32"}
 HERE = os.path.dirname(os.path.abspath(__file__))
 PACKAGE_DIR = os.path.join(HERE, "src", "hexlm")
+PYPROJECT_PATH = os.path.join(HERE, "pyproject.toml")
+
+
+def project_metadata() -> dict[str, object]:
+    """Reads package metadata from pyproject.toml so wheel metadata stays in sync with it."""
+    with open(PYPROJECT_PATH, "rb") as f:
+        raw = f.read()
+    if tomllib is not None:
+        return tomllib.loads(raw.decode("utf-8"))["project"]
+
+    text = raw.decode("utf-8")
+
+    def field(key: str) -> str:
+        match = re.search(rf'^{key}\s*=\s*"([^"]+)"$', text, re.MULTILINE)
+        if not match:
+            raise SystemExit(f"pyproject.toml missing {key}")
+        return match.group(1)
+
+    urls = dict(re.findall(r'^([A-Za-z0-9_-]+)\s*=\s*"(https?://[^"]+)"$', text, re.MULTILINE))
+    classifiers = re.findall(r'^\s*"([^"]+::[^"]+)",?$', text, re.MULTILINE)
+    lic = re.search(r'license\s*=\s*\{\s*text\s*=\s*"([^"]+)"\s*\}', text)
+    author = re.search(r'authors\s*=\s*\[\s*\{\s*name\s*=\s*"([^"]+)"\s*\}\s*\]', text)
+    return {
+        "name": field("name"),
+        "version": field("version"),
+        "description": field("description"),
+        "requires-python": field("requires-python"),
+        "license": {"text": lic.group(1) if lic else "Apache-2.0"},
+        "authors": [{"name": author.group(1) if author else "HexLM"}],
+        "classifiers": classifiers,
+        "urls": urls,
+    }
 
 
 def version() -> str:
@@ -33,7 +64,11 @@ def version() -> str:
         match = re.search(r'^__version__ = "([^"]+)"$', f.read(), re.MULTILINE)
     if not match:
         raise SystemExit("hexlm/__init__.py has no __version__")
-    return match.group(1)
+    init_ver = match.group(1)
+    pyproject_ver = str(project_metadata()["version"])
+    if init_ver != pyproject_ver:
+        raise SystemExit(f"version mismatch: __init__.py={init_ver} vs pyproject.toml={pyproject_ver}")
+    return init_ver
 
 
 def package_files() -> list[tuple[str, str]]:
@@ -53,29 +88,39 @@ def record_line(name: str, data: bytes) -> str:
 def build(arch: str, dll: str, out: str) -> str:
     """Writes the wheel and returns its path."""
     tag = f"py3-none-{PLATFORM_TAGS[arch]}"
+    project = project_metadata()
+    name = str(project["name"])
     ver = version()
-    dist = NAME.replace("-", "_")
+    dist = name.replace("-", "_")
     info = f"{dist}-{ver}.dist-info"
     entries: list[tuple[str, bytes]] = []
-    for name, path in package_files():
+    for entry_name, path in package_files():
         with open(path, "rb") as f:
-            entries.append((name, f.read()))
+            entries.append((entry_name, f.read()))
     with open(dll, "rb") as f:
         entries.append(("hexlm/hexlm.dll", f.read()))
-    metadata = (
-        "Metadata-Version: 2.1\n"
-        f"Name: {NAME}\n"
-        f"Version: {ver}\n"
-        f"Summary: {SUMMARY}\n"
-        f"Author: {AUTHOR}\n"
-        f"License: {LICENSE}\n"
-        f"Project-URL: Homepage, {REPOSITORY_URL}\n"
-        f"Project-URL: Repository, {REPOSITORY_URL}\n"
-        f"Requires-Python: {REQUIRES_PYTHON}\n"
-        "Classifier: License :: OSI Approved :: Apache Software License\n"
-        "Classifier: Operating System :: Microsoft :: Windows\n"
-        "Classifier: Programming Language :: Python :: 3\n"
-    )
+    authors = project.get("authors") or []
+    author = ", ".join(a["name"] for a in authors if isinstance(a, dict) and a.get("name"))
+    lic_obj = project.get("license")
+    license_text = lic_obj.get("text", "") if isinstance(lic_obj, dict) else str(lic_obj or "")
+    lines = [
+        "Metadata-Version: 2.1",
+        f"Name: {name}",
+        f"Version: {ver}",
+        f"Summary: {project['description']}",
+    ]
+    if author:
+        lines.append(f"Author: {author}")
+    if license_text:
+        lines.append(f"License: {license_text}")
+    urls = project.get("urls") or {}
+    if isinstance(urls, dict):
+        for label, url in urls.items():
+            lines.append(f"Project-URL: {label}, {url}")
+    lines.append(f"Requires-Python: {project['requires-python']}")
+    for classifier in project.get("classifiers") or []:
+        lines.append(f"Classifier: {classifier}")
+    metadata = "\n".join(lines) + "\n"
     wheel = (
         "Wheel-Version: 1.0\n"
         "Generator: hexlm build_wheel.py\n"

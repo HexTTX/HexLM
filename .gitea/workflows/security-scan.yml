@@ -28,11 +28,12 @@ jobs:
           golangci-lint run ./...
           gosec $(go list -f '{{.Dir}}' ./...)
           govulncheck ./...
+          (cd sdk/go && golangci-lint run ./... && govulncheck ./...)
 
       - name: Type-check Vue and TypeScript
         working-directory: frontend
         shell: bash
-        run: npm exec vue-tsc --noEmit
+        run: npm exec -- vue-tsc -b --noEmit
 
       - name: Scan dependencies and configuration
         shell: bash
@@ -44,4 +45,4 @@ jobs:
 
       - name: Lint Dockerfiles
         shell: bash
-        run: git ls-files -z -- Dockerfile '*.Dockerfile' | xargs -0 -r -n1 hadolint
+        run: git ls-files -z -- ':/**/Dockerfile' '*.Dockerfile' | xargs -0 -r -n1 hadolint

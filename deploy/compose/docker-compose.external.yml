@@ -42,7 +42,7 @@ services:
         max-size: ${HEXLM_LOG_MAX_SIZE:-10m}
         max-file: "${HEXLM_LOG_MAX_FILE:-3}"
     ports:
-      - "${BIND_HOST:-127.0.0.1}:${HEXLM_PORT:-8080}:8080"
+      - "${BIND_HOST:-127.0.0.1}:${HEXLM_PORT:-8080}:${SERVER_PORT:-8080}"
     env_file:
       - ../../.env
     environment:

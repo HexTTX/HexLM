@@ -91,8 +91,8 @@ Always include:
 
 - Back up the database before upgrading.
 - Review `config.example.yaml` for new configuration keys.
-- Existing data should be migrated by the server startup path unless the release says otherwise.
-- Restart the service after replacing the binary.
+- Run the bundled `dbmigrate` binary (or Docker Compose `--profile migration run --rm dbmigrate`) before starting the updated server when `DB_AUTO_MIGRATE=false`.
+- Replace `hexlm`, `dbmigrate`, and `hexlm-codesign` from the archive, then restart the service.
 
 If a release changes links, keys, authentication, encryption, database behavior, or deployment files, call that out explicitly.
 

@@ -139,7 +139,7 @@ After startup:
 Upgrade an image deployment (or rerun `bash deploy/deploy.sh`, which preserves secrets, runs `dbmigrate`, and supports rollback):
 
 ```bash
-# 1. Update HEXLM_IMAGE in .env to the target release tag (for example v3.8.1)
+# 1. Update HEXLM_IMAGE in .env to the target release tag (for example v3.8.3)
 docker compose --env-file .env -f deploy/compose/docker-compose.yml pull
 # 2. Apply versioned migrations before starting the new container (production disables DB_AUTO_MIGRATE)
 docker compose --env-file .env -f deploy/compose/docker-compose.yml --profile migration run --rm dbmigrate

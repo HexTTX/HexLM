@@ -47,6 +47,8 @@ RUN mkdir -p /app/runtime/data /app/runtime/logs /app/runtime/uploads /app/runti
 
 USER 10001:10001
 EXPOSE 8080
+# HEXLM_SECRETS_FILE is a mount path, not an embedded credential value.
+# hadolint ignore=DL3064
 ENV GIN_MODE=release \
 	APP_ENV=production \
 	CONFIG_PATH=/app/runtime/config.yaml \

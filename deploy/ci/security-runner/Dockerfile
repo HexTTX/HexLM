@@ -4,6 +4,8 @@ FROM debian:bookworm-slim AS sonar-scanner
 
 ARG SONAR_SCANNER_VERSION=8.0.1.6346
 
+# Debian bookworm drops superseded package versions from apt indexes; keep apt packages unpinned.
+# hadolint ignore=DL3008
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates curl unzip \
     && curl -fsSL "https://binaries.sonarsource.com/Distribution/sonar-scanner-cli/sonar-scanner-cli-${SONAR_SCANNER_VERSION}-linux-x64.zip" -o /tmp/sonar-scanner.zip \
@@ -22,7 +24,10 @@ COPY --from=sonar-scanner /opt/sonar-scanner /opt/sonar-scanner
 
 ENV SONAR_SCANNER_HOME=/opt/sonar-scanner
 ENV PATH=/opt/sonar-scanner/bin:${PATH}
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
+# Debian apt packages roll with security updates; `ssh -V` verifies openssh-client installation.
+# hadolint ignore=DL3008,DL3001
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates curl git make openssh-client xz-utils zip \
     && rm -rf /var/lib/apt/lists/* \
@@ -45,7 +50,7 @@ RUN apt-get update \
     && curl -fsSL https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz -o /tmp/gitleaks.tar.gz \
     && tar -xzf /tmp/gitleaks.tar.gz -C /usr/local/bin gitleaks \
     && rm /tmp/gitleaks.tar.gz \
-    && npm install --global eslint@10.7.0 vue-tsc@3.3.7 typescript@5.9.3 pnpm@11.13.0 \
+    && npm install --global vue-tsc@3.3.7 typescript@5.9.3 \
     && npm cache clean --force \
     && docker --version \
     && docker buildx version \
@@ -53,7 +58,6 @@ RUN apt-get update \
     && golangci-lint version \
     && gosec --version \
     && govulncheck -version \
-    && eslint --version \
     && vue-tsc --version \
     && trivy --version \
     && hadolint --version \

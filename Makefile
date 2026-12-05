@@ -1,4 +1,4 @@
-.PHONY: build build-dev build-release build-linux build-windows build-darwin build-all clean frontend test test-backend test-frontend test-release-facts test-coverage test-all lint-api-boundaries release-preflight run proto
+.PHONY: build build-dev build-release build-linux build-windows build-darwin build-all clean frontend test test-backend test-frontend test-scripts test-release-facts test-coverage test-all lint-api-boundaries release-preflight run proto
 
 VERSION ?= $(shell powershell -NoProfile -Command "$$m = Select-String -Path 'api/system_about.go' -Pattern 'Version\s+=' | Select-Object -First 1; if ($$m) { ($$m.Line -split '\"')[1] }")
 BUILD_DATE := $(shell powershell -NoProfile -Command "Get-Date -Format yyyy-MM-dd")
@@ -20,19 +20,25 @@ build-release: frontend
 	go build -trimpath -ldflags "-s -w" -o $(DIST_DIR)/hexlm-codesign ./cmd/hexlm-codesign
 
 build-linux: frontend
-	GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "-s -w -X hexlm/api.Version=$(VERSION)" -o $(DIST_DIR)/hexlm-$(VERSION)-linux-amd64 .
+	GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "-s -w -X hexlm/api.Version=$(VERSION) -X hexlm/api.BuildDate=$(BUILD_DATE) -X hexlm/api.BuildNumber=$(BUILD_NUMBER).$(GIT_COMMIT)" -o $(DIST_DIR)/hexlm-$(VERSION)-linux-amd64 .
 	GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o $(DIST_DIR)/dbmigrate-$(VERSION)-linux-amd64 ./internal/tools/dbmigrate
 	GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o $(DIST_DIR)/hexlm-codesign-$(VERSION)-linux-amd64 ./cmd/hexlm-codesign
+	GOOS=linux GOARCH=arm64 go build -trimpath -ldflags "-s -w -X hexlm/api.Version=$(VERSION) -X hexlm/api.BuildDate=$(BUILD_DATE) -X hexlm/api.BuildNumber=$(BUILD_NUMBER).$(GIT_COMMIT)" -o $(DIST_DIR)/hexlm-$(VERSION)-linux-arm64 .
+	GOOS=linux GOARCH=arm64 go build -trimpath -ldflags "-s -w" -o $(DIST_DIR)/dbmigrate-$(VERSION)-linux-arm64 ./internal/tools/dbmigrate
+	GOOS=linux GOARCH=arm64 go build -trimpath -ldflags "-s -w" -o $(DIST_DIR)/hexlm-codesign-$(VERSION)-linux-arm64 ./cmd/hexlm-codesign
 
 build-windows: frontend
-	GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-s -w -X hexlm/api.Version=$(VERSION)" -o $(DIST_DIR)/hexlm-$(VERSION)-windows-amd64.exe .
+	GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-s -w -X hexlm/api.Version=$(VERSION) -X hexlm/api.BuildDate=$(BUILD_DATE) -X hexlm/api.BuildNumber=$(BUILD_NUMBER).$(GIT_COMMIT)" -o $(DIST_DIR)/hexlm-$(VERSION)-windows-amd64.exe .
 	GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o $(DIST_DIR)/dbmigrate-$(VERSION)-windows-amd64.exe ./internal/tools/dbmigrate
 	GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o $(DIST_DIR)/hexlm-codesign-$(VERSION)-windows-amd64.exe ./cmd/hexlm-codesign
 
 build-darwin: frontend
-	GOOS=darwin GOARCH=amd64 go build -trimpath -ldflags "-s -w -X hexlm/api.Version=$(VERSION)" -o $(DIST_DIR)/hexlm-$(VERSION)-darwin-amd64 .
+	GOOS=darwin GOARCH=amd64 go build -trimpath -ldflags "-s -w -X hexlm/api.Version=$(VERSION) -X hexlm/api.BuildDate=$(BUILD_DATE) -X hexlm/api.BuildNumber=$(BUILD_NUMBER).$(GIT_COMMIT)" -o $(DIST_DIR)/hexlm-$(VERSION)-darwin-amd64 .
 	GOOS=darwin GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o $(DIST_DIR)/dbmigrate-$(VERSION)-darwin-amd64 ./internal/tools/dbmigrate
 	GOOS=darwin GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o $(DIST_DIR)/hexlm-codesign-$(VERSION)-darwin-amd64 ./cmd/hexlm-codesign
+	GOOS=darwin GOARCH=arm64 go build -trimpath -ldflags "-s -w -X hexlm/api.Version=$(VERSION) -X hexlm/api.BuildDate=$(BUILD_DATE) -X hexlm/api.BuildNumber=$(BUILD_NUMBER).$(GIT_COMMIT)" -o $(DIST_DIR)/hexlm-$(VERSION)-darwin-arm64 .
+	GOOS=darwin GOARCH=arm64 go build -trimpath -ldflags "-s -w" -o $(DIST_DIR)/dbmigrate-$(VERSION)-darwin-arm64 ./internal/tools/dbmigrate
+	GOOS=darwin GOARCH=arm64 go build -trimpath -ldflags "-s -w" -o $(DIST_DIR)/hexlm-codesign-$(VERSION)-darwin-arm64 ./cmd/hexlm-codesign
 
 build-all: build-linux build-windows build-darwin
 
@@ -47,6 +53,9 @@ test-backend: frontend
 
 test-frontend:
 	cd frontend && npm run test -- --run --maxWorkers=1 --no-file-parallelism
+
+test-scripts:
+	node --test scripts/generate-release-notes.test.mjs scripts/issue-bot/*.test.mjs
 
 test-release-facts:
 	go test ./api -run TestReleaseFactsStayInSync -count=1
@@ -65,14 +74,16 @@ proto:
 	go run ./sdk/python/gen
 
 test-coverage: frontend
-	go test -coverprofile=coverage.out ./...
-	go tool cover -html=coverage.out -o coverage.html
+	mkdir -p tmp
+	go test -coverprofile=tmp/coverage.out ./...
+	go tool cover -html=tmp/coverage.out -o tmp/coverage.html
 
-test-all: test-backend test-frontend
+test-all: test-backend test-frontend test-scripts
 
 release-preflight:
 	$(MAKE) test-backend
 	$(MAKE) test-frontend
+	$(MAKE) test-scripts
 	$(MAKE) test-release-facts
 	$(MAKE) lint-api-boundaries
 	git diff --check

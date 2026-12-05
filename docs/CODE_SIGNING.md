@@ -40,7 +40,7 @@ hexlm-codesign pubkey -key codesign.key
      -platform windows -url https://example.com/setup-1.2.0.exe -package setup-1.2.0.exe
    ```
 
-   - `-software`、`-version`、`-number`、`-code`、`-platform` 必须与这个版本在后台的记录一致，对不上的清单后台不收。复制来的命令已经填好。
+   - `-software`、`-version`、`-number`、`-code`、`-platform` 必须与这个版本在后台的记录一致，对不上的清单后台不收。复制来的命令已经填好。平台支持 `all`、`windows`、`macos`、`linux`、`android`、`ios`；`-platform all` 签出的跨平台通用清单可被各平台 SDK（`1.0.1+`）正常校验接收。
    - `-url` 是终端下载安装包的地址；`-package` 是本机的安装包文件，工具算它的大小与 SHA-256 写进清单。
    - `-min` 是这个安装包能覆盖安装的最低版本码，默认 0 表示不限。
    - `-key` 默认读当前目录的 `codesign.key`；`-out` 默认写出 `manifest.json` 与 `manifest.sig`。

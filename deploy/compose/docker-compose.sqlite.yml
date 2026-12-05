@@ -33,7 +33,7 @@ services:
         max-size: ${HEXLM_LOG_MAX_SIZE:-10m}
         max-file: "${HEXLM_LOG_MAX_FILE:-3}"
     ports:
-      - "${BIND_HOST:-127.0.0.1}:${HEXLM_PORT:-8080}:8080"
+      - "${BIND_HOST:-127.0.0.1}:${HEXLM_PORT:-8080}:${SERVER_PORT:-8080}"
     env_file:
       - ../../.env
     environment:
@@ -52,6 +52,7 @@ services:
       GOMEMLIMIT: ${HEXLM_GOMEMLIMIT:-320MiB}
       ADMISSION_ARGON2_POOL: ${ADMISSION_ARGON2_POOL:-2}
       RATE_LIMIT_MEMORY_MAX_ENTRIES: ${RATE_LIMIT_MEMORY_MAX_ENTRIES:-16384}
+      QUEUE_WORKERS: ${QUEUE_WORKERS:-1}
       JWT_SECRET: ${JWT_SECRET:-}
       HEXLM_SECRETS_FILE: ${HEXLM_SECRETS_FILE:-/app/secrets/hexlm-secrets.json}
     volumes:

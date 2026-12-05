@@ -36,10 +36,11 @@ Keep these files synchronized before release owner review:
 | Bundled user changelog | `assets/changelogs.json` |
 | Public repository changelog | `docs/CHANGELOG.md` |
 | Release tag | `vX.Y.Z` |
-| Release workflow | `.github/workflows/release.yml` |
-| SDK version | `sdk/go/hexlm/config.go`, `sdk/cpp/src/session/client.h`, `sdk/cpp/CMakeLists.txt`, `sdk/csharp/src/HexLM.Sdk/HexLM.Sdk.csproj`, `sdk/python/src/hexlm/__init__.py` |
+| Compose & env release pins | `deploy/compose/docker-compose*.yml`, `deploy/env/.env*.example`, `deploy/deploy.sh` fallback tag |
+| Release workflow | `.github/workflows/release.yml`, `.gitea/workflows/release.yml` |
+| SDK version | `sdk/go/hexlm/config.go`, `sdk/cpp/src/session/client.h`, `sdk/cpp/CMakeLists.txt`, `sdk/csharp/src/HexLM.Sdk/HexLM.Sdk.csproj`, `sdk/python/src/hexlm/__init__.py`, `sdk/python/pyproject.toml`, `api/system_docs_sdk.go` |
 
-`TestReleaseFactsStayInSync` verifies the runtime version, frontend version, example app version, assets helper reference, bundled changelog, public changelog, and single `latest` tag invariant. `TestSDKVersionsAgree` verifies that the five SDK version declarations match.
+`TestReleaseFactsStayInSync` verifies the runtime version, frontend version, example app version, assets helper reference, bundled changelog, public changelog, and single `latest` tag invariant. `TestSDKVersionsAgree` verifies all six SDK source declarations match, `TestSDKPageVersionIsTheVersionTheSDKsShip` verifies `api/system_docs_sdk.go`, and `TestDeploymentAssetsPinReleaseImageInsteadOfLatest` verifies all deployment templates.
 
 ## SDK Archives
 
@@ -53,7 +54,8 @@ requests that touch the SDKs, the protocol, or the terminal server packages.
 
 The SDK version is independent of the server version. When it changes:
 
-1. Update all five declarations listed above; `TestSDKVersionsAgree` and `sdk/package.py`
+1. Update all seven declarations listed above (the six SDK files plus `api/system_docs_sdk.go`);
+   `TestSDKVersionsAgree`, `TestSDKPageVersionIsTheVersionTheSDKsShip`, and `sdk/package.py`
    refuse a partial bump.
 2. After the release commit is on `main`, tag the Go module so `go get` can resolve it:
    `git tag sdk/go/vA.B.C` and push the tag.

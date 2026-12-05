@@ -191,6 +191,20 @@ write_env_mysql() {
   write_proxy_env
 }
 
+write_env_postgres() {
+  ensure_env_file deploy/env/.env.postgres.example
+  set_env DEPLOY_MODE "$mode"
+  set_env DEPLOY_COMPOSE_FILE "$compose_file"
+  set_env BIND_HOST "$bind_host"
+  set_env HEXLM_PORT "$port"
+  set_env HEXLM_IMAGE "$image"
+  set_env JWT_SECRET "$jwt_secret"
+  set_env DB_PASSWORD "$postgres_password"
+  set_env HEXLM_POSTGRES_PASSWORD "$postgres_password"
+  set_env REDIS_PASSWORD "$redis_password"
+  write_proxy_env
+}
+
 write_env_sqlite() {
   ensure_env_file deploy/env/.env.sqlite.example
   set_env DEPLOY_MODE "$mode"
@@ -230,6 +244,7 @@ resolve_mode_settings() {
     2) compose_file="deploy/compose/docker-compose.local.yml"; env_kind="mysql"; default_bind="0.0.0.0"; build_arg="--build" ;;
     3) compose_file="deploy/compose/docker-compose.sqlite.yml"; env_kind="sqlite"; default_bind="127.0.0.1" ;;
     4) compose_file="deploy/compose/docker-compose.sqlite.local.yml"; env_kind="sqlite"; default_bind="127.0.0.1"; build_arg="--build" ;;
+    5) compose_file="deploy/compose/docker-compose.postgres.yml"; env_kind="postgres"; default_bind="0.0.0.0" ;;
     *) error "Invalid mode: $selected" ;;
   esac
 }
@@ -242,6 +257,7 @@ Choose deployment mode:
   2) Local source build + MySQL
   3) Docker image + SQLite
   4) Local source build + SQLite
+  5) Docker image + PostgreSQL
 EOF
   ask "Mode" "$default_mode" mode
   resolve_mode_settings "$mode"
@@ -430,14 +446,14 @@ fallback_to_direct() {
   trusted_proxies=""
   set_env BIND_HOST "$bind_host"
   write_proxy_env
-  $compose --env-file .env -f "$compose_file" up -d $build_arg
+  $compose --env-file .env -f "$compose_file" up -d
 }
 
 activate_proxy_mode() {
   [[ "$proxy_mode" != "direct" ]] || return 0
   trusted_proxies="$(trusted_proxies_for_hexlm)" || return 1
   set_env SERVER_TRUSTED_PROXIES "$trusted_proxies"
-  $compose --env-file .env -f "$compose_file" up -d $build_arg
+  $compose --env-file .env -f "$compose_file" up -d
   case "$proxy_mode" in
     nginx) install_nginx_proxy ;;
     caddy) install_caddy_proxy ;;
@@ -461,6 +477,9 @@ run_db_migrations() {
   if [[ "$env_kind" == "mysql" ]]; then
     info "Ensuring MySQL and Redis services are running..."
     $compose --env-file .env -f "$compose_file" up -d mysql redis
+  elif [[ "$env_kind" == "postgres" ]]; then
+    info "Ensuring PostgreSQL and Redis services are running..."
+    $compose --env-file .env -f "$compose_file" up -d postgres redis
   fi
 
   if runtime_is_installed; then
@@ -557,8 +576,11 @@ main() {
   fi
 
   banner
-  ensure_ip2region_asset "IPv4" "$IP2REGION_XDB_PATH" "$IP2REGION_XDB_URL" "$IP2REGION_XDB_SHA256"
-  ensure_ip2region_asset "IPv6" "$IP2REGION_V6_XDB_PATH" "$IP2REGION_V6_XDB_URL" "$IP2REGION_V6_XDB_SHA256"
+  # Docker images bake ip2region*.xdb during build; only fetch host copies when explicitly requested.
+  if [[ "${HEXLM_DOWNLOAD_HOST_IP2REGION:-false}" == "true" ]]; then
+    ensure_ip2region_asset "IPv4" "$IP2REGION_XDB_PATH" "$IP2REGION_XDB_URL" "$IP2REGION_XDB_SHA256"
+    ensure_ip2region_asset "IPv6" "$IP2REGION_V6_XDB_PATH" "$IP2REGION_V6_XDB_URL" "$IP2REGION_V6_XDB_SHA256"
+  fi
   ensure_docker
   compose="$(compose_cmd)"
   build_arg=""
@@ -575,6 +597,7 @@ main() {
   existing_jwt=""
   existing_mysql_root=""
   existing_mysql_pass=""
+  existing_postgres_pass=""
   existing_redis_pass=""
 
   if [[ -f .env ]]; then
@@ -590,6 +613,8 @@ main() {
     existing_mysql_root="$(get_env_value .env HEXLM_MYSQL_ROOT_PASSWORD)"
     existing_mysql_pass="$(get_env_value .env HEXLM_MYSQL_PASSWORD)"
     [[ -n "$existing_mysql_pass" ]] || existing_mysql_pass="$(get_env_value .env DB_PASSWORD)"
+    existing_postgres_pass="$(get_env_value .env HEXLM_POSTGRES_PASSWORD)"
+    [[ -n "$existing_postgres_pass" ]] || existing_postgres_pass="$(get_env_value .env DB_PASSWORD)"
     existing_redis_pass="$(get_env_value .env REDIS_PASSWORD)"
     info "Existing .env detected; existing secrets will be preserved and backed up before updating."
   fi
@@ -658,6 +683,19 @@ main() {
     else
       ask "Redis password" "$(gen_secret)" redis_password
     fi
+  elif [[ "$env_kind" == "postgres" ]]; then
+    if ! is_placeholder_secret "$existing_postgres_pass"; then
+      postgres_password="$existing_postgres_pass"
+      info "Preserving existing PostgreSQL app password from .env"
+    else
+      ask "PostgreSQL app password" "$(gen_secret)" postgres_password
+    fi
+    if ! is_placeholder_secret "$existing_redis_pass"; then
+      redis_password="$existing_redis_pass"
+      info "Preserving existing REDIS_PASSWORD from .env"
+    else
+      ask "Redis password" "$(gen_secret)" redis_password
+    fi
   fi
 
   if [[ "$existing_env" == true ]]; then
@@ -668,6 +706,8 @@ main() {
 
   if [[ "$env_kind" == "mysql" ]]; then
     write_env_mysql
+  elif [[ "$env_kind" == "postgres" ]]; then
+    write_env_postgres
   else
     write_env_sqlite
   fi

@@ -23,9 +23,6 @@ concurrency:
   group: docker-image-${{ github.ref }}
   cancel-in-progress: true
 
-env:
-  IMAGE_NAME: hexttx/hexlm
-
 jobs:
   docker:
     name: Build and Publish
@@ -33,6 +30,7 @@ jobs:
     timeout-minutes: 45
     env:
       REGISTRY: ${{ secrets.REGISTRY }}
+      REPOSITORY: ${{ github.repository }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -45,8 +43,8 @@ jobs:
         run: |
           set -euo pipefail
 
-          if [[ -z "$REGISTRY_USER" || -z "$REGISTRY_TOKEN" ]]; then
-            echo "REGISTRY_USER and REGISTRY_TOKEN are required."
+          if [[ -z "$REGISTRY" || -z "$REGISTRY_USER" || -z "$REGISTRY_TOKEN" ]]; then
+            echo "REGISTRY, REGISTRY_USER, and REGISTRY_TOKEN are required."
             exit 1
           fi
 
@@ -97,7 +95,8 @@ jobs:
         run: |
           set -euo pipefail
 
-          image="${REGISTRY}/${IMAGE_NAME}"
+          image_name="${REPOSITORY,,}"
+          image="${REGISTRY}/${image_name}"
           minor_version="${VERSION%.*}"
           revision="$(git rev-parse HEAD)"
           builder="hexlm-${GITHUB_RUN_ID}"

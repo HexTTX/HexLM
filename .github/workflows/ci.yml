@@ -24,7 +24,9 @@ jobs:
         uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
-          cache-dependency-path: go.sum
+          cache-dependency-path: |
+            go.sum
+            sdk/go/go.sum
 
       - name: Set up Node.js
         uses: actions/setup-node@v6
@@ -54,6 +56,12 @@ jobs:
 
       - name: Run release and issue-bot script tests
         run: node --test scripts/generate-release-notes.test.mjs scripts/issue-bot/*.test.mjs
+
+      - name: Check API dependency boundaries
+        uses: golangci/golangci-lint-action@v9
+        with:
+          version: v2.12.2
+          args: --enable-only depguard ./api/...
 
   frontend:
     name: frontend

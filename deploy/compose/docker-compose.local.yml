@@ -42,8 +42,14 @@ services:
       timeout: 5s
       retries: 3
       start_period: 20s
+    mem_limit: ${HEXLM_MEM_LIMIT:-384m}
+    logging:
+      driver: json-file
+      options:
+        max-size: ${HEXLM_LOG_MAX_SIZE:-10m}
+        max-file: "${HEXLM_LOG_MAX_FILE:-3}"
     ports:
-      - "${BIND_HOST:-0.0.0.0}:${HEXLM_PORT:-8080}:8080"
+      - "${BIND_HOST:-0.0.0.0}:${HEXLM_PORT:-8080}:${SERVER_PORT:-8080}"
     env_file:
       - ../../.env
     environment:
@@ -61,6 +67,10 @@ services:
       DB_PASSWORD: ${DB_PASSWORD:-hexlm-change-me}
       DB_NAME: ${DB_NAME:-hexlm}
       DB_CHARSET: ${DB_CHARSET:-utf8mb4}
+      DB_MAX_IDLE_CONNS: ${DB_MAX_IDLE_CONNS:-4}
+      DB_MAX_OPEN_CONNS: ${DB_MAX_OPEN_CONNS:-10}
+      DB_CONN_MAX_LIFETIME: ${DB_CONN_MAX_LIFETIME:-1800}
+      DB_CONN_MAX_IDLE_TIME: ${DB_CONN_MAX_IDLE_TIME:-300}
       DB_AUTO_MIGRATE: ${DB_AUTO_MIGRATE:-false}
       DB_AUTO_SEED: ${DB_AUTO_SEED:-false}
       LOG_LEVEL: ${LOG_LEVEL:-info}
@@ -86,6 +96,12 @@ services:
     image: mysql:8.4
     container_name: hexlm-local-mysql
     restart: unless-stopped
+    mem_limit: ${HEXLM_DATABASE_MEM_LIMIT:-512m}
+    logging:
+      driver: json-file
+      options:
+        max-size: ${HEXLM_LOG_MAX_SIZE:-10m}
+        max-file: "${HEXLM_LOG_MAX_FILE:-3}"
     environment:
       MYSQL_ROOT_PASSWORD: ${HEXLM_MYSQL_ROOT_PASSWORD:-hexlm-root-change-me}
       MYSQL_DATABASE: ${HEXLM_MYSQL_DATABASE:-hexlm}
@@ -110,10 +126,15 @@ services:
     image: redis:7.4-alpine
     container_name: hexlm-local-redis
     restart: unless-stopped
-    mem_limit: ${REDIS_MEM_LIMIT:-384m}
+    mem_limit: ${REDIS_MEM_LIMIT:-192m}
+    logging:
+      driver: json-file
+      options:
+        max-size: ${HEXLM_LOG_MAX_SIZE:-10m}
+        max-file: "${HEXLM_LOG_MAX_FILE:-3}"
     environment:
       REDIS_PASSWORD: ${REDIS_PASSWORD:-hexlm-redis-change-me}
-      REDIS_MAX_MEMORY: ${REDIS_MAX_MEMORY:-256mb}
+      REDIS_MAX_MEMORY: ${REDIS_MAX_MEMORY:-128mb}
       TZ: ${TZ:-Asia/Shanghai}
     command:
       - sh

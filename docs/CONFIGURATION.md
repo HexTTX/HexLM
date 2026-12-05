@@ -39,12 +39,18 @@ HexLM 常见配置来源包括：
 | `HEXLM_LOG_MAX_SIZE` | 生产 Compose 长驻服务的单个 json-file 日志最大大小，默认 `10m` |
 | `HEXLM_LOG_MAX_FILE` | 生产 Compose 长驻服务保留的 json-file 文件数，默认 `3` |
 | `CONFIG_PATH` | 后端运行配置文件路径 |
+| `ASSET_DIR` | 静态资源与 IP 归属地库目录（Docker 镜像默认 `/app/assets`） |
 | `GIN_MODE` | Gin 运行模式 |
 | `APP_ENV` | 应用运行环境 |
+| `APP_PUBLIC_BASE_URL` | 外部公开访问基址（用于支付回调与第三方 OAuth 回调 URL 生成） |
+| `DB_PATH` | SQLite 数据库文件路径（默认 `data/hexlm.db`） |
 | `SERVER_HOST` | 容器或进程内部的 HTTP 监听地址 |
 | `SERVER_PORT` | 容器或进程内部的 HTTP 监听端口 |
 | `SERVER_PROXY_MODE` | 代理模式：`direct`、`nginx` 或 `caddy` |
 | `SERVER_TRUSTED_PROXIES` | 逗号分隔的可信反代地址/CIDR，仅在 `nginx`/`caddy` 模式下接受 `X-Forwarded-For` |
+| `CSRF_SAME_SITE` / `CSRF_COOKIE_SECURE` | CSRF Cookie 的 `SameSite`（`lax`/`strict`/`none`）与 `Secure` 标志覆盖 |
+| `JWT_ACCESS_TOKEN_EXPIRE` / `JWT_REFRESH_TOKEN_EXPIRE` | 管理员访问令牌 / 刷新令牌有效期覆盖（秒） |
+| `SECURITY_PREFLIGHT_BYPASS` / `SECURITY_PREFLIGHT_BYPASS_REASON` | 临时绕过生产启动安全预检及强制记录原因（兼容 `PRODUCTION_SECURITY_PREFLIGHT_BYPASS*`） |
 | `DEPLOYMENT_SHAPE` | 部署形态：`single` 或 `multi`（未启用 Redis 时强制为 `single`） |
 | `HEXLM_INSTANCE_ID` | 实例唯一标识（多实例调度租约与系统状态页使用） |
 | `HEXLM_GOMEMLIMIT` | Compose 传入容器内 `GOMEMLIMIT` 的内存软上限（SQLite 384m 容器默认 `320MiB`） |
