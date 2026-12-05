@@ -202,14 +202,23 @@ func (s *LinePolicyService) enterpriseRights(app *models.App, identity *Identity
 	case !errors.Is(err, ErrOrganizationNotFound):
 		return nil, err
 	}
-	cfg, err := loadLineRightsConfig(s.db, app.AppID)
-	if err != nil {
-		return nil, err
+	if cachedBase, ok := cachedLineBaseFeatures(s.db, app.AppID); ok {
+		if len(cachedBase) > 0 {
+			features := slices.Clone(cachedBase)
+			slices.Sort(features)
+			rights.FeatCodes = slices.Compact(features)
+		}
+		return rights, nil
 	}
-	if len(cfg.features.base) > 0 {
-		features := slices.Clone(cfg.features.base)
+	var base models.EditionBase
+	err = s.db.Where("app_id = ?", app.AppID).Take(&base).Error
+	switch {
+	case err == nil:
+		features := splitFeatCodes(base.FeatCodes)
 		slices.Sort(features)
 		rights.FeatCodes = slices.Compact(features)
+	case !errors.Is(err, gorm.ErrRecordNotFound):
+		return nil, err
 	}
 	return rights, nil
 }

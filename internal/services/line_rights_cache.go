@@ -47,6 +47,23 @@ func isActiveRuntimeDB(db *gorm.DB) bool {
 	return db.Config.ConnPool == active.Config.ConnPool
 }
 
+// cachedLineBaseFeatures returns cached main-line feature codes for the active runtime DB when
+// already warm, avoiding unnecessary queries on enterprise rights checks without requiring tables
+// other than edition_bases on minimal test databases.
+func cachedLineBaseFeatures(db *gorm.DB, appID string) ([]string, bool) {
+	if !isActiveRuntimeDB(db) {
+		return nil, false
+	}
+	now := time.Now()
+	lineRightsCacheMu.RLock()
+	cached := lineRightsCache[appID]
+	lineRightsCacheMu.RUnlock()
+	if cached == nil || !now.Before(cached.expiresAt) || cached.features == nil {
+		return nil, false
+	}
+	return cached.features.base, true
+}
+
 // loadLineRightsConfig reads the low-frequency rights configuration of a line (edition base,
 // editions, tier bundles, and optional level policy). For the active runtime DB it caches the
 // result briefly with write-through invalidation on every configuration save.
