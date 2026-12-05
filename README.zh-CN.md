@@ -316,6 +316,6 @@ Apache License 2.0
 
 ---
 
-## Links
+## 社区与链接
 
-- [LINUX DO](https://linux.do/)
+- [LINUX DO](https://linux.do/) · [NodeSeek](https://nodeseek.com/) · [V2EX](https://v2ex.com/) · [明经通道](https://mjtd.com/) · [吾爱破解](https://52pojie.cn/) · [吾爱汇编](https://52hb.com/) · [PYG](https://chinapyg.com/)

@@ -319,3 +319,5 @@ Apache License 2.0
 ## Links
 
 - [LINUX DO](https://linux.do/)
+- [NodeSeek](https://nodeseek.com/)
+- [V2EX](https://v2ex.com/)
