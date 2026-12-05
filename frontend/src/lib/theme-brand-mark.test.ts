@@ -91,8 +91,24 @@ describe('theme brand mark utility', () => {
     expect(decodeURIComponent(href?.slice('data:image/svg+xml,'.length) ?? '')).toBe(buildBrandMarkSvg(lightVariant))
   })
 
-  it('tolerates a missing favicon link while still writing root variables', () => {
-    expect(() => applyBrandMarkVariant(lightVariant, document.documentElement, document)).not.toThrow()
+  it('creates the favicon link when missing (such as under strict CSP blocking inline bootstrap)', () => {
+    expect(document.head.querySelector('#app-favicon')).toBeNull()
+
+    applyBrandMarkVariant(lightVariant, document.documentElement, document)
+
+    expect(document.documentElement.style.getPropertyValue('--hexlm-brand-accent')).toBe(lightVariant.accent)
+    expect(document.documentElement.style.getPropertyValue('--hexlm-brand-outline')).toBe(lightVariant.outline)
+
+    const favicon = document.head.querySelector<HTMLLinkElement>('#app-favicon')
+    expect(favicon).not.toBeNull()
+    expect(favicon?.rel).toBe('icon')
+    expect(favicon?.type).toBe('image/svg+xml')
+    expect(favicon?.getAttribute('href')).toBe(buildBrandMarkDataUrl(lightVariant))
+  })
+
+  it('tolerates a document without head while still writing root variables', () => {
+    const headlessDoc = { querySelector: () => null, head: null } as unknown as Document
+    expect(() => applyBrandMarkVariant(lightVariant, document.documentElement, headlessDoc)).not.toThrow()
 
     expect(document.documentElement.style.getPropertyValue('--hexlm-brand-accent')).toBe(lightVariant.accent)
     expect(document.documentElement.style.getPropertyValue('--hexlm-brand-outline')).toBe(lightVariant.outline)

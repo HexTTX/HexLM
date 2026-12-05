@@ -49,9 +49,18 @@ export function applyBrandMarkVariant(
   }
 
   try {
-    const favicon = documentRef.querySelector<HTMLLinkElement>('#app-favicon')
+    let favicon = documentRef.querySelector<HTMLLinkElement>('#app-favicon')
     if (!favicon) {
-      return
+      // Production CSP (script-src 'self') blocks the inline favicon bootstrap script,
+      // so create the link element here when the app boots without one.
+      if (!documentRef.head || typeof documentRef.createElement !== 'function') {
+        return
+      }
+      favicon = documentRef.createElement('link')
+      favicon.id = 'app-favicon'
+      favicon.rel = 'icon'
+      favicon.type = 'image/svg+xml'
+      documentRef.head.appendChild(favicon)
     }
 
     favicon.href = buildBrandMarkDataUrl(variant)
