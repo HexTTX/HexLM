@@ -66,7 +66,7 @@ class HexlmConfig:
         version_key: The version's public key string, hlmv1: followed by base64.
         app_version: This build's version as people read it; part of the default device name.
         platform: all, windows, macos, linux, android or ios, as the server names platforms; an
-            upgrade must name the same platform and a larger version_code.
+            upgrade must name the same platform (or "all") and a larger version_code.
         code_sign_key: The line's code signing public key, standard base64 of 32 bytes, which
             every upgrade manifest must be signed with. None turns upgrade checks off.
         sso: The ProviderID of each enterprise single sign-on mapped to its authorization

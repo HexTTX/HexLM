@@ -29,8 +29,8 @@ import (
 
 const (
 	// sdkVersion is the one version the four SDKs ship under; a test holds it to the Go SDK's.
-	sdkVersion       = "1.0.0"
-	sdkReleaseDate   = "2026-10-08"
+	sdkVersion       = "1.0.1"
+	sdkReleaseDate   = "2026-12-05"
 	sdkRepositoryURL = "https://github.com/HexTTX/HexLM"
 )
 
@@ -120,10 +120,14 @@ func GetSdkDocs(c *gin.Context) {
 	}
 
 	changelog := []gin.H{
-		{"tag": "NEW", "sdk": "Go SDK", "version": "v" + sdkVersion, "desc": "按新终端协议重写：加密帧、续签与心跳，多开共用会话", "date": sdkReleaseDate},
-		{"tag": "NEW", "sdk": "C++ / C 接口", "version": "v" + sdkVersion, "desc": "Windows 原生核心 hexlm.dll，C# 与 Python 共用", "date": sdkReleaseDate},
-		{"tag": "NEW", "sdk": "C# SDK", "version": "v" + sdkVersion, "desc": "包装 hexlm.dll，同时支持 .NET Framework 与 .NET 8", "date": sdkReleaseDate},
-		{"tag": "NEW", "sdk": "Python SDK", "version": "v" + sdkVersion, "desc": "ctypes 包装 hexlm.dll，x86 与 x64 各出一个 wheel", "date": sdkReleaseDate},
+		{"tag": "IMPROVE", "sdk": "Go SDK", "version": "v" + sdkVersion, "desc": "启用 HTTP/2 与 180s 长连接复用；启动准入满载自动按服务端校正时间重试；支持跨平台 all 升级清单", "date": sdkReleaseDate},
+		{"tag": "IMPROVE", "sdk": "C++ / C 接口", "version": "v" + sdkVersion, "desc": "WinHTTP 启用 HTTP/2 与连接句柄复用；启动准入满载按校正时钟退避重试；支持跨平台 all 升级清单与证书 Pin 空白裁剪", "date": sdkReleaseDate},
+		{"tag": "IMPROVE", "sdk": "C# SDK", "version": "v" + sdkVersion, "desc": "升级内嵌 hexlm.dll 至 1.0.1；补齐 ReleaseManifest.Format 字段与 NuGet 包元数据", "date": sdkReleaseDate},
+		{"tag": "IMPROVE", "sdk": "Python SDK", "version": "v" + sdkVersion, "desc": "升级内嵌 hexlm.dll 至 1.0.1；补齐 ReleaseManifest.format 字段、pyproject.toml 与 wheel 元数据", "date": sdkReleaseDate},
+		{"tag": "NEW", "sdk": "Go SDK", "version": "v1.0.0", "desc": "按新终端协议重写：加密帧、续签与心跳，多开共用会话", "date": "2026-10-08"},
+		{"tag": "NEW", "sdk": "C++ / C 接口", "version": "v1.0.0", "desc": "Windows 原生核心 hexlm.dll，C# 与 Python 共用", "date": "2026-10-08"},
+		{"tag": "NEW", "sdk": "C# SDK", "version": "v1.0.0", "desc": "包装 hexlm.dll，同时支持 .NET Framework 与 .NET 8", "date": "2026-10-08"},
+		{"tag": "NEW", "sdk": "Python SDK", "version": "v1.0.0", "desc": "ctypes 包装 hexlm.dll，x86 与 x64 各出一个 wheel", "date": "2026-10-08"},
 	}
 
 	c.JSON(http.StatusOK, gin.H{

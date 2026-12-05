@@ -121,6 +121,7 @@ class ReleaseManifest:
     size_bytes: int
     sha256: str
     min_version_code: int
+    format: str = ""
 
 
 @dataclass(frozen=True)

@@ -36,7 +36,7 @@
 namespace hexlm {
 
 /// The SDK's version; all four SDKs share one number.
-inline constexpr const char* kSdkVersion = "1.0.0";
+inline constexpr const char* kSdkVersion = "1.0.1";
 
 /// Signs as a hardware key. Implementations must be thread-safe.
 class Dog {
@@ -85,7 +85,7 @@ struct Config {
   /// This build's version as people read it; the default device name is the system and this.
   std::string app_version;
   /// This build's platform as the server names it (all, windows, macos, linux, android or ios)
-  /// and its version code; an upgrade must name the same platform and a larger code.
+  /// and its version code; an upgrade must name the same platform (or "all") and a larger code.
   std::string platform;
   int64_t version_code = 0;
   /// The line's code signing public key, standard base64 of 32 bytes, which every upgrade
@@ -314,6 +314,9 @@ class Client {
                         std::optional<pb::RejectPayload> reject, bool sign_in);
   void Report();
   void SendEnd(const Ctx& ctx, const frames::Session& session, uint64_t seq);
+  int64_t RetryWaitMs(const std::optional<pb::RejectPayload>& reject, int64_t srv_time_ms);
+  bool SleepRetryAfter(const Ctx& ctx, const std::optional<pb::RejectPayload>& reject,
+                       int64_t srv_time_ms, int attempt);
   void Observe(int64_t srv_time_ms);
   void Calibrate(int64_t srv_time_ms);
   void SaveAnchorsLocked(bool force);

@@ -23,7 +23,7 @@ internal static class ClientTests
 #else
         Check.That(!Environment.Is64BitProcess, "net462 tests run as x86");
 #endif
-        Check.That(HexlmClient.SdkVersion == "1.0.0", "version " + HexlmClient.SdkVersion);
+        Check.That(HexlmClient.SdkVersion == "1.0.1", "version " + HexlmClient.SdkVersion);
         var bad = HexlmClient.Create(new HexlmConfig
         {
             ServerUrl = "http://127.0.0.1:1",
@@ -216,7 +216,7 @@ internal static class ClientTests
             var offer = Check.Ok(await client.CheckReleaseAsync(), "release check");
             Check.Require(offer != null, "an offer");
             var verified = Check.Ok(client.VerifyRelease(offer!), "verify");
-            Check.That(verified.Manifest.VersionCode == 2 && verified.Manifest.Sha256 == sha && verified.Manifest.Platform == "windows", "manifest");
+            Check.That(verified.Manifest.Format == "hexlm-manifest-1" && verified.Manifest.VersionCode == 2 && verified.Manifest.Sha256 == sha && verified.Manifest.Platform == "windows", "manifest");
 
             var package = dir.File("package.bin");
             Check.Ok(await client.DownloadReleaseAsync(offer!, package), "download release");

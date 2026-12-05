@@ -455,6 +455,7 @@ public sealed class HexlmClient : IDisposable
             {
                 Manifest = new ReleaseManifest
                 {
+                    Format = Text("format"),
                     SoftwareId = Text("software_id"),
                     VersionId = Text("version_id"),
                     VersionNumber = Text("version_number"),

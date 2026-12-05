@@ -68,6 +68,9 @@ HEXLM_TEST(CertPinsAreBase64OfASha256Hash) {
   HEXLM_CHECK(hexlm::ParsePin(kLeafPin, hash) && hash.size() == 32);
   std::string prefixed;
   HEXLM_CHECK(hexlm::ParsePin(std::string("sha256/") + kLeafPin, prefixed) && prefixed == hash);
+  std::string padded;
+  HEXLM_CHECK(hexlm::ParsePin(std::string("  sha256/") + kLeafPin + "\r\n", padded) &&
+              padded == hash);
   for (const std::string bad : {std::string(), std::string("not base64"),
                                 hexlm::util::Base64Encode(std::string(20, '\x07')),
                                 std::string(kLeafPin).substr(0, 43),

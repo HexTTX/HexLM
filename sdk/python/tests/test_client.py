@@ -34,7 +34,7 @@ def now_ms() -> int:
 class NativeBuildTest(unittest.TestCase):
     def test_loads_the_build_of_this_process_and_refuses_bad_config(self) -> None:
         # The wheel carries the DLL for the interpreter's bitness; a mismatch would not load.
-        self.assertEqual(hexlm.sdk_version(), "1.0.0")
+        self.assertEqual(hexlm.sdk_version(), "1.0.1")
         self.assertTrue(os.path.dirname(hexlm.__file__).endswith("hexlm"))
         print(f"\n    Python {struct.calcsize('P') * 8}-bit from {os.path.dirname(hexlm.__file__)}")
         with self.assertRaises(HexlmError) as caught:
@@ -229,8 +229,9 @@ class ClientTest(ServerTestCase):
             offer = client.check_release()
             assert offer is not None
             verified = client.verify_release(offer)
-            self.assertEqual((verified.manifest.version_code, verified.manifest.sha256,
-                              verified.manifest.platform), (2, published["sha256"], "windows"))
+            self.assertEqual((verified.manifest.format, verified.manifest.version_code,
+                              verified.manifest.sha256, verified.manifest.platform),
+                             ("hexlm-manifest-1", 2, published["sha256"], "windows"))
             package = self.path("package.bin")
             client.download_release(offer, package)
             with open(package, "rb") as f:

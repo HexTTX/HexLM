@@ -7,12 +7,18 @@
 #include <thread>
 
 #include "crypto/primitives.h"
+#include "monocypher.h"
+#include "monocypher-ed25519.h"
 #include "session/cancel.h"
+#include "session/client.h"
+#include "session/clock.h"
 #include "session/device.h"
 #include "session/frames.h"
 #include "session/shared_area.h"
 #include "session/store.h"
 #include "test.h"
+#include "util/base64.h"
+#include "wire/frame.h"
 
 namespace {
 
@@ -168,4 +174,115 @@ HEXLM_TEST(CancellerWakesSleepersAndOutlivesHooks) {
   const hexlm::Ctx short_ctx = hexlm::Ctx::WithTimeout(20);
   HEXLM_CHECK(!hexlm::Sleep(short_ctx, 1'000));
   HEXLM_CHECK(hexlm::Sleep(hexlm::Ctx::WithTimeout(1'000), 1));
+}
+
+HEXLM_TEST(VerifyReleaseAcceptsCrossPlatformAllManifest) {
+  DirGuard dir{TempDir()};
+  uint8_t seed[32] = {9};
+  uint8_t secret[64], pub[32];
+  hexlm_monocypher::crypto_ed25519_key_pair(secret, pub, seed);
+
+  hexlm::Config cfg;
+  cfg.server_url = "http://127.0.0.1:1";
+  cfg.software_id = "Hex-5d6e-7f80";
+  cfg.version_id = "vr-ATvK-TH4U";
+  cfg.version_key = "hlmv1:" + hexlm::util::Base64Encode(std::string(64, '\x11'));
+  cfg.platform = "windows";
+  cfg.version_code = 1;
+  cfg.code_sign_key = hexlm::util::Base64Encode(std::string(reinterpret_cast<char*>(pub), 32));
+  cfg.store_dir = dir.path;
+  cfg.start_jitter_ms = -1;
+
+  std::unique_ptr<hexlm::Client> client;
+  HEXLM_REQUIRE(hexlm::Client::Create(std::move(cfg), client).ok());
+
+  auto make_offer = [&](const std::string& platform) {
+    hexlm::pb::ReleaseOffer offer;
+    offer.latest_version_id = "vr-ATvK-TH4U";
+    offer.manifest =
+        R"({"format":"hexlm-manifest-1","software_id":"Hex-5d6e-7f80","version_id":"vr-ATvK-TH4U",)"
+        R"("version_number":"2.0.0","version_code":2,"platform":")" +
+        platform +
+        R"(","download_url":"https://dl.example.com/pkg.zip","size_bytes":4096,)"
+        R"("sha256":"9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",)"
+        R"("min_version_code":0})";
+    const std::string msg = std::string("hexlm-manifest-1") + '\0' + offer.manifest;
+    uint8_t sig[64];
+    hexlm_monocypher::crypto_ed25519_sign(
+        sig, secret, reinterpret_cast<const uint8_t*>(msg.data()), msg.size());
+    offer.manifest_sig.assign(reinterpret_cast<char*>(sig), sizeof sig);
+    return offer;
+  };
+
+  hexlm::VerifiedRelease verified;
+  HEXLM_CHECK(client->VerifyRelease(make_offer("all"), verified).ok());
+  HEXLM_CHECK(verified.manifest.platform == "all");
+  HEXLM_CHECK(verified.manifest.format == "hexlm-manifest-1");
+
+  hexlm::VerifiedRelease wrong_platform;
+  const hexlm::Error err = client->VerifyRelease(make_offer("linux"), wrong_platform);
+  HEXLM_CHECK(err.code == hexlm::ErrorCode::kReleaseRejected);
+}
+
+HEXLM_TEST(FirstAuthRetriesBootstrapAdmissionFullWithSkewedClock) {
+  DirGuard dir{TempDir()};
+  class AdmitFullTransport final : public hexlm::Transport {
+   public:
+    std::atomic<int> calls{0};
+
+    hexlm::Error Send(std::string_view, std::string_view, std::string_view, std::string_view body,
+                      const hexlm::Ctx&, hexlm::HttpResponse& out,
+                      const hexlm::BodySink&) override {
+      const int n = ++calls;
+      const uint64_t srv_time = static_cast<uint64_t>(hexlm::LocalMs() + 600'000);
+      std::string frame(hexlm::wire::kHeaderSize, '\0');
+      frame[0] = 'H';
+      frame[1] = 'L';
+      frame[2] = 'M';
+      frame[3] = 'X';
+      frame[4] = static_cast<char>(hexlm::wire::kVersion);
+      frame[5] = static_cast<char>(n == 1 ? hexlm::pb::Status::kBootstrapAdmitFull
+                                          : hexlm::pb::Status::kAuthFailed);
+      if (body.size() >= 30) {
+        frame.replace(6, hexlm::wire::kNonceSize, body.substr(14, hexlm::wire::kNonceSize));
+      }
+      for (int i = 0; i < 8; i++) {
+        frame[22 + i] = static_cast<char>((srv_time >> (56 - 8 * i)) & 0xFF);
+      }
+      if (n == 1) {
+        hexlm::pb::RejectPayload reject;
+        reject.retry_after = srv_time + 40;
+        frame += hexlm::pb::Serialize(reject);
+      }
+      out.status = 200;
+      out.body = std::move(frame);
+      return hexlm::Error{};
+    }
+  };
+
+  auto transport = std::make_shared<AdmitFullTransport>();
+  uint8_t x25519_priv[32] = {3}, x25519_pub[32] = {};
+  hexlm_monocypher::crypto_x25519_public_key(x25519_pub, x25519_priv);
+  std::string raw_key(32, '\x22');
+  raw_key.append(reinterpret_cast<char*>(x25519_pub), 32);
+
+  hexlm::Config cfg;
+  cfg.server_url = "http://127.0.0.1:1";
+  cfg.software_id = "Hex-admt-0001";
+  cfg.version_id = "vr-ATvK-TH4U";
+  cfg.version_key = "hlmv1:" + hexlm::util::Base64Encode(raw_key);
+  cfg.store_dir = dir.path;
+  cfg.transport = transport;
+  cfg.start_jitter_ms = -1;
+
+  std::unique_ptr<hexlm::Client> client;
+  HEXLM_REQUIRE(hexlm::Client::Create(std::move(cfg), client).ok());
+
+  const auto start = std::chrono::steady_clock::now();
+  const hexlm::Error err = client->SignInAccount("alice", "secret", {}, 5'000);
+  const auto elapsed = std::chrono::steady_clock::now() - start;
+  HEXLM_CHECK(transport->calls.load() == 2);
+  HEXLM_CHECK(err.code == hexlm::ErrorCode::kRefused &&
+              err.status == hexlm::pb::Status::kAuthFailed);
+  HEXLM_CHECK(elapsed < std::chrono::seconds(2));
 }

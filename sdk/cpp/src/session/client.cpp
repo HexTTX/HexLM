@@ -235,15 +235,14 @@ Error Client::DoCtx(const Ctx& ctx, pb::DailyPlain plain, pb::DailyResult& out) 
     } else if ((status == pb::Status::kRateLimited ||
                 status == pb::Status::kTemporarilyUnavailable) &&
                !waited) {
-      // retry_after is a server time; Go compares it with the local clock, and so does this.
-      const uint64_t retry_after = result.reject ? result.reject->retry_after : 0;
-      const int64_t wait = retry_after ? static_cast<int64_t>(retry_after) - LocalMs() : 0;
+      const int64_t wait = RetryWaitMs(result.reject, result.srv_time_ms);
       if (wait > 0 && wait <= 10'000) {
         waited = true;
         if (!Sleep(ctx, wait)) return Cancelled();
         continue;
       }
     }
+    if (result.srv_time_ms > 0) Calibrate(result.srv_time_ms);
     return Error::Refused(status, result.reject);
   }
 }
@@ -463,6 +462,7 @@ Error Client::FirstAuthLocked(const Ctx& ctx, SharedState st, const pb::Identity
     };
   }
   bool skewed = false;
+  int admit_tries = 0;
   if (pins_) ProbePins(ctx);
   for (int attempt = 1;; attempt++) {
     if (pins_) plain.observed_pin = pins_->ObservedPin();
@@ -487,13 +487,22 @@ Error Client::FirstAuthLocked(const Ctx& ctx, SharedState st, const pb::Identity
       Calibrate(result.srv_time_ms);
       continue;
     }
-    if (result.status != pb::Status::kSuccess) return Error::Refused(result.status, result.reject);
+    if (result.status == pb::Status::kBootstrapAdmitFull && admit_tries < kMaxNetworkTries) {
+      admit_tries++;
+      if (!SleepRetryAfter(ctx, result.reject, result.srv_time_ms, admit_tries)) return Cancelled();
+      continue;
+    }
+    if (result.status != pb::Status::kSuccess) {
+      if (result.srv_time_ms > 0) Calibrate(result.srv_time_ms);
+      return Error::Refused(result.status, result.reject);
+    }
     return PublishLocked(st, result.srv_time_ms, boot, kind);
   }
 }
 
 Error Client::ReissueLocked(const Ctx& ctx, SharedState st, const ChainRecord& record) {
   bool skewed = false;
+  int admit_tries = 0;
   for (;;) {
     frames::Reissue reissue;
     if (Error err = frames::Reissue::Create(version_, record.key_id, record.key, Now(), reissue);
@@ -541,9 +550,19 @@ Error Client::ReissueLocked(const Ctx& ctx, SharedState st, const ChainRecord& r
           continue;
         }
         break;
+      case pb::Status::kBootstrapAdmitFull:
+        if (admit_tries < kMaxNetworkTries) {
+          admit_tries++;
+          if (!SleepRetryAfter(ctx, result.reject, result.srv_time_ms, admit_tries)) {
+            return Cancelled();
+          }
+          continue;
+        }
+        break;
       default:
         break;
     }
+    if (result.srv_time_ms > 0) Calibrate(result.srv_time_ms);
     return Error::Refused(result.status, result.reject);
   }
 }
@@ -649,6 +668,19 @@ void Client::SendEnd(const Ctx& ctx, const frames::Session& session, uint64_t se
   if (!session.Daily(Now(), seq, pb::Serialize(plain), req).ok()) return;
   std::string body;
   Post(ctx, req.frame, body);
+}
+
+int64_t Client::RetryWaitMs(const std::optional<pb::RejectPayload>& reject, int64_t srv_time_ms) {
+  if (srv_time_ms > 0) Calibrate(srv_time_ms);
+  const uint64_t retry_after = reject ? reject->retry_after : 0;
+  return retry_after ? static_cast<int64_t>(retry_after) - Now() : 0;
+}
+
+bool Client::SleepRetryAfter(const Ctx& ctx, const std::optional<pb::RejectPayload>& reject,
+                             int64_t srv_time_ms, int attempt) {
+  const int64_t wait = RetryWaitMs(reject, srv_time_ms);
+  if (wait > 0 && wait <= 10'000) return Sleep(ctx, wait);
+  return Backoff(ctx, attempt);
 }
 
 void Client::Observe(int64_t srv_time_ms) {

@@ -191,7 +191,7 @@ func (c *Client) pollOAuth(ctx context.Context, providerID string, h OAuthHandle
 				}
 				shown = true
 			}
-			wait := time.Until(refusal.RetryAfter())
+			wait := refusal.RetryAfter().Sub(c.now())
 			if wait <= 0 || wait > 10*time.Second {
 				wait = 2 * time.Second
 			}

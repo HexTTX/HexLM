@@ -1,0 +1,17 @@
+[project]
+name = "hexlm-sdk"
+version = "1.0.1"
+description = "HexLM terminal SDK for Python on Windows x86 and x64."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "Apache-2.0" }
+authors = [{ name = "HexLM" }]
+classifiers = [
+  "License :: OSI Approved :: Apache Software License",
+  "Operating System :: Microsoft :: Windows",
+  "Programming Language :: Python :: 3",
+]
+
+[project.urls]
+Homepage = "https://github.com/HexTTX/HexLM"
+Repository = "https://github.com/HexTTX/HexLM"

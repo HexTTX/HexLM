@@ -295,6 +295,9 @@ func TestReleasesAreCheckedBeforeTheyAreOffered(t *testing.T) {
 	if err != nil || release.Title != "1.1" {
 		t.Fatalf("a good release got %v", err)
 	}
+	if crossPlatform, err := c.VerifyRelease(offer(func(m *codesign.Manifest) { m.Platform = "all" })); err != nil || crossPlatform.Manifest.Platform != "all" {
+		t.Fatalf("an all-platform release got %v", err)
+	}
 	path := filepath.Join(t.TempDir(), "setup.exe")
 	if err := c.DownloadRelease(ctxFor(t), release, path); err != nil {
 		t.Fatal(err)

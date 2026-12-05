@@ -218,7 +218,7 @@ Error Client::PollOAuth(const Ctx& ctx, const std::string& provider_id,
         if (handlers.show) handlers.show(prompt);
         shown = true;
       }
-      int64_t wait = reject.retry_after ? static_cast<int64_t>(reject.retry_after) - LocalMs() : 0;
+      int64_t wait = reject.retry_after ? static_cast<int64_t>(reject.retry_after) - Now() : 0;
       if (wait <= 0 || wait > kOAuthMaxWaitMs) wait = kOAuthDefaultWaitMs;
       if (!Sleep(ctx, wait)) return Error::Of(ErrorCode::kCancelled);
     } else if (err.status == pb::Status::kDeviceQuotaFull) {
@@ -406,7 +406,7 @@ Error Client::VerifyRelease(const pb::ReleaseOffer& offer, VerifiedRelease& out)
   if (!codesign::SameId(manifest.software_id, cfg_.software_id)) {
     return Rejected("the manifest is for another software line");
   }
-  if (!cfg_.platform.empty() && manifest.platform != cfg_.platform) {
+  if (!cfg_.platform.empty() && manifest.platform != cfg_.platform && manifest.platform != "all") {
     return Rejected("the manifest is for another platform");
   }
   if (manifest.version_code <= cfg_.version_code) {

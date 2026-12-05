@@ -8,7 +8,10 @@
 #pragma comment(lib, "winhttp.lib")
 
 #include <algorithm>
+#include <map>
+#include <memory>
 #include <mutex>
+#include <tuple>
 #include <vector>
 
 #include "util/text.h"
@@ -77,6 +80,19 @@ void ReadCertChain(HINTERNET request, std::vector<std::string>& chain) {
   }
 }
 
+// Cap cached WinHTTP connection handles per transport; hosts typically talk to one server
+// plus at most a handful of download origins.
+constexpr size_t kMaxCachedConnections = 16;
+
+struct ConnectionKey {
+  std::wstring host;
+  INTERNET_PORT port = 0;
+
+  bool operator<(const ConnectionKey& other) const {
+    return std::tie(host, port) < std::tie(other.host, other.port);
+  }
+};
+
 class WinHttpTransport final : public Transport {
  public:
   WinHttpTransport(HINTERNET session, int64_t connect_timeout_ms, bool keep_certificates)
@@ -89,10 +105,28 @@ class WinHttpTransport final : public Transport {
              const BodySink& sink) override;
 
  private:
+  std::shared_ptr<InternetHandle> ConnectionFor(const std::wstring& host, INTERNET_PORT port);
+
+  // session_ is declared first so cached connection handles close before the session handle.
   InternetHandle session_;
   const int64_t connect_timeout_ms_;
   const bool keep_certificates_;
+  std::mutex conn_mu_;
+  std::map<ConnectionKey, std::shared_ptr<InternetHandle>> conns_;
 };
+
+std::shared_ptr<InternetHandle> WinHttpTransport::ConnectionFor(const std::wstring& host,
+                                                                INTERNET_PORT port) {
+  const ConnectionKey key{host, port};
+  std::lock_guard<std::mutex> lock(conn_mu_);
+  if (const auto it = conns_.find(key); it != conns_.end()) return it->second;
+  HINTERNET raw = WinHttpConnect(session_.get(), host.c_str(), port, 0);
+  if (!raw) return nullptr;
+  auto handle = std::make_shared<InternetHandle>(raw);
+  if (conns_.size() >= kMaxCachedConnections) conns_.erase(conns_.begin());
+  conns_.emplace(key, handle);
+  return handle;
+}
 
 Error WinHttpTransport::Send(std::string_view method, std::string_view url,
                              std::string_view content_type, std::string_view body,
@@ -113,11 +147,13 @@ Error WinHttpTransport::Send(std::string_view method, std::string_view url,
   path.append(parts.lpszExtraInfo, parts.dwExtraInfoLength);
   if (path.empty()) path = L"/";
 
-  InternetHandle connection(WinHttpConnect(session_.get(), host.c_str(), parts.nPort, 0));
-  if (!connection.get()) return Error::Of(ErrorCode::kNetwork, LastErrorText("WinHttpConnect"));
+  const std::shared_ptr<InternetHandle> connection = ConnectionFor(host, parts.nPort);
+  if (!connection || !connection->get()) {
+    return Error::Of(ErrorCode::kNetwork, LastErrorText("WinHttpConnect"));
+  }
   const std::wstring verb = util::Widen(method);
   const DWORD flags = parts.nScheme == INTERNET_SCHEME_HTTPS ? WINHTTP_FLAG_SECURE : 0;
-  HINTERNET raw = WinHttpOpenRequest(connection.get(), verb.c_str(), path.c_str(), nullptr,
+  HINTERNET raw = WinHttpOpenRequest(connection->get(), verb.c_str(), path.c_str(), nullptr,
                                      WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, flags);
   if (!raw) return Error::Of(ErrorCode::kNetwork, LastErrorText("WinHttpOpenRequest"));
 
@@ -254,6 +290,11 @@ std::unique_ptr<Transport> NewWinHttpTransport(int64_t connect_timeout_ms,
   HINTERNET session = WinHttpOpen(L"HexLM-SDK", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
                                   WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
   if (!session) return nullptr;
+#ifdef WINHTTP_OPTION_ENABLE_HTTP_PROTOCOL
+  // Enable HTTP/2 on Windows 10+ when supported; older builds fall back to HTTP/1.1 keep-alive.
+  DWORD protocol = WINHTTP_PROTOCOL_FLAG_HTTP2;
+  WinHttpSetOption(session, WINHTTP_OPTION_ENABLE_HTTP_PROTOCOL, &protocol, sizeof protocol);
+#endif
   return std::make_unique<WinHttpTransport>(session, connect_timeout_ms, keep_certificates);
 }
 

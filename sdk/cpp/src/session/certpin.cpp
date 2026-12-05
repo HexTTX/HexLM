@@ -59,6 +59,12 @@ std::string OriginOf(std::string_view url) {
 }
 
 bool ParsePin(std::string_view text, std::string& hash) {
+  while (!text.empty() && std::isspace(static_cast<unsigned char>(text.front()))) {
+    text.remove_prefix(1);
+  }
+  while (!text.empty() && std::isspace(static_cast<unsigned char>(text.back()))) {
+    text.remove_suffix(1);
+  }
   if (text.substr(0, kPinPrefix.size()) == kPinPrefix) text.remove_prefix(kPinPrefix.size());
   std::string raw;
   if (!util::Base64Decode(std::string(text), raw) || raw.size() != crypto::kSha256Size) {

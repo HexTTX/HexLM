@@ -25,7 +25,7 @@ public sealed class HexlmConfig
 
     /// <summary>
     /// This build's platform as the server names it (all, windows, macos, linux, android or ios)
-    /// and its version code; an upgrade must name the same platform and a larger code.
+    /// and its version code; an upgrade must name the same platform (or "all") and a larger code.
     /// </summary>
     public string? Platform { get; set; }
 

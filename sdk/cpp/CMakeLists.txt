@@ -7,7 +7,7 @@
 # Products: hexlm.dll with its import library hexlm.lib (C interface, include/hexlm/hexlm.h),
 # and hexlm_static.lib, the same C interface for hosts that link statically (HEXLM_STATIC).
 cmake_minimum_required(VERSION 3.25)
-project(hexlm_sdk VERSION 1.0.0 LANGUAGES CXX RC)
+project(hexlm_sdk VERSION 1.0.1 LANGUAGES CXX RC)
 
 if(NOT WIN32 OR NOT MSVC)
   message(FATAL_ERROR "The HexLM C++ SDK builds with MSVC on Windows only.")

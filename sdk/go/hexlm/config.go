@@ -16,7 +16,7 @@ import (
 )
 
 // Version is the SDK's version; all four SDKs share one number.
-const Version = "1.0.0"
+const Version = "1.0.1"
 
 // Config is what a host fills in when it builds its client. The identifiers and keys come from the
 // version row in the console and are fixed for a build.
@@ -33,8 +33,8 @@ type Config struct {
 	// is the system's name and this.
 	AppVersion string
 	// Platform and VersionCode are this build's platform as the server names it (all, windows,
-	// macos, linux, android or ios) and its version code; an upgrade must name the same platform
-	// and a larger code.
+	// macos, linux, android or ios) and its version code; an upgrade must name this platform or
+	// "all" and a larger code.
 	Platform    string
 	VersionCode int64
 	// CodeSignKey is the line's code signing public key, standard base64 of 32 bytes, which every

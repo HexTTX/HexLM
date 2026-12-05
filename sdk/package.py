@@ -27,6 +27,7 @@ VERSION_SOURCES = {
     "cpp-cmake": ("cpp/CMakeLists.txt", r"^project\(hexlm_sdk VERSION (\S+) "),
     "csharp": ("csharp/src/HexLM.Sdk/HexLM.Sdk.csproj", r"^\s*<Version>([^<]+)</Version>$"),
     "python": ("python/src/hexlm/__init__.py", r'^__version__ = "([^"]+)"$'),
+    "python-pyproject": ("python/pyproject.toml", r'^version = "([^"]+)"$'),
 }
 
 

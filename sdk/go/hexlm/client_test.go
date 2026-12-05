@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"net/http"
 	"runtime"
 	"sync"
 	"testing"
@@ -414,5 +415,48 @@ func TestOfflineGraceFollowsTheThreeRules(t *testing.T) {
 	}
 	if grace, _ := plain.Offline(ctx); grace.Allowed || !grace.Until.IsZero() {
 		t.Fatalf("an account may work offline: %+v", grace)
+	}
+}
+
+func TestDefaultHTTPTransportEnablesHTTP2AndKeepAlive(t *testing.T) {
+	s := newFakeServer(t)
+	cfg := newTestConfig(t, s)
+	cfg.HTTPClient = nil
+	c := mustClient(t, cfg)
+	tr, ok := c.http.Transport.(*http.Transport)
+	if !ok {
+		t.Fatalf("expected *http.Transport, got %T", c.http.Transport)
+	}
+	if !tr.ForceAttemptHTTP2 {
+		t.Fatal("default transport must enable HTTP/2")
+	}
+	if tr.IdleConnTimeout < 180*time.Second {
+		t.Fatalf("idle conn timeout %s is below 180s heartbeat alignment target", tr.IdleConnTimeout)
+	}
+}
+
+func TestBootstrapRetriesAdmissionFullWithSkewedClock(t *testing.T) {
+	s := newFakeServer(t)
+	s.mu.Lock()
+	s.clockSkew = time.Hour
+	s.mu.Unlock()
+
+	cfg := newTestConfig(t, s)
+	c := mustClient(t, cfg)
+	serverNow := time.Now().Add(time.Hour)
+	retryAt := uint64(serverNow.Add(20 * time.Millisecond).UnixMilli()) // #nosec G115 -- current time
+	s.refuse(termwire.KindFirstAuth, termv1.Status_STATUS_BOOTSTRAP_ADMIT_FULL, &termv1.RejectPayload{RetryAfter: retryAt})
+	if err := c.SignIn(context.Background(), account("admit-user")); err != nil {
+		t.Fatalf("first auth should retry admission full: %v", err)
+	}
+	if err := c.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	c2 := mustClient(t, cfg)
+	retryAt2 := uint64(time.Now().Add(time.Hour + 20*time.Millisecond).UnixMilli()) // #nosec G115 -- current time
+	s.refuse(termwire.KindReissue, termv1.Status_STATUS_BOOTSTRAP_ADMIT_FULL, &termv1.RejectPayload{RetryAfter: retryAt2})
+	if err := c2.Resume(context.Background()); err != nil {
+		t.Fatalf("reissue should retry admission full: %v", err)
 	}
 }

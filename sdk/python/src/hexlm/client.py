@@ -469,6 +469,7 @@ class HexlmClient:
                 size_bytes=_int_or_zero(m.get("size_bytes")),
                 sha256=text("sha256"),
                 min_version_code=_int_or_zero(m.get("min_version_code")),
+                format=text("format"),
             ),
             title=str(v.get("title", "")),
             notes=str(v.get("notes", "")),

@@ -104,8 +104,10 @@ func New(cfg Config) (*Client, error) {
 		httpClient = &http.Client{Transport: &http.Transport{
 			Proxy:               http.ProxyFromEnvironment,
 			DialContext:         (&net.Dialer{Timeout: connectTimeout}).DialContext,
+			ForceAttemptHTTP2:   true,
 			TLSHandshakeTimeout: connectTimeout,
-			IdleConnTimeout:     90 * time.Second,
+			// Exceed the 120s default heartbeat cadence so TLS/HTTP2 connections stay warm across pings.
+			IdleConnTimeout: 180 * time.Second,
 		}}
 	}
 	var guard *pinGuard
@@ -270,13 +272,16 @@ func (c *Client) Do(ctx context.Context, plain *termv1.DailyPlain) (*termv1.Dail
 			continue
 		case (status == termv1.Status_STATUS_RATE_LIMITED || status == termv1.Status_STATUS_TEMPORARILY_UNAVAILABLE) && !waited:
 			refusal := &StatusError{Status: status, Reject: result.Reject}
-			if wait := time.Until(refusal.RetryAfter()); wait > 0 && wait <= 10*time.Second {
+			if wait := c.retryWait(refusal, result.SrvTime); wait > 0 && wait <= 10*time.Second {
 				waited = true
 				if err := sleep(ctx, wait); err != nil {
 					return nil, err
 				}
 				continue
 			}
+		}
+		if !result.SrvTime.IsZero() {
+			c.calibrate(result.SrvTime)
 		}
 		return nil, &StatusError{Status: status, Reject: result.Reject}
 	}
@@ -552,6 +557,7 @@ func (c *Client) firstAuthLocked(ctx context.Context, st sharedState, identity *
 		sign = c.cfg.Dog.Sign
 	}
 	skewed := false
+	admitTries := 0
 	if c.pins != nil {
 		c.probePins(ctx)
 	}
@@ -582,17 +588,49 @@ func (c *Client) firstAuthLocked(ctx context.Context, st sharedState, identity *
 			c.calibrate(result.SrvTime)
 			continue
 		}
+		if result.Status == termv1.Status_STATUS_BOOTSTRAP_ADMIT_FULL && admitTries < maxNetworkTries {
+			admitTries++
+			refusal := &StatusError{Status: result.Status, Reject: result.Reject}
+			if err := c.sleepRetryAfter(ctx, refusal, result.SrvTime, admitTries); err != nil {
+				return err
+			}
+			continue
+		}
 		if result.Status != termv1.Status_STATUS_SUCCESS {
+			if !result.SrvTime.IsZero() {
+				c.calibrate(result.SrvTime)
+			}
 			return &StatusError{Status: result.Status, Reject: result.Reject}
 		}
 		return c.publishLocked(st, result.SrvTime, boot, kind)
 	}
 }
 
+// retryWait computes how long to wait until refusal.RetryAfter relative to the server-adjusted clock.
+func (c *Client) retryWait(refusal *StatusError, srvTime time.Time) time.Duration {
+	if !srvTime.IsZero() {
+		c.calibrate(srvTime)
+	}
+	at := refusal.RetryAfter()
+	if at.IsZero() {
+		return 0
+	}
+	return at.Sub(c.now())
+}
+
+// sleepRetryAfter honors a bounded server RetryAfter hint and falls back to exponential backoff.
+func (c *Client) sleepRetryAfter(ctx context.Context, refusal *StatusError, srvTime time.Time, attempt int) error {
+	if wait := c.retryWait(refusal, srvTime); wait > 0 && wait <= 10*time.Second {
+		return sleep(ctx, wait)
+	}
+	return backoff(ctx, attempt)
+}
+
 // reissueLocked rebuilds the session from the stored chain. A lost answer is resent as the same
 // frame while the server still takes it as the same request; 23 means the chain is gone.
 func (c *Client) reissueLocked(ctx context.Context, st sharedState, record *chainRecord) error {
 	skewed := false
+	admitTries := 0
 	for {
 		reissue, err := termclient.NewReissue(c.version, record.KeyID, record.Key, c.now())
 		if err != nil {
@@ -631,6 +669,18 @@ func (c *Client) reissueLocked(ctx context.Context, st sharedState, record *chai
 				c.calibrate(result.SrvTime)
 				continue
 			}
+		case termv1.Status_STATUS_BOOTSTRAP_ADMIT_FULL:
+			if admitTries < maxNetworkTries {
+				admitTries++
+				refusal := &StatusError{Status: result.Status, Reject: result.Reject}
+				if err := c.sleepRetryAfter(ctx, refusal, result.SrvTime, admitTries); err != nil {
+					return err
+				}
+				continue
+			}
+		}
+		if !result.SrvTime.IsZero() {
+			c.calibrate(result.SrvTime)
 		}
 		return &StatusError{Status: result.Status, Reject: result.Reject}
 	}

@@ -9,7 +9,7 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <RootNamespace>HexLM</RootNamespace>
     <AssemblyName>HexLM.Sdk</AssemblyName>
-    <Version>1.0.0</Version>
+    <Version>1.0.1</Version>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <!-- Self-explanatory members carry no XML doc, as the C# guide asks. -->
@@ -17,6 +17,10 @@
     <PackageId>HexLM.Sdk</PackageId>
     <Description>HexLM terminal SDK for .NET Framework 4.6.2+ and .NET 8+ on Windows x86 and x64.</Description>
     <Authors>HexLM</Authors>
+    <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
+    <PackageProjectUrl>https://github.com/HexTTX/HexLM</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/HexTTX/HexLM</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
     <PackageTags>hexlm;licensing;sdk</PackageTags>
     <!-- The native DLLs come from sdk/cpp/build.cmd for each architecture. -->
     <HexlmNativeRoot Condition="'$(HexlmNativeRoot)' == ''">$(MSBuildThisFileDirectory)..\..\..\cpp\build</HexlmNativeRoot>

@@ -93,7 +93,7 @@ typedef struct hexlm_hooks {
   hexlm_store_delete_fn store_delete;
 } hexlm_hooks;
 
-/// The SDK version, "1.0.0" for every SDK of that release. Static; do not free.
+/// The SDK version, "1.0.1" for every SDK of that release. Static; do not free.
 HEXLM_API const char* HEXLM_CALL hexlm_version(void);
 
 /// Builds a client for one software line. config_json:

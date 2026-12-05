@@ -121,6 +121,8 @@ public sealed class TrackedEvent
 /// <summary>The signed manifest of an upgrade package.</summary>
 public sealed class ReleaseManifest
 {
+    public string Format { get; internal set; } = string.Empty;
+
     public string SoftwareId { get; internal set; } = string.Empty;
 
     public string VersionId { get; internal set; } = string.Empty;

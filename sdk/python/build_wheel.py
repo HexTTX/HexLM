@@ -19,6 +19,9 @@ import zipfile
 
 NAME = "hexlm-sdk"
 SUMMARY = "HexLM terminal SDK for Python on Windows x86 and x64."
+AUTHOR = "HexLM"
+LICENSE = "Apache-2.0"
+REPOSITORY_URL = "https://github.com/HexTTX/HexLM"
 REQUIRES_PYTHON = ">=3.10"
 PLATFORM_TAGS = {"x64": "win_amd64", "x86": "win32"}
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -64,7 +67,12 @@ def build(arch: str, dll: str, out: str) -> str:
         f"Name: {NAME}\n"
         f"Version: {ver}\n"
         f"Summary: {SUMMARY}\n"
+        f"Author: {AUTHOR}\n"
+        f"License: {LICENSE}\n"
+        f"Project-URL: Homepage, {REPOSITORY_URL}\n"
+        f"Project-URL: Repository, {REPOSITORY_URL}\n"
         f"Requires-Python: {REQUIRES_PYTHON}\n"
+        "Classifier: License :: OSI Approved :: Apache Software License\n"
         "Classifier: Operating System :: Microsoft :: Windows\n"
         "Classifier: Programming Language :: Python :: 3\n"
     )

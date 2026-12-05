@@ -138,6 +138,7 @@ func TestSDKVersionsAgree(t *testing.T) {
 		{"sdk/cpp/CMakeLists.txt", `(?m)^project\(hexlm_sdk VERSION (\S+) `},
 		{"sdk/csharp/src/HexLM.Sdk/HexLM.Sdk.csproj", `<Version>([^<]+)</Version>`},
 		{"sdk/python/src/hexlm/__init__.py", `(?m)^__version__ = "([^"]+)"$`},
+		{"sdk/python/pyproject.toml", `(?m)^version = "([^"]+)"$`},
 	}
 	want := ""
 	for _, source := range sources {

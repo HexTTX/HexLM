@@ -138,7 +138,7 @@ HEXLM_TEST(CApiExportsUndecoratedNamesAndReportsErrors) {
   for (const char* name : {"hexlm_version", "hexlm_create", "hexlm_call", "hexlm_destroy", "hexlm_free"}) {
     HEXLM_CHECK(GetProcAddress(dll, name) != nullptr);
   }
-  HEXLM_CHECK(std::string(hexlm_version()) == "1.0.0");
+  HEXLM_CHECK(std::string(hexlm_version()) == "1.0.1");
 
   char* response = nullptr;
   HEXLM_CHECK(hexlm_call(nullptr, "device_id", nullptr, &response) == HEXLM_E_INVALID_ARGUMENT);

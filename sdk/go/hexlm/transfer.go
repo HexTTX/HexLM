@@ -141,7 +141,7 @@ func (c *Client) VerifyRelease(offer *termv1.ReleaseOffer) (*Release, error) {
 	switch {
 	case !codesign.SameID(manifest.SoftwareID, c.cfg.SoftwareID):
 		return reject("the manifest is for another software line")
-	case c.cfg.Platform != "" && manifest.Platform != c.cfg.Platform:
+	case c.cfg.Platform != "" && manifest.Platform != c.cfg.Platform && manifest.Platform != "all":
 		return reject("the manifest is for another platform")
 	case manifest.VersionCode <= c.cfg.VersionCode:
 		return reject("the manifest is not newer than this build")
