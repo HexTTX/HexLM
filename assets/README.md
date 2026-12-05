@@ -6,6 +6,8 @@ This directory contains immutable assets used by the HexLM runtime.
 
 `ip2region.xdb` (IPv4) and `ip2region_v6.xdb` are intentionally not committed. Deployment and release builds download both from the upstream `lionsoul2014/ip2region` project at the same pinned commit and verify each SHA256 checksum before packaging or starting the local Docker workflow.
 
+If you also drop an optional ZXINC `ipv6wry.db` (IPDB v1) file into this directory, HexLM automatically prefers it for IPv6 lookups and falls back to `ip2region_v6.xdb` when `ipv6wry.db` is absent.
+
 Pinned upstream commit:
 
 ```text

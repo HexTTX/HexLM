@@ -20,6 +20,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"os"
 	"strings"
 	"sync"
 
@@ -54,9 +55,10 @@ type ipRegionConfigFactory func(cachePolicy int, xdbPath string, searchers int) 
 type ipRegionLookupFactory func(v4Config, v6Config *service.Config) (ipRegionLookup, error)
 
 type ipRegionServiceBuilder struct {
-	newV4Config ipRegionConfigFactory
-	newV6Config ipRegionConfigFactory
-	newLookup   ipRegionLookupFactory
+	newV4Config   ipRegionConfigFactory
+	newV6Config   ipRegionConfigFactory
+	newLookup     ipRegionLookupFactory
+	newIPv6Wry    func(path string) (ipRegionLookup, error)
 }
 
 type IPRegionService struct {
@@ -78,6 +80,7 @@ var defaultIPRegionServiceBuilder = ipRegionServiceBuilder{
 	newLookup: func(v4Config, v6Config *service.Config) (ipRegionLookup, error) {
 		return service.NewIp2Region(v4Config, v6Config)
 	},
+	newIPv6Wry: loadIPv6WryLookup,
 }
 
 var ipRegionServices = newIPRegionRegistry(newDefaultIPRegionService)
@@ -119,13 +122,18 @@ func (r *ipRegionRegistry) Close() {
 }
 
 func newDefaultIPRegionService() (*IPRegionService, error) {
-	return defaultIPRegionServiceBuilder.build(
+	return defaultIPRegionServiceBuilder.buildWithIPv6Wry(
 		config.ResolveAssetPath("ip2region.xdb"),
 		config.ResolveAssetPath("ip2region_v6.xdb"),
+		config.ResolveAssetPath("ipv6wry.db"),
 	)
 }
 
 func (b ipRegionServiceBuilder) build(v4Path, v6Path string) (*IPRegionService, error) {
+	return b.buildWithIPv6Wry(v4Path, v6Path, "")
+}
+
+func (b ipRegionServiceBuilder) buildWithIPv6Wry(v4Path, v6Path, ipv6WryPath string) (*IPRegionService, error) {
 	var initErrors []error
 
 	v4Config, err := b.newV4Config(service.VIndexCache, v4Path, ipRegionSearcherCount)
@@ -133,25 +141,48 @@ func (b ipRegionServiceBuilder) build(v4Path, v6Path string) (*IPRegionService, 
 		initErrors = append(initErrors, fmt.Errorf("load IPv4 ip2region asset %q: %w", v4Path, err))
 	}
 
-	v6Config, err := b.newV6Config(service.VIndexCache, v6Path, ipRegionSearcherCount)
-	if err != nil {
-		initErrors = append(initErrors, fmt.Errorf("load IPv6 ip2region asset %q: %w", v6Path, err))
+	// Prefer ipv6wry.db when present for finer Chinese mainland IPv6 city/ISP granularity;
+	// fall back transparently to ip2region_v6.xdb when ipv6wry.db is absent or invalid.
+	var v6WryLookup ipRegionLookup
+	if ipv6WryPath != "" && b.newIPv6Wry != nil {
+		if _, statErr := os.Stat(ipv6WryPath); statErr == nil {
+			v6WryLookup, err = b.newIPv6Wry(ipv6WryPath)
+			if err != nil {
+				initErrors = append(initErrors, fmt.Errorf("load IPv6 ipv6wry asset %q: %w", ipv6WryPath, err))
+			}
+		}
 	}
 
-	if v4Config == nil && v6Config == nil {
+	var v6Config *service.Config
+	if v6WryLookup == nil {
+		v6Config, err = b.newV6Config(service.VIndexCache, v6Path, ipRegionSearcherCount)
+		if err != nil {
+			initErrors = append(initErrors, fmt.Errorf("load IPv6 ip2region asset %q: %w", v6Path, err))
+		}
+	}
+
+	if v4Config == nil && v6Config == nil && v6WryLookup == nil {
 		if len(initErrors) == 0 {
 			initErrors = append(initErrors, errors.New("no ip2region database configuration is available"))
 		}
 		return nil, errors.Join(initErrors...)
 	}
 
-	lookup, err := b.newLookup(v4Config, v6Config)
-	if err != nil {
-		initErrors = append(initErrors, fmt.Errorf("create ip2region search service: %w", err))
-		return nil, errors.Join(initErrors...)
+	var ip2Lookup ipRegionLookup
+	if v4Config != nil || v6Config != nil {
+		ip2Lookup, err = b.newLookup(v4Config, v6Config)
+		if err != nil {
+			initErrors = append(initErrors, fmt.Errorf("create ip2region search service: %w", err))
+			if v6WryLookup == nil {
+				return nil, errors.Join(initErrors...)
+			}
+		}
 	}
 
-	return newIPRegionService(lookup), errors.Join(initErrors...)
+	if v6WryLookup != nil {
+		return newIPRegionService(&routedIPRegionLookup{v4: ip2Lookup, v6: v6WryLookup}), errors.Join(initErrors...)
+	}
+	return newIPRegionService(ip2Lookup), errors.Join(initErrors...)
 }
 
 func newIPRegionService(lookup ipRegionLookup) *IPRegionService {
@@ -271,7 +302,7 @@ func formatIPDisplayMetadata(region IPRegionResult) IPDisplayMetadata {
 		return IPDisplayMetadata{Location: "未知地区"}
 	}
 
-	province := compactChinesePlace(region.Province)
+	province := compactChineseProvince(region.Province)
 	city := compactChinesePlace(region.City)
 	location := province
 	if city != "" && city != province {
@@ -285,6 +316,12 @@ func formatIPDisplayMetadata(region IPRegionResult) IPDisplayMetadata {
 		Location: location,
 		Carrier:  normalizeIPCarrier(region.ISP),
 	}
+}
+
+func compactChineseProvince(value string) string {
+	value = compactChinesePlace(value)
+	// ZXINC ipv6wry.db abbreviates autonomous regions and SARs as "广西区", "新疆区", "香港区", etc.
+	return strings.TrimSuffix(value, "区")
 }
 
 func compactChinesePlace(value string) string {
