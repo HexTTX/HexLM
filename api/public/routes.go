@@ -1,6 +1,6 @@
 /******************************************************************************
  *  File: api/public/routes.go
- *  Description: Route registration for the terminal entry, OAuth callback, payment callback and public documentation
+ *  Description: Route registration for the terminal entry, OAuth callback, payment callback and hosted file transfers
  *
  *  Author: Devin Bell
  *  Email: DevinTTX@Gmail.com
@@ -14,8 +14,9 @@
  *  (c) 2026 Devin Bell. All rights reserved.
  ******************************************************************************/
 
-// Package public owns registration of public documentation and the terminal entry. Health checks,
-// static frontend serving and the buyer pages remain bootstrap concerns.
+// Package public owns registration of the terminal entry, OAuth callback, payment notify and
+// hosted file transfer routes. Health checks, static frontend serving and buyer pages remain
+// bootstrap concerns.
 package public
 
 import (
@@ -27,8 +28,8 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// RegisterRoutes registers the terminal protocol entry, the OAuth callback, the payment callback and
-// public documentation.
+// RegisterRoutes registers the terminal protocol entry, OAuth callback, payment callback and
+// hosted file transfer endpoints.
 func RegisterRoutes(r *gin.Engine) {
 	r.POST("/term", api.TermFrame)
 	r.GET("/api/oauth/callback/:issuer", middleware.GlobalRateLimitMiddleware(100*time.Millisecond, 30), api.OAuthCallback)

@@ -130,7 +130,13 @@ func SubmitInstall(c *gin.Context) {
 	cfg.Admin.Username = strings.TrimSpace(req.AdminUsername)
 	cfg.Admin.Password = req.AdminPassword
 	cfg.Admin.Email = strings.TrimSpace(req.AdminEmail)
-	cfg.JWT.Secret = config.GenerateInstallJWTSecret()
+	// Reuse a valid startup JWT_SECRET from the environment (e.g. Docker Compose .env) so the
+	// first restart does not silently switch secrets and invalidate active sessions.
+	if envSecret := strings.TrimSpace(os.Getenv("JWT_SECRET")); envSecret != "" && kit.ValidateSecretKeyValue(envSecret) == nil {
+		cfg.JWT.Secret = envSecret
+	} else {
+		cfg.JWT.Secret = config.GenerateInstallJWTSecret()
+	}
 	cfg.JWT.Version = 1
 
 	if cfg.Admin.Username == "" || cfg.Admin.Password == "" {

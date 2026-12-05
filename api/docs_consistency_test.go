@@ -2327,8 +2327,6 @@ func normalizeClientRoute(receiverName, path string) (string, bool, bool) {
 		return "/api/v1/cloud/pushes" + path, true, true
 	case "sceneTexts":
 		return "/api/v1/cloud/scene-texts" + path, true, true
-	case "paymentChannels":
-		return "/api/v1/payment/channels" + path, true, true
 	case "agents":
 		return "/api/v1/agents" + path, true, true
 	case "sessions":
@@ -2337,10 +2335,6 @@ func normalizeClientRoute(receiverName, path string) (string, bool, bool) {
 		return "/api/v1/logs/operation" + path, true, true
 	case "scriptErrorLogs":
 		return "/api/v1/logs/script-errors" + path, true, true
-	case "activationLogs":
-		return "/api/v1/logs/activation" + path, true, true
-	case "unbindLogs":
-		return "/api/v1/logs/unbind" + path, true, true
 	case "system":
 		return "/api/v1/system" + path, true, true
 	case "me":

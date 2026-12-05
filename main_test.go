@@ -18,6 +18,7 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"io/fs"
 	"net/http"
@@ -52,6 +53,13 @@ func TestEmbeddedFrontendIncludesUnderscoreAssets(t *testing.T) {
 	if !found {
 		t.Fatal("expected embedded frontend to include Vite underscore-prefixed assets")
 	}
+}
+
+func TestParseTLSMinVersion(t *testing.T) {
+	require.Equal(t, uint16(tls.VersionTLS13), parseTLSMinVersion("1.3"))
+	require.Equal(t, uint16(tls.VersionTLS13), parseTLSMinVersion(" 1.3 "))
+	require.Equal(t, uint16(tls.VersionTLS12), parseTLSMinVersion("1.2"))
+	require.Equal(t, uint16(tls.VersionTLS12), parseTLSMinVersion(""))
 }
 
 func TestHTTPSRedirectTargetUsesConfiguredPublicBaseURL(t *testing.T) {

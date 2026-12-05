@@ -252,7 +252,7 @@ func TestDefaultFallbackGettersReturnStableValues(t *testing.T) {
 	require.Equal(t, 1, GetJWTVersion())
 	require.False(t, IsRedisRequired())
 	require.True(t, IsRateLimitEnabled())
-	require.Equal(t, 24*time.Hour, GetJWTAccessTokenExpire())
+	require.Equal(t, 2*time.Hour, GetJWTAccessTokenExpire())
 	require.Equal(t, 7*24*time.Hour, GetJWTRefreshTokenExpire())
 }
 
@@ -320,8 +320,17 @@ func TestDefaultConfigEnablesProductionCSP(t *testing.T) {
 	cfg := DefaultConfig()
 
 	require.True(t, cfg.Security.CSP.Enabled)
+	require.True(t, cfg.Security.HSTS.Enabled)
+	require.True(t, cfg.CSRF.CookieSecure)
 	require.NotContains(t, cfg.Security.CSP.Policy, "'unsafe-eval'")
 	require.Contains(t, cfg.Security.CSP.Policy, "img-src 'self' data: blob: https:")
+	require.Equal(t, DefaultStoreOrderPerMinute, cfg.StoreRate.OrderPerMinute)
+	require.Equal(t, DefaultFuncTicketTTLSeconds, cfg.FuncTicket.TTLSeconds)
+	require.Equal(t, DefaultDataHostRoot, cfg.DataHost.Root)
+	require.Equal(t, DefaultPresignTTLSeconds, cfg.Presign.TTLSeconds)
+	require.Equal(t, DefaultBreakerThreshold, cfg.Deployment.BreakerThreshold)
+	require.Equal(t, DefaultPayWindowMinutes, cfg.StorePayment.PayWindowMinutes)
+	require.Equal(t, DefaultRiskDeviceCap, cfg.Risk.DeviceCap)
 }
 
 func TestAppPublicBaseURLCanBeLoadedFromEnv(t *testing.T) {

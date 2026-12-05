@@ -18,6 +18,7 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"embed"
 	"errors"
 	"flag"
@@ -405,6 +406,15 @@ type serverHandles struct {
 	redirectServer *http.Server
 }
 
+func parseTLSMinVersion(raw string) uint16 {
+	switch strings.TrimSpace(raw) {
+	case "1.3":
+		return tls.VersionTLS13
+	default:
+		return tls.VersionTLS12
+	}
+}
+
 func configureServers(handler http.Handler, options runtimeOptions) (serverHandles, error) {
 	serverHost := config.GetServerHost()
 	if serverHost == "" {
@@ -424,6 +434,9 @@ func configureServers(handler http.Handler, options runtimeOptions) (serverHandl
 		server:     newHTTPServer(fmt.Sprintf("%s:%d", serverHost, serverPort), handler),
 	}
 	if tlsEnabled {
+		servers.server.TLSConfig = &tls.Config{
+			MinVersion: parseTLSMinVersion(config.GetTLSMinVersion()),
+		}
 		httpPort := config.GetHTTPPort()
 		servers.redirectServer = newHTTPServer(fmt.Sprintf("%s:%d", serverHost, httpPort), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			target, err := httpsRedirectTarget(r)

@@ -46,7 +46,7 @@ func registerAdminApplicationRoutes(adminAPI *gin.RouterGroup) {
 		appGroup.PUT("/:id/code-sign-key", middleware.GlobalRateLimitMiddleware(3*time.Second, 10), api.SetCodeSignKey)
 	}
 
-	// Software line device and session settings (stored only; not yet enforced by the client protocol).
+	// Software line device, session, signup, store, level, and edition settings enforced by /term.
 	lines := adminAPI.Group("/lines")
 	{
 		lines.GET("/:sid", api.GetLineDeviceSession)

@@ -221,6 +221,8 @@ func TestSubmitInstallPreservesRuntimeListenerAndProxySettings(t *testing.T) {
 	})
 
 	configPath := filepath.Join(dir, "config.yaml")
+	envSecret := "env-provided-install-jwt-secret-32-bytes"
+	t.Setenv("JWT_SECRET", envSecret)
 	runtimeCfg := config.DefaultConfig()
 	runtimeCfg.Server.Host = "127.0.0.1"
 	runtimeCfg.Server.Port = 18080
@@ -265,4 +267,6 @@ func TestSubmitInstallPreservesRuntimeListenerAndProxySettings(t *testing.T) {
 	require.Equal(t, []string{"127.0.0.1/32", "::1/128"}, config.GetServerTrustedProxies())
 	require.Equal(t, 65536, config.ConfigData.RateLimit.MemoryMaxEntries)
 	require.Equal(t, 8, config.ConfigData.Admission.Argon2Pool)
+	require.True(t, config.ConfigData.Security.HSTS.Enabled)
+	require.Equal(t, envSecret, config.GetJWTSecret())
 }

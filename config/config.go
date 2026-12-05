@@ -947,17 +947,18 @@ func writeSecretConfigFile(configPath string, data []byte) error {
 
 // DefaultConfig 返回默认配置
 func DefaultConfig() *Config {
+	defaultBuyerDayCap := int64(DefaultBuyerDayCapYuan)
 	return &Config{
 		Server:      ServerConfig{Port: 8080, Host: "0.0.0.0", ProxyMode: "direct", TLS: TLSConfig{Enabled: false, MinVersion: "1.2", HTTPPort: 80}},
-		Database:    DatabaseConfig{Type: "sqlite", Path: "data/hexlm.db", Host: "127.0.0.1", Port: 3306, Charset: "utf8mb4", SSLMode: "require", SQLiteMaxOpenConns: 1, SQLiteJournalMode: "WAL", SQLiteBusyTimeoutMS: 5000, SQLiteCacheSize: -20000, SlowQueryThreshold: 500, SlowQueryAlert: 10, SlowQueryWindow: 300, AutoMigrate: false, AutoSeed: false},
-		Redis:       RedisConfig{Enabled: false, Required: false, Addr: "localhost:6379", Password: "", DB: 0, DefaultExpiration: 3600, PeakExpiration: 172800},
+		Database:    DatabaseConfig{Type: "sqlite", Path: "data/hexlm.db", Host: "", Port: 0, Charset: "utf8mb4", SSLMode: "require", SQLiteMaxOpenConns: 1, SQLiteJournalMode: "WAL", SQLiteBusyTimeoutMS: 5000, SQLiteCacheSize: -20000, SlowQueryThreshold: 500, SlowQueryAlert: 10, SlowQueryWindow: 300, AutoMigrate: false, AutoSeed: false},
+		Redis:       RedisConfig{Enabled: false, Required: false, Addr: "localhost:6379", Password: "", DB: 0},
 		MemoryCache: MemoryCacheConfig{MaxSize: 10000, CleanupInterval: 60},
 		JWT:         JWTConfig{Secret: "", Version: 0, AccessTokenExpire: 7200, RefreshTokenExpire: 604800},
-		RateLimit:   RateLimitConfig{Enabled: true, Login: RateLimitItem{Requests: 5, Burst: 10}, API: RateLimitItem{Requests: 100, Burst: 200}, MemoryEntryTTLSeconds: 300, MemoryShards: 32},
+		RateLimit:   RateLimitConfig{Enabled: true, Login: RateLimitItem{Requests: 5, Burst: 10}, MemoryEntryTTLSeconds: 300, MemoryShards: 32},
 		Logging:     LoggingConfig{Enabled: true, Level: "info", SlowRequestThreshold: 1000, MaxSize: 100, MaxBackups: 10, MaxAge: 30, Compress: true, Dir: "logs"},
 		AuditLog:    AuditLogConfig{RetentionDays: 90, CleanupInterval: 24 * 60 * 60},
-		CORS:        CORSConfig{Enabled: true, Origins: []string{"http://localhost:5173", "http://127.0.0.1:5173", "http://localhost:5174", "http://127.0.0.1:5174"}},
-		CSRF:        CSRFConfig{Enabled: false, SameSite: "lax", CookieSecure: false},
+		CORS:        CORSConfig{Enabled: true, Origins: []string{"http://localhost:5173", "http://127.0.0.1:5173"}},
+		CSRF:        CSRFConfig{Enabled: false, SameSite: "lax", CookieSecure: true},
 		Security: SecurityConfig{
 			CSP: CSPConfig{
 				Enabled:           true,
@@ -965,7 +966,7 @@ func DefaultConfig() *Config {
 				DevelopmentPolicy: "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' ws://localhost:* wss://localhost:* ws://127.0.0.1:* wss://127.0.0.1:*; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'",
 			},
 			HSTS: HSTSConfig{
-				Enabled:           false,
+				Enabled:           true,
 				MaxAge:            31536000,
 				IncludeSubDomains: false,
 				Preload:           false,
@@ -974,12 +975,20 @@ func DefaultConfig() *Config {
 		},
 		Preflight:  PreflightConfig{Bypass: false, BypassReason: ""},
 		App:        AppConfig{Name: "HexLM", Version: "3.8.3", Environment: "production", PublicBaseURL: "", IDPrefix: "Hex", Defaults: AppDefaults{LoginMode: "account,card", BillingMode: "time", Status: "active", MarketEnabled: true, MarketAllowRefund: false, PromotionEnabled: true, AgentEnabled: true, CloudEnabled: true}},
-		Password:   PasswordConfig{MinLength: 8, BcryptCost: 10, KdfMemory: DefaultKdfMemoryMiB, KdfTime: DefaultKdfTime, RequireUpper: true, RequireLower: true, RequireDigit: true, RequireSpecial: false},
+		Password:   PasswordConfig{BcryptCost: 10, KdfMemory: DefaultKdfMemoryMiB, KdfTime: DefaultKdfTime},
 		Admin:      AdminConfig{},
 		CardIssue:  CardIssueConfig{TrialCap: DefaultTrialCap},
 		Commission: CommissionConfig{GuardPeriodDays: DefaultGuardPeriodDays},
 		StorePayment: StorePaymentConfig{
 			RedeemTTLPaidDays: DefaultRedeemTTLPaidDays, RedeemTTLTrialDays: DefaultRedeemTTLTrialDays,
+			PayWindowMinutes: DefaultPayWindowMinutes, QueryAfterMinutes: DefaultQueryAfterMinutes,
+			BuyerDayCap: &defaultBuyerDayCap,
+		},
+		StoreRate: StoreRateConfig{
+			OrderPerMinute:         DefaultStoreOrderPerMinute,
+			PayPerMinute:           DefaultStorePayPerMinute,
+			LookupMissPer10Minutes: DefaultStoreLookupMissPer10Min,
+			SharedExitMultiplier:   DefaultStoreSharedExitMultiplier,
 		},
 		TerminalSession: TerminalSessionConfig{
 			HeartbeatInterval:    DefaultTerminalHeartbeatIntervalSeconds,
@@ -1025,6 +1034,8 @@ func DefaultConfig() *Config {
 			NotifyHours: DefaultRiskNotifyHours, ThrottleHours: DefaultRiskThrottleHours,
 			RestrictHours: DefaultRiskRestrictHours, DropHours: DefaultRiskDropHours,
 			SignalRetentionDays: DefaultRiskSignalRetentionDays, TSkewCapSeconds: DefaultRiskTSkewCapSeconds,
+			DeviceCap: DefaultRiskDeviceCap, PatternWindowSeconds: DefaultRiskPatternWindowSeconds,
+			TrustDecayDays: DefaultRiskTrustDecayDays, Score: DefaultRiskScore, Signals: DefaultRiskSignals,
 		},
 		LogLifecycle: LogLifecycleConfig{SeatLogDays: DefaultSeatLogDays},
 		Reach: ReachConfig{
@@ -1042,6 +1053,27 @@ func DefaultConfig() *Config {
 			MaxKeyChars: DefaultCloudVarMaxKeyChars, MaxFetchKeys: DefaultCloudVarMaxFetchKeys,
 		},
 		LinkHost: LinkHostConfig{MaxEntries: DefaultLinkHostMaxEntries, MaxURLChars: DefaultLinkHostMaxURLChars},
+		FuncTicket: FuncTicketConfig{
+			TTLSeconds:         DefaultFuncTicketTTLSeconds,
+			RenewBeforeSeconds: DefaultFuncTicketRenewBeforeSeconds,
+			MaxFunctions:       DefaultFuncMaxFunctions,
+		},
+		DataHost: DataHostConfig{
+			Root:           DefaultDataHostRoot,
+			MaxFileBytes:   DefaultDataHostMaxFileBytes,
+			MaxUserBytes:   DefaultDataHostMaxUserBytes,
+			MaxUserObjects: DefaultDataHostMaxUserObjects,
+			MaxLineBytes:   DefaultDataHostMaxLineBytes,
+		},
+		Presign: PresignConfig{
+			TTLSeconds:   DefaultPresignTTLSeconds,
+			MaxTransfers: DefaultPresignMaxTransfers,
+		},
+		Deployment: DeploymentConfig{
+			BreakerThreshold:    DefaultBreakerThreshold,
+			BreakerWaitSeconds:  DefaultBreakerWaitSeconds,
+			BreakerProbeSeconds: DefaultBreakerProbeSeconds,
+		},
 		CredHost: CredHostConfig{
 			MaxEntries: DefaultCredHostMaxEntries, MaxFields: DefaultCredHostMaxFields,
 			MaxNameChars: DefaultCredHostMaxNameChars, MaxEntryBytes: DefaultCredHostMaxEntryBytes,
@@ -1711,7 +1743,7 @@ func GetJWTAccessTokenExpire() time.Duration {
 	if cfg != nil {
 		return time.Duration(cfg.JWT.AccessTokenExpire) * time.Second
 	}
-	return 24 * time.Hour
+	return 2 * time.Hour
 }
 
 // GetJWTRefreshTokenExpire 获取刷新令牌过期时间

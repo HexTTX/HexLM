@@ -84,7 +84,7 @@ func TestGetSystemAboutReturnsVersionEnvironmentAndSections(t *testing.T) {
 	for _, item := range body.TechStack {
 		stack[item["name"]] = item
 	}
-	require.Equal(t, "3.5.26", stack["Vue"]["version"])
+	require.Equal(t, "3.5.47", stack["Vue"]["version"])
 	require.Equal(t, "3.0.4", stack["Pinia"]["version"])
 	require.Equal(t, "状态管理", stack["Pinia"]["category"])
 	require.Equal(t, strings.TrimPrefix(runtime.Version(), "go"), stack["Go"]["version"])

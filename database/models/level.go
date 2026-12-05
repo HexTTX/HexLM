@@ -34,7 +34,7 @@ func (LevelLedger) TableName() string {
 // rebuild or a heartbeat. Kept 14 days for the daily and weekly activity points.
 type ActiveDay struct {
 	EndUserID string    `gorm:"primaryKey;size:36;column:end_user_id" json:"end_user_id"`
-	Day       time.Time `gorm:"primaryKey;column:day" json:"day"`
+	Day       time.Time `gorm:"primaryKey;index:idx_active_days_app_day,priority:2;column:day" json:"day"`
 	AppID     string    `gorm:"size:36;not null;index:idx_active_days_app_day,priority:1;column:app_id" json:"app_id"`
 }
 

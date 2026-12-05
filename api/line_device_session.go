@@ -55,15 +55,13 @@ const (
 	lineRebindOverflowPurchase = "purchase"
 )
 
-// What a new device login does once a multi-device line is at its cap. The
-// value is stored only; the client protocol does not read it yet.
+// What a new device login does once a multi-device line is at its cap.
 const (
 	lineDeviceOverflowReject = "reject"
 	lineDeviceOverflowEvict  = "evict"
 )
 
-// Minimum gap between device swaps on a full multi-device line; a count of 0
-// means no limit. Stored only, like the overflow policy above.
+// Minimum gap between device swaps on a full multi-device line; a count of 0 means no limit.
 const (
 	lineDeviceSwitchCountMax  = 365
 	lineDeviceSwitchUnitDay   = "day"

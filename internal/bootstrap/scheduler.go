@@ -92,7 +92,7 @@ func StartAppSchedulers() {
 		idx := idx
 		scheduler := scheduler
 		appLifecycleRegistry.Register(newFunctionLifecycle(scheduler.name, func() {
-			// Stagger initial scheduler kicks slightly so all 18 jobs do not hit SQLite/MySQL
+			// Stagger initial scheduler kicks slightly so all 19 jobs do not hit SQLite/MySQL
 			// on the exact same millisecond during startup.
 			if idx > 0 {
 				time.Sleep(kit.JitterDuration(appSchedulerStartupStagger, 0.25))

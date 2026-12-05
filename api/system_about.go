@@ -57,7 +57,7 @@ func GetSystemAbout(c *gin.Context) {
 	// 技术栈
 	dbName, dbVersion := databaseTech(serviceProvider().DB())
 	techStack := []gin.H{
-		{"name": "Vue", "version": "3.5.26", "category": "前端框架"},
+		{"name": "Vue", "version": "3.5.47", "category": "前端框架"},
 		{"name": "TypeScript", "version": "5.9.3", "category": "开发语言"},
 		{"name": "Tailwind CSS", "version": "3.4.19", "category": "CSS框架"},
 		{"name": "Pinia", "version": "3.0.4", "category": "状态管理"},
@@ -141,5 +141,3 @@ func getEnvironment() string {
 	}
 	return "Production"
 }
-
-// GetApiDocs 获取接口文档

@@ -73,7 +73,7 @@ type AppResponse struct {
 
 	// EnterpriseEnabled says whether organizations can be opened on the line.
 	EnterpriseEnabled bool `json:"enterprise_enabled"`
-	// RiskLevel is stored for the admin config page only.
+	// RiskLevel controls risk-score enforcement strictness on the software line.
 	RiskLevel string `json:"risk_level"`
 
 	// Version is the newest active client version; only the application list fills it.
@@ -144,7 +144,7 @@ type UpdateAppInfoRequest struct {
 	// Enterprise (floating-seat) authorization switch; it cannot be turned off while the line has
 	// organizations that are not disabled.
 	EnterpriseEnabled *bool `json:"enterprise_enabled"`
-	// Risk control strictness: relaxed, standard or strict; stored only.
+	// Risk control strictness: relaxed, standard or strict.
 	RiskLevel *string `json:"risk_level"`
 }
 
