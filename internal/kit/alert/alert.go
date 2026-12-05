@@ -16,7 +16,7 @@
 
 // Package alert 提供运维告警通知能力。
 //
-// 设计目标（见 OpenSpec change add-critical-alert-notification）：
+// 设计目标：
 //   - 让核心链路的"静默故障"（退款耗尽、支付发货失败、调度器 panic）能主动通知运维。
 //   - 不阻塞业务：发送异步 + 超时；失败只记日志。
 //   - 降级安全：未配置 webhook 时 Send 只记日志，对现有部署零破坏。
