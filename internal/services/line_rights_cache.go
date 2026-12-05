@@ -44,7 +44,7 @@ func isActiveRuntimeDB(db *gorm.DB) bool {
 	if db == nil || active == nil || db.Config == nil || active.Config == nil {
 		return false
 	}
-	return db.Config.ConnPool == active.Config.ConnPool
+	return db.ConnPool == active.ConnPool
 }
 
 // cachedLineBaseFeatures returns cached main-line feature codes for the active runtime DB when

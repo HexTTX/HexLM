@@ -2,6 +2,8 @@ package services
 
 import (
 	"errors"
+	"fmt"
+	"math"
 	"math/big"
 	"time"
 
@@ -103,6 +105,17 @@ func editionTimeRatio(tx *gorm.DB, appID string, from, to lineEdition, itemCode 
 // maxConvertedTime caps converted time, so a lopsided price ratio cannot overflow an end time.
 const maxConvertedTime = 100 * 365 * 24 * time.Hour
 
+// maxDurationSeconds is the largest whole-second span representable as a positive time.Duration.
+const maxDurationSeconds = math.MaxInt64 / int64(time.Second)
+
+// secondsToDuration converts a positive whole-second count without int64 nanosecond overflow.
+func secondsToDuration(seconds int64) (time.Duration, bool) {
+	if seconds <= 0 || seconds > maxDurationSeconds {
+		return 0, false
+	}
+	return time.Duration(seconds) * time.Second, true
+}
+
 // scaleDuration returns d times num over den, whole milliseconds, the remainder dropped.
 func scaleDuration(d time.Duration, num, den int64) time.Duration {
 	if d <= 0 || num <= 0 || den <= 0 {
@@ -156,7 +169,10 @@ func applyTimeGrantInTx(tx *gorm.DB, appID string, entitlement *models.Entitleme
 		entitlement.FreezeUntil = nil
 		return nil
 	}
-	added := time.Duration(grant.Seconds) * time.Second
+	added, ok := secondsToDuration(grant.Seconds)
+	if !ok {
+		return fmt.Errorf("%w: time grant duration overflows", ErrItemCodeInvalid)
+	}
 	switch {
 	case target.rank > held.rank:
 		if remaining > 0 {
@@ -176,7 +192,8 @@ func applyTimeGrantInTx(tx *gorm.DB, appID string, entitlement *models.Entitleme
 	default:
 		entitlement.ActiveEditionID = editionPointer(target)
 	}
-	end := base.Add(remaining + added)
+	// Apply remaining and added separately so their sum cannot wrap int64 nanoseconds.
+	end := base.Add(remaining).Add(added)
 	entitlement.ExpiresAt = &end
 	entitlement.ActiveTier = higherTimeTier(entitlement.ActiveTier, grant.Tier)
 	return nil
@@ -202,7 +219,11 @@ func reclaimedTimeSeconds(tx *gorm.DB, appID string, entitlement *models.Entitle
 	if err != nil {
 		return 0, err
 	}
-	return int64(scaleDuration(time.Duration(grant.Seconds)*time.Second, num, den) / time.Second), nil
+	span, ok := secondsToDuration(grant.Seconds)
+	if !ok {
+		span = maxConvertedTime
+	}
+	return int64(scaleDuration(span, num, den) / time.Second), nil
 }
 
 // dropEdition takes a permanent edition back: the identity falls back to the main line when the

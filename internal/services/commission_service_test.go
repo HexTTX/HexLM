@@ -71,6 +71,10 @@ func TestCommissionSharesSplitTheTopRateByDifferences(t *testing.T) {
 	require.Equal(t, []int64{150, 0, 0}, commissionShares(2990, []int64{500, 1500, 500}))
 	require.Equal(t, []int64{150}, commissionShares(2990, []int64{500}), "half a fen rounds up")
 	require.Equal(t, []int64{0, 239}, commissionShares(2990, []int64{0, 800}), "a seller without a ladder earns nothing")
+	require.Equal(t, []int64{0, 150}, commissionShares(2990, []int64{0, 500}), "rounding remainder never goes to a 0%-rate seller")
+	require.Equal(t, []int64{0, 0, 150}, commissionShares(2990, []int64{0, 0, 500}))
+	require.Equal(t, []int64{0, 150, 89}, commissionShares(2990, []int64{0, 500, 800}))
+	require.Equal(t, []int64{0, 0}, commissionShares(2990, []int64{0, 0}))
 	require.Empty(t, commissionShares(2990, nil))
 }
 

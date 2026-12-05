@@ -22,6 +22,7 @@ import (
 	"github.com/google/uuid"
 	"go.uber.org/zap"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // Data hosting (DataHost): an identity keeps files on this server. The terminal protocol only signs
@@ -444,12 +445,15 @@ func (s *DataHostService) Upload(token string, contentLength int64, body io.Read
 	}
 	var replacedTask string
 	err = s.db.Transaction(func(tx *gorm.DB) error {
-		cfg, err := (&DataHostService{db: tx}).quota(object.AppID)
+		// Lock the line's hosting config row so concurrent uploads serialize both per-user
+		// and per-line byte/object quota checks before inserting.
+		var cfg models.DataHostCfg
+		err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("app_id = ?", object.AppID).Take(&cfg).Error
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return ErrDataHostOff
+		}
 		if err != nil {
 			return err
-		}
-		if cfg == nil {
-			return ErrDataHostOff
 		}
 		if err := checkRoom(tx, object.AppID, object.EndUserID, object.Key, object.SizeBytes, cfg.PerUserBytes, config.GetDataHostLimits()); err != nil {
 			return err

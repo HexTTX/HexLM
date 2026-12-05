@@ -13,6 +13,7 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 var (
@@ -441,16 +442,24 @@ func revokeCardsInTx(tx *gorm.DB, appID string, ids []string, grantFor func() (G
 	rebind := false
 	for _, id := range ids {
 		var card models.RedeemCode
-		if err := tx.Where("app_id = ? AND redeem_code_id = ?", appID, id).Take(&card).Error; err != nil {
+		// Lock the card row before revoking so a concurrent Redeem or OpenCardIdentity
+		// cannot commit a grant that this loop misses on a stale snapshot.
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+			Where("app_id = ? AND redeem_code_id = ?", appID, id).Take(&card).Error; err != nil {
 			return nil, err
 		}
 		update := tx.Model(&models.RedeemCode{}).
-			Where("redeem_code_id = ? AND revoked_at IS NULL", id).Update("revoked_at", now)
+			Where("app_id = ? AND redeem_code_id = ? AND revoked_at IS NULL", appID, id).Update("revoked_at", now)
 		if update.Error != nil {
 			return nil, update.Error
 		}
 		if update.RowsAffected == 0 {
 			continue
+		}
+		// Re-read after taking the write lock so dialects that ignore FOR UPDATE still
+		// observe a redemption committed right before the revoke update.
+		if err := tx.Where("app_id = ? AND redeem_code_id = ?", appID, id).Take(&card).Error; err != nil {
+			return nil, err
 		}
 		result.Revoked++
 		if card.RedeemedByEndUserID == nil {

@@ -367,7 +367,7 @@ func (s *WebhookEventService) post(ctx context.Context, endpoint *models.Webhook
 	if err != nil {
 		return 0, errors.New(eventSendFailure(err))
 	}
-	defer response.Body.Close()
+	defer func() { _ = response.Body.Close() }()
 	_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 64<<10))
 	if response.StatusCode < 200 || response.StatusCode > 299 {
 		return response.StatusCode, fmt.Errorf("对方回了 %d", response.StatusCode)

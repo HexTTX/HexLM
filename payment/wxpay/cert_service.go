@@ -152,10 +152,8 @@ func (s *PlatformCertService) signRequest(config *payment.WxpayConfig, method, p
 		return ""
 	}
 
-	message := fmt.Sprintf("%s\n%s\n%s\n%s\n", method, path, timestamp, nonce)
-	if body != "" {
-		message += body + "\n"
-	}
+	// WeChat Pay v3 always signs five newline-terminated lines, including an empty body line.
+	message := fmt.Sprintf("%s\n%s\n%s\n%s\n%s\n", method, path, timestamp, nonce, body)
 
 	hashed := s.hashMessage(message)
 	signature, err := rsa.SignPKCS1v15(rand.Reader, privateKey, crypto.SHA256, hashed[:])

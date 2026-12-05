@@ -195,8 +195,9 @@ func loadTelemetryTypes(db *gorm.DB, appID string, now time.Time) map[string]tim
 	if db == nil {
 		return types
 	}
+	sinceCond, sinceVal := instantCondition(db, "ingested_at", ">", now.Add(-telemetryTypeWindow).UTC())
 	rows, err := db.Model(&models.TelemetryEvent{}).Select("event_type, MAX(ingested_at)").
-		Where("app_id = ? AND ingested_at > ?", appID, now.Add(-telemetryTypeWindow)).
+		Where("app_id = ?", appID).Where(sinceCond, sinceVal).
 		Group("event_type").Rows()
 	if err == nil {
 		defer func() { _ = rows.Close() }()
@@ -306,7 +307,8 @@ func writeTelemetry(db *gorm.DB, batch []models.TelemetryEvent) {
 
 // SweepTelemetry deletes the events taken in before the retention window.
 func (s *TelemetryService) SweepTelemetry(now time.Time) (int64, error) {
-	result := s.db.Where("ingested_at < ?", now.Add(-config.GetTelemetryRetention())).Delete(&models.TelemetryEvent{})
+	beforeCond, beforeVal := instantCondition(s.db, "ingested_at", "<", now.Add(-config.GetTelemetryRetention()).UTC())
+	result := s.db.Where(beforeCond, beforeVal).Delete(&models.TelemetryEvent{})
 	return result.RowsAffected, result.Error
 }
 

@@ -210,3 +210,22 @@ func TestIssueTrialCardsHoldsTheCapUnderConcurrency(t *testing.T) {
 	require.NoError(t, err)
 	require.EqualValues(t, 5, allowance.Live)
 }
+
+func TestIssueTrialCardsEnforcesCustomDurationAndCoinUpperBounds(t *testing.T) {
+	db := setupIdentityServiceTestDB(t)
+	service := setupTrialCardTestDB(t, db, 10)
+
+	// Exceeding bounds must be rejected before minting.
+	_, err := service.Issue(IssueTrialCardsInput{AppID: "line-1", ItemCode: "Time-Cstm:5256001", Count: 1, Now: identityTestNow})
+	require.ErrorIs(t, err, ErrTrialIssueInvalid)
+	_, err = service.Issue(IssueTrialCardsInput{AppID: "line-1", ItemCode: "Time-Cstm:153722868", Count: 1, Now: identityTestNow})
+	require.ErrorIs(t, err, ErrTrialIssueInvalid)
+	_, err = service.Issue(IssueTrialCardsInput{AppID: "coin-line", ItemCode: "Coin-Cstm:1000000001", Count: 1, Now: identityTestNow})
+	require.ErrorIs(t, err, ErrTrialIssueInvalid)
+
+	// Exact upper bounds are accepted.
+	_, err = service.Issue(IssueTrialCardsInput{AppID: "line-1", ItemCode: "Time-Cstm:5256000", Count: 1, Now: identityTestNow})
+	require.NoError(t, err)
+	_, err = service.Issue(IssueTrialCardsInput{AppID: "coin-line", ItemCode: "Coin-Cstm:1000000000", Count: 1, Now: identityTestNow})
+	require.NoError(t, err)
+}

@@ -152,3 +152,34 @@ func TestReconFailureTextNamesTheChannelReasonOnlyForChannelErrors(t *testing.T)
 	require.Equal(t, "渠道不认这套密钥（[SIGN_FAILED] refused）", reconFailureText(payment.NewPaymentError(payment.ErrCodeSignFailed, "refused")))
 	require.Equal(t, "打不开这套配置：bad key", reconFailureText(errors.New("打不开这套配置：bad key")))
 }
+
+func TestReconcileHandlesMixedTimezoneTimestampsAndRefundedQueryStatus(t *testing.T) {
+	f := setupReconcile(t)
+	// 2026-10-01 01:30+08:00 stored in UTC is 2026-09-30 17:30:00Z, which falls inside the
+	// 2026-10-01 Beijing bill day but compares lexicographically earlier than "2026-10-01 00:00:00+08:00".
+	paidUTC := time.Date(2026, 9, 30, 17, 30, 0, 0, time.UTC)
+	startedUTC := time.Date(2026, 9, 30, 17, 0, 0, 0, time.UTC)
+	paidBiz := time.Date(2026, 10, 1, 2, 0, 0, 0, biztime.GetBizLocation())
+
+	// Missing from bill and missing remotely -> must be found despite UTC storage offset.
+	vanishedUTC := f.pinnedPurchase(t, "ptUtcVanished", models.PurchaseStatusPaid, startedUTC, &paidUTC, "4200010", 1200)
+	// Abandoned waiting order stored in UTC -> must be closed locally.
+	abandonedUTC := f.pinnedPurchase(t, "ptUtcAbandoned", models.PurchaseStatusCreated, startedUTC, nil, "", 700)
+	// Paid on 10-01 but fully refunded later (Alipay TRADE_CLOSED with send_pay_date -> PaymentStatusRefunded) -> must NOT open PayCaseRemoteMissing.
+	refundedRemotely := f.pinnedPurchase(t, "ptRefundedRemotely", models.PurchaseStatusPaid, paidBiz, &paidBiz, "4200011", 2990)
+	f.gateway.query["ptRefundedRemotely"] = &payment.QueryOrderResponse{
+		OrderNo: "ptRefundedRemotely", TradeNo: "4200011", AmountMinor: 2990, Status: payment.PaymentStatusRefunded,
+	}
+
+	result, err := f.service.Reconcile(flowNow)
+	require.NoError(t, err)
+	require.Equal(t, 1, result.CasesOpened, "only ptUtcVanished should open a case")
+	require.Equal(t, models.PurchaseStatusClosed, f.reload(t, abandonedUTC.PurchaseID).Status)
+	require.Equal(t, models.PurchaseStatusPaid, f.reload(t, refundedRemotely.PurchaseID).Status)
+
+	var cases []models.PayCase
+	require.NoError(t, f.db.Find(&cases).Error)
+	require.Len(t, cases, 1)
+	require.Equal(t, models.PayCaseRemoteMissing, cases[0].Kind)
+	require.Equal(t, *vanishedUTC.OutTradeNo, cases[0].OutTradeNo)
+}

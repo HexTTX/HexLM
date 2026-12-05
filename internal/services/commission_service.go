@@ -65,8 +65,8 @@ type commissionLink struct {
 // commissionShares splits an order's commission along a chain given from the seller up:
 // each rate is first capped by the effective rate of the agent above, the seller
 // gets his own and every upline the difference to the agent directly below. The total is the
-// order times the top effective rate rounded half up to the fen; the uplines' differences round
-// down and what is left goes to the seller.
+// order times the top effective rate rounded half up to the fen; higher tiers round down and
+// the rounding remainder goes to the lowest-index agent in the chain with a positive marginal rate.
 func commissionShares(amountMinor int64, rates []int64) []int64 {
 	shares := make([]int64, len(rates))
 	if len(rates) == 0 || amountMinor <= 0 {
@@ -80,11 +80,28 @@ func commissionShares(amountMinor int64, rates []int64) []int64 {
 		}
 	}
 	rest := (amountMinor*effective[len(rates)-1] + 5000) / 10000
-	for i := 1; i < len(rates); i++ {
+	if rest <= 0 {
+		return shares
+	}
+	remainderIdx := -1
+	for i := range rates {
+		prev := int64(0)
+		if i > 0 {
+			prev = effective[i-1]
+		}
+		if effective[i]-prev > 0 {
+			remainderIdx = i
+			break
+		}
+	}
+	if remainderIdx < 0 {
+		return shares
+	}
+	for i := remainderIdx + 1; i < len(rates); i++ {
 		shares[i] = amountMinor * (effective[i] - effective[i-1]) / 10000
 		rest -= shares[i]
 	}
-	shares[0] = rest
+	shares[remainderIdx] = rest
 	return shares
 }
 

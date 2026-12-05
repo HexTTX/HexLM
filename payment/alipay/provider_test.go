@@ -442,3 +442,21 @@ func TestCloseReadsTheAnswerCode(t *testing.T) {
 	missing := alipayAnswering(t, "alipay_trade_close_response", `{"code":"40004","msg":"Business Failed","sub_code":"ACQ.TRADE_NOT_EXIST","sub_msg":"交易不存在"}`)
 	requirePaymentErrorCode(t, missing.CloseOrder("ORDER-1"), payment.ErrCodeOrderNotFound)
 }
+
+func TestQueryDistinguishesRefundedTradeClosedFromUnpaidClosed(t *testing.T) {
+	refunded := alipayAnswering(t, "alipay_trade_query_response",
+		`{"code":"10000","msg":"Success","out_trade_no":"ORDER-1","trade_no":"TRADE-1","trade_status":"TRADE_CLOSED","total_amount":"29.90","send_pay_date":"2026-10-01 23:59:58"}`)
+	got, err := refunded.QueryOrder(&payment.QueryOrderRequest{OrderNo: "ORDER-1"})
+	require.NoError(t, err)
+	require.Equal(t, payment.PaymentStatusRefunded, got.Status)
+	require.Equal(t, payment.QueryDispositionUnknown, got.Disposition)
+	require.NotNil(t, got.PaidAt)
+
+	unpaidClosed := alipayAnswering(t, "alipay_trade_query_response",
+		`{"code":"10000","msg":"Success","out_trade_no":"ORDER-2","trade_no":"TRADE-2","trade_status":"TRADE_CLOSED","total_amount":"29.90"}`)
+	got, err = unpaidClosed.QueryOrder(&payment.QueryOrderRequest{OrderNo: "ORDER-2"})
+	require.NoError(t, err)
+	require.Equal(t, payment.PaymentStatusCancelled, got.Status)
+	require.Equal(t, payment.QueryDispositionDefinitivelyUnpaid, got.Disposition)
+	require.Nil(t, got.PaidAt)
+}

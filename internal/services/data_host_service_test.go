@@ -236,3 +236,32 @@ func TestDataHostConsoleShowsUsageButNotContents(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, objects, 1)
 }
+
+func TestDataHostUploadLocksQuotaRowAndHoldsLimitUnderConcurrency(t *testing.T) {
+	db, s, _ := setupDataHostTest(t)
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	sqlDB.SetMaxOpenConns(1)
+	useCloudLimits(t, func(cfg *config.Config) {
+		cfg.Presign.MaxTransfers = 10
+	})
+
+	now := time.Now()
+	_, err = s.SaveQuota(dataHostTestLine, 10, "owner", now)
+	require.NoError(t, err)
+	locks := recordUpdateLocks(t, db)
+
+	tokens := make([]string, 4)
+	for i := range tokens {
+		addr, err := s.Presign(dataHostTestLine, "alice", "file-"+string(rune('a'+i))+".bin", true, 6, now)
+		require.NoError(t, err)
+		tokens[i] = tokenOf(t, addr)
+	}
+	outcomes := runConcurrently(len(tokens), func(i int) error {
+		_, err := s.Upload(tokens[i], 6, strings.NewReader("123456"), now)
+		return err
+	})
+	require.Equal(t, 1, outcomes[nil])
+	require.Equal(t, 3, outcomes[ErrCloudQuotaFull])
+	require.Contains(t, locks(), (models.DataHostCfg{}).TableName())
+}

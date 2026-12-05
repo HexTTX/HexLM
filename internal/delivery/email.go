@@ -10,6 +10,7 @@ import (
 	"net/netip"
 	"net/smtp"
 	"strings"
+	"time"
 
 	"hexlm/database/models"
 	"hexlm/internal/services"
@@ -66,24 +67,65 @@ func normalizeSMTPHost(host string) string {
 	return address
 }
 
+// defaultSMTPTimeout bounds the full SMTP dial, TLS handshake and mail transaction so an
+// unresponsive or mismatched-TLS server cannot stall the caller indefinitely.
+const defaultSMTPTimeout = 15 * time.Second
+
+type smtpDialFunc func(ctx context.Context, network, addr string) (net.Conn, error)
+
 // sendSMTPMail does what smtp.SendMail does, but dials through the delivery dialer so that a host
 // resolving to an unsafe address is refused.
 func sendSMTPMail(addr string, auth smtp.Auth, from string, recipients []string, message []byte) error {
-	host, _, err := net.SplitHostPort(addr)
+	ctx, cancel := context.WithTimeout(context.Background(), defaultSMTPTimeout)
+	defer cancel()
+	return sendSMTPMailWithDialer(ctx, services.DialSystemDeliveryContext, addr, auth, from, recipients, message, nil)
+}
+
+func sendSMTPMailWithDialer(ctx context.Context, dial smtpDialFunc, addr string, auth smtp.Auth, from string, recipients []string, message []byte, tlsConfig *tls.Config) error {
+	host, port, err := net.SplitHostPort(addr)
 	if err != nil {
 		return err
 	}
-	connection, err := services.DialSystemDeliveryContext(context.Background(), "tcp", addr)
+	connection, err := dial(ctx, "tcp", addr)
 	if err != nil {
 		return err
 	}
+	deadline := time.Now().Add(defaultSMTPTimeout)
+	if ctxDeadline, ok := ctx.Deadline(); ok {
+		deadline = ctxDeadline
+	}
+	_ = connection.SetDeadline(deadline)
+
+	cfg := &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12}
+	if tlsConfig != nil {
+		cfg = tlsConfig.Clone()
+		if cfg.ServerName == "" {
+			cfg.ServerName = host
+		}
+		if cfg.MinVersion == 0 {
+			cfg.MinVersion = tls.VersionTLS12
+		}
+	}
+
+	// Port 465 speaks implicit TLS (SMTPS) from the first byte; calling smtp.NewClient on a raw
+	// TCP socket waits forever for a plaintext 220 greeting that never arrives.
+	implicitTLS := port == "465"
+	if implicitTLS {
+		tlsConn := tls.Client(connection, cfg)
+		if err := tlsConn.HandshakeContext(ctx); err != nil {
+			_ = connection.Close()
+			return err
+		}
+		connection = tlsConn
+	}
+
 	client, err := smtp.NewClient(connection, host)
 	if err != nil {
 		_ = connection.Close()
 		return err
 	}
 	defer func() { _ = client.Close() }()
-	if err := configureSMTP(client, host, auth); err != nil {
+	if err := configureSMTP(client, auth, cfg, implicitTLS); err != nil {
 		return err
 	}
 	if err := sendSMTPRecipients(client, from, recipients); err != nil {
@@ -95,10 +137,12 @@ func sendSMTPMail(addr string, auth smtp.Auth, from string, recipients []string,
 	return client.Quit()
 }
 
-func configureSMTP(client *smtp.Client, host string, auth smtp.Auth) error {
-	if ok, _ := client.Extension("STARTTLS"); ok {
-		if err := client.StartTLS(&tls.Config{ServerName: host}); err != nil {
-			return err
+func configureSMTP(client *smtp.Client, auth smtp.Auth, tlsConfig *tls.Config, alreadyTLS bool) error {
+	if !alreadyTLS {
+		if ok, _ := client.Extension("STARTTLS"); ok {
+			if err := client.StartTLS(tlsConfig); err != nil {
+				return err
+			}
 		}
 	}
 	if auth == nil {

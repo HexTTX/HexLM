@@ -145,9 +145,18 @@ func TestPlatformCertServiceSignRequestUsesSHA256Identifier(t *testing.T) {
 	signatureText := service.signRequest(&payment.WxpayConfig{PrivateKey: privatePEM}, "GET", "/v3/certificates", "1700000000", "nonce", "")
 	signature, err := base64.StdEncoding.DecodeString(signatureText)
 	require.NoError(t, err)
-	message := "GET\n/v3/certificates\n1700000000\nnonce\n"
+	message := "GET\n/v3/certificates\n1700000000\nnonce\n\n"
 	hashed := sha256.Sum256([]byte(message))
 	require.NoError(t, rsa.VerifyPKCS1v15(publicKey, crypto.SHA256, hashed[:], signature))
+
+	fourLineHash := sha256.Sum256([]byte("GET\n/v3/certificates\n1700000000\nnonce\n"))
+	require.Error(t, rsa.VerifyPKCS1v15(publicKey, crypto.SHA256, fourLineHash[:], signature))
+
+	bodySigText := service.signRequest(&payment.WxpayConfig{PrivateKey: privatePEM}, "POST", "/v3/test", "1700000000", "nonce", `{"a":1}`)
+	bodySig, err := base64.StdEncoding.DecodeString(bodySigText)
+	require.NoError(t, err)
+	bodyHash := sha256.Sum256([]byte("POST\n/v3/test\n1700000000\nnonce\n{\"a\":1}\n"))
+	require.NoError(t, rsa.VerifyPKCS1v15(publicKey, crypto.SHA256, bodyHash[:], bodySig))
 
 	require.Empty(t, service.signRequest(&payment.WxpayConfig{PrivateKey: "invalid"}, "GET", "/v3/certificates", "1700000000", "nonce", ""))
 }

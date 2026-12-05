@@ -72,7 +72,7 @@ func closeDatabase(db *gorm.DB) {
 		return
 	}
 	if db.Config != nil {
-		if splitPool, ok := db.Config.ConnPool.(*sqliteReadWritePool); ok {
+		if splitPool, ok := db.ConnPool.(*sqliteReadWritePool); ok {
 			splitPool.closeReader()
 		}
 	}
@@ -744,7 +744,7 @@ func applySQLiteRuntimeSettings(db *gorm.DB, dbCfg config.DatabaseConfig) error 
 // MaintainSQLiteStorage reclaims up to maxPages freelist pages incrementally and runs a
 // non-blocking PASSIVE WAL checkpoint so the database and WAL files stay bounded on small disks.
 func MaintainSQLiteStorage(db *gorm.DB, maxPages int) error {
-	if db == nil || db.Dialector == nil || db.Dialector.Name() != "sqlite" {
+	if db == nil || db.Dialector == nil || db.Name() != "sqlite" {
 		return nil
 	}
 	if maxPages <= 0 {

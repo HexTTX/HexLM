@@ -27,7 +27,7 @@ func TelemetrySince(days int, now time.Time) *time.Time {
 	if days <= 0 {
 		return nil
 	}
-	since := biztime.GetBizDayStart(now).AddDate(0, 0, -(days - 1))
+	since := biztime.GetBizDayStart(now).AddDate(0, 0, -(days - 1)).UTC()
 	return &since
 }
 
@@ -43,7 +43,8 @@ type TelemetryTypeCount struct {
 func (s *TelemetryService) TelemetrySummary(appID string, since *time.Time) (int64, []TelemetryTypeCount, error) {
 	query := s.db.Model(&models.TelemetryEvent{}).Where("app_id = ?", appID)
 	if since != nil {
-		query = query.Where("ingested_at >= ?", *since)
+		sinceCond, sinceVal := instantCondition(s.db, "ingested_at", ">=", *since)
+		query = query.Where(sinceCond, sinceVal)
 	}
 	var items []TelemetryTypeCount
 	if err := query.Select("event_type, COUNT(*) AS events, COUNT(DISTINCT end_user_id) AS users").
@@ -107,7 +108,8 @@ func (s *TelemetryService) TelemetryEvents(filter TelemetryEventFilter) ([]Telem
 	}
 	query := s.db.Model(&models.TelemetryEvent{}).Where("app_id = ?", filter.AppID)
 	if filter.Since != nil {
-		query = query.Where("ingested_at >= ?", *filter.Since)
+		sinceCond, sinceVal := instantCondition(s.db, "ingested_at", ">=", *filter.Since)
+		query = query.Where(sinceCond, sinceVal)
 	}
 	if filter.EventType != "" {
 		query = query.Where("event_type = ?", filter.EventType)
@@ -121,10 +123,12 @@ func (s *TelemetryService) TelemetryEvents(filter TelemetryEventFilter) ([]Telem
 		if err != nil {
 			return nil, "", err
 		}
-		query = query.Where("ingested_at < ? OR (ingested_at = ? AND event_id < ?)", at, at, id)
+		ltCond, ltVal := instantCondition(s.db, "ingested_at", "<", at)
+		eqCond, eqVal := instantCondition(s.db, "ingested_at", "=", at)
+		query = query.Where("("+ltCond+") OR ("+eqCond+" AND event_id < ?)", ltVal, eqVal, id)
 	}
 	var events []models.TelemetryEvent
-	if err := query.Order("ingested_at DESC, event_id DESC").Limit(limit + 1).Find(&events).Error; err != nil {
+	if err := query.Order(newestFirst(s.db, "ingested_at", "event_id")).Limit(limit + 1).Find(&events).Error; err != nil {
 		return nil, "", err
 	}
 	next := ""

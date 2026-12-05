@@ -293,7 +293,14 @@ func (p *Provider) QueryOrder(req *payment.QueryOrderRequest) (*payment.QueryOrd
 		return nil, payment.NewPaymentError(payment.ErrCodeResponseInvalid, "query response does not match requested order")
 	}
 
-	status := parseTradeStatus(getString(queryResp, "trade_status"))
+	tradeStatus := getString(queryResp, "trade_status")
+	sendPayDate := strings.TrimSpace(getString(queryResp, "send_pay_date"))
+	status := parseTradeStatus(tradeStatus)
+	if tradeStatus == "TRADE_CLOSED" && sendPayDate != "" {
+		// Alipay transitions a paid trade to TRADE_CLOSED once fully refunded, while an
+		// unpaid expired trade closes without a send_pay_date.
+		status = payment.PaymentStatusRefunded
+	}
 	amountText := getString(queryResp, "total_amount")
 	amountMinor, err := payment.ParseMinorAmount(amountText)
 	if err != nil {
@@ -309,7 +316,7 @@ func (p *Provider) QueryOrder(req *payment.QueryOrderRequest) (*payment.QueryOrd
 		Disposition: payment.QueryDispositionForStatus(status),
 		BuyerID:     getString(queryResp, "buyer_user_id"),
 		BuyerName:   getString(queryResp, "buyer_logon_id"),
-		PaidAt:      parseTime(getString(queryResp, "send_pay_date")),
+		PaidAt:      parseTime(sendPayDate),
 	}, nil
 }
 

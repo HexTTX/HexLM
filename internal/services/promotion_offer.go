@@ -9,6 +9,7 @@ import (
 	"hexlm/database/models"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // ErrCouponInvalid is a coupon code a buyer cannot use: unknown, paused, out of its term, used up,
@@ -171,13 +172,50 @@ func priceOffer(db *gorm.DB, app *models.App, row *models.Pricing, couponCode, e
 	return offer, nil
 }
 
-// reserveCouponInTx takes one use of a purchase's coupon as the purchase is written; a coupon used
-// up in the meantime refuses the order.
-func reserveCouponInTx(tx *gorm.DB, purchase *models.Purchase) error {
+// reserveCouponInTx takes one use of a purchase's coupon as the purchase is written; locking
+// the identity and coupon rows prevents concurrent orders from slipping past PerUserLimit,
+// TotalLimit, pause state, or expiry.
+func reserveCouponInTx(tx *gorm.DB, purchase *models.Purchase, now time.Time) error {
 	if purchase.CouponID == nil {
 		return nil
 	}
-	result := tx.Model(&models.Coupon{}).Where("coupon_id = ? AND (total_limit IS NULL OR used_count < total_limit)", *purchase.CouponID).
+	if now.IsZero() {
+		now = purchase.PurchasedAt
+	}
+	if now.IsZero() {
+		now = time.Now()
+	}
+	if purchase.EndUserID != nil && *purchase.EndUserID != "" {
+		if err := lockEndUserInTx(tx, purchase.AppID, *purchase.EndUserID); err != nil {
+			return err
+		}
+	}
+	var coupon models.Coupon
+	err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+		Where("coupon_id = ?", *purchase.CouponID).Take(&coupon).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return ErrCouponInvalid
+	}
+	if err != nil {
+		return err
+	}
+	if coupon.Status != models.CouponStatusActive || now.Before(coupon.StartAt) || !now.Before(coupon.EndAt) ||
+		(coupon.TotalLimit != nil && coupon.UsedCount >= *coupon.TotalLimit) {
+		return ErrCouponInvalid
+	}
+	if purchase.EndUserID != nil && *purchase.EndUserID != "" && coupon.PerUserLimit != nil {
+		var used int64
+		if err := tx.Model(&models.Purchase{}).
+			Where("coupon_id = ? AND end_user_id = ? AND status <> ?", coupon.CouponID, *purchase.EndUserID, models.PurchaseStatusClosed).
+			Count(&used).Error; err != nil {
+			return err
+		}
+		if used >= *coupon.PerUserLimit {
+			return ErrCouponInvalid
+		}
+	}
+	result := tx.Model(&models.Coupon{}).
+		Where("coupon_id = ? AND status = ? AND (total_limit IS NULL OR used_count < total_limit)", coupon.CouponID, models.CouponStatusActive).
 		UpdateColumn("used_count", gorm.Expr("used_count + 1"))
 	if result.Error != nil {
 		return result.Error
@@ -203,9 +241,9 @@ func releaseCouponOfInTx(tx *gorm.DB, purchaseID string) error {
 }
 
 // placeWithOffer writes a purchase and takes its coupon's use in one transaction.
-func placeWithOffer(db *gorm.DB, purchase *models.Purchase) error {
+func placeWithOffer(db *gorm.DB, purchase *models.Purchase, now time.Time) error {
 	return db.Transaction(func(tx *gorm.DB) error {
-		if err := reserveCouponInTx(tx, purchase); err != nil {
+		if err := reserveCouponInTx(tx, purchase, now); err != nil {
 			return err
 		}
 		return tx.Create(purchase).Error

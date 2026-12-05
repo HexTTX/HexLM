@@ -330,8 +330,8 @@ func TestAppFileCleanupSchedulerStopWaitsForProcessing(t *testing.T) {
 	waitDone := make(chan error, 1)
 	go func() { waitDone <- scheduler.wait(ctx) }()
 	select {
-	case <-waitDone:
-		t.Fatal("scheduler wait returned while cleanup processing was blocked")
+	case err := <-waitDone:
+		t.Fatalf("scheduler wait returned while cleanup processing was blocked: %v", err)
 	case <-time.After(50 * time.Millisecond):
 	}
 	close(release)

@@ -82,6 +82,9 @@ func TestWholesaleBuyersAndItems(t *testing.T) {
 	_, err = f.wholesale.Items("someone-else", "ws-1", "line-1")
 	require.ErrorIs(t, err, ErrWholesaleBuyerInvalid)
 	require.EqualValues(t, 1, WholesaleUnitMinor(1, 5000), "half a fen rounds up")
+	require.EqualValues(t, 1, WholesaleUnitMinor(1, 1000), "a priced wholesale pack never rounds down to zero fen")
+	require.EqualValues(t, 1, WholesaleUnitMinor(1, 4999))
+	require.Zero(t, WholesaleUnitMinor(0, 8000))
 }
 
 func TestWholesaleOrdersCheckTheBuyerTheRowAndTheCount(t *testing.T) {

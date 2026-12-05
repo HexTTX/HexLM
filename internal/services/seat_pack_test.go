@@ -51,6 +51,8 @@ func TestSeatOrdersCountWholeDaysAndRoundHalfUp(t *testing.T) {
 	require.EqualValues(t, 1000, seatOrderAmount(1000, 3, seatOrder{add: true, periodDays: 30, remainingDays: 10}))
 	require.EqualValues(t, 33, seatOrderAmount(1000, 1, seatOrder{add: true, periodDays: 30, remainingDays: 1}))
 	require.EqualValues(t, 67, seatOrderAmount(1000, 1, seatOrder{add: true, periodDays: 30, remainingDays: 2}), "half a fen and more rounds up")
+	require.EqualValues(t, 1, seatOrderAmount(10, 1, seatOrder{add: true, periodDays: 365, remainingDays: 1}), "paid seat add-on never rounds down to zero fen")
+	require.Zero(t, seatOrderAmount(0, 1, seatOrder{add: true, periodDays: 365, remainingDays: 1}))
 
 	order, err := parseSeatOrder("SeatAdd:30:12")
 	require.NoError(t, err)
@@ -150,4 +152,18 @@ func TestSeatOrdersGoOnlyToEnabledOrganizationsOfTheLine(t *testing.T) {
 	err = f.orders.MarkPaid("owner-1", order.PurchaseID, "BANK-SEAT-9", order.DisplayCode, flowNow)
 	require.ErrorIs(t, err, ErrSeatOrganizationGone, "the owner voids an order whose organization is gone")
 	require.Equal(t, models.PurchaseStatusCreated, f.reload(t, order.PurchaseID).Status)
+}
+
+func TestSeatOrderApplyAndReclaimLockOrganizationRow(t *testing.T) {
+	f := setupSeats(t)
+	locks := recordUpdateLocks(t, f.db)
+
+	opening := f.create(t, forOrg(SeatActionRenew, "Seat:30", 5))
+	f.markPaid(t, opening, "BANK-LOCK-1", flowNow)
+	require.Contains(t, locks(), (models.Organization{}).TableName())
+
+	locksAfterApply := len(locks())
+	_, err := f.refunds.Start(opening.PurchaseID, "客户退订", f.owner(opening.DisplayCode), flowNow.Add(time.Hour))
+	require.NoError(t, err)
+	require.Contains(t, locks()[locksAfterApply:], (models.Organization{}).TableName())
 }

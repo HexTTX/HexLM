@@ -458,3 +458,29 @@ func TestEndUserDevicesSummarizeSlotsAndFreeSwitches(t *testing.T) {
 	require.Nil(t, devices.Summary.Quota, "the device quota does not bind enterprise identities")
 	require.Nil(t, devices.Summary.FreeQuota)
 }
+
+func TestEndUserAdminListAndMatchingIDsIncludeNullExpiryZeroCoinUsersUnderExpired(t *testing.T) {
+	db := setupEndUserAdminTestDB(t)
+	service := NewEndUserAdminService(db)
+	now := identityTestNow
+
+	// A user with expires_at IS NULL and coin_balance == 0 must match status=expired (not dropped by SQL 3VL NULL).
+	nullExpiryUser := endUserFixture(t, db, CreateEndUserInput{Mode: models.EndUserModeAccount, UserName: "null-exp", Password: "Correct-Horse-9"}, nil)
+	activeUser := endUserFixture(t, db, CreateEndUserInput{Mode: models.EndUserModeAccount, UserName: "has-coins", Password: "Correct-Horse-9"}, func(e *models.Entitlement) {
+		e.CoinBalance = 10
+	})
+
+	expiredItems, total, err := service.List(EndUserListFilter{AppIDs: []string{"line-1"}, Status: EndUserStateExpired, Now: now})
+	require.NoError(t, err)
+	require.EqualValues(t, 1, total)
+	require.Len(t, expiredItems, 1)
+	require.Equal(t, nullExpiryUser, expiredItems[0].ID)
+
+	expiredIDs, err := service.MatchingIDs(EndUserListFilter{AppIDs: []string{"line-1"}, Status: EndUserStateExpired, Now: now})
+	require.NoError(t, err)
+	require.Equal(t, []string{nullExpiryUser}, expiredIDs)
+
+	activeIDs, err := service.MatchingIDs(EndUserListFilter{AppIDs: []string{"line-1"}, Status: EndUserStateActive, Now: now})
+	require.NoError(t, err)
+	require.Equal(t, []string{activeUser}, activeIDs)
+}

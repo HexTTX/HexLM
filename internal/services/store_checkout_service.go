@@ -308,7 +308,7 @@ func (s *StoreCheckoutService) CreateOrder(storeID string, input StoreOrderInput
 			return nil, err
 		}
 	}
-	if err := placeWithOffer(s.db, &purchase); err != nil {
+	if err := placeWithOffer(s.db, &purchase, now); err != nil {
 		return nil, err
 	}
 	return &purchase, nil

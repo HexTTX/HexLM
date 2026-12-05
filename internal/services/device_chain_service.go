@@ -157,6 +157,29 @@ func (s *DeviceChainService) OpenChain(input OpenChainInput) (*IssuedChain, erro
 	issued := &IssuedChain{ReissueKey: key}
 	chainID := uuid.NewString()
 	err = s.db.Transaction(func(tx *gorm.DB) error {
+		// Serialize concurrent chain openings on the quota-owning parent row so device caps,
+		// organization chain caps and free switch counters cannot race past their limits.
+		orgCap := 0
+		if input.Organization != nil {
+			orgCap = input.Organization.ChainCap()
+			var lockedOrg models.Organization
+			err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+				Where("organization_id = ?", input.Organization.OrganizationID).Take(&lockedOrg).Error
+			if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+				return err
+			}
+			if err == nil {
+				orgCap = lockedOrg.ChainCap()
+			}
+		} else {
+			var lockedEntitlement models.Entitlement
+			err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Select("entitlement_id").
+				Where("app_id = ? AND end_user_id = ?", input.App.AppID, input.EndUserID).Take(&lockedEntitlement).Error
+			if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+				return err
+			}
+		}
+
 		device, err := deviceForFingerprint(tx, fingerprint, input.Now)
 		if err != nil {
 			return err
@@ -175,7 +198,7 @@ func (s *DeviceChainService) OpenChain(input OpenChainInput) (*IssuedChain, erro
 			if err != nil {
 				return err
 			}
-			if live >= int64(org.ChainCap()) {
+			if live >= int64(orgCap) {
 				return ErrChainCapReached
 			}
 		}

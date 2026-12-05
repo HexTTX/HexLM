@@ -558,3 +558,66 @@ func TestAdminAppServiceCreateOperationLog(t *testing.T) {
 	require.NoError(t, db.Where("log_id = ?", "operation-create").First(&log).Error)
 	require.Equal(t, "get_secrets", log.Action)
 }
+
+func TestAdminAppServiceDeleteAppCascadeRemovesCommerceAndPricingTables(t *testing.T) {
+	db := setupAdminAppServiceTestDB(t)
+	require.NoError(t, db.AutoMigrate(
+		&models.RefundAsk{}, &models.PayCase{}, &models.Pricing{},
+		&models.TierFeatureMap{}, &models.Coupon{}, &models.PriceSale{},
+	))
+	service := NewAdminAppService(db)
+	now := time.Now().UTC()
+	app := &models.App{AppID: "app-delete-commerce", UserID: "owner-commerce", Name: "Commerce", Status: "active"}
+	otherAppID := "app-keep-commerce"
+	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(app).Error)
+
+	seed := func(appID, suffix string) {
+		aid := appID
+		require.NoError(t, db.Create(&models.RefundAsk{
+			AskID: "ra-" + suffix, PurchaseID: "pu-" + suffix, AppID: appID,
+			DisplayCode: "D" + suffix, Origin: models.RefundOriginOwner, Status: models.RefundAskRefunding,
+			Reason: "test", SubmittedAt: now,
+		}).Error)
+		require.NoError(t, db.Create(&models.PayCase{
+			PayCaseID: "pc-" + suffix, MerchantConfigID: "mc-1", AppID: &aid,
+			Kind: models.PayCaseRemoteMissing, FoundBy: models.PayCaseFoundByRecon,
+			OutTradeNo: "OTN-" + suffix, Status: models.PayCaseStatusOpen, FoundAt: now,
+		}).Error)
+		require.NoError(t, db.Create(&models.Pricing{
+			PriceID: "pr-" + suffix, AppID: appID, ItemType: models.ItemTypeTime,
+			ItemCode: models.TimeTierMonth, AmountMinor: 1000, Currency: models.CurrencyCNY,
+			CreatedAt: now, UpdatedAt: now,
+		}).Error)
+		require.NoError(t, db.Create(&models.TierFeatureMap{
+			MapID: "tfm-" + suffix, AppID: appID, Tier: models.TimeTierMonth, FeatCodes: "export", UpdatedAt: now,
+		}).Error)
+		require.NoError(t, db.Create(&models.Coupon{
+			CouponID: "cp-" + suffix, AppID: appID, Code: "CODE" + suffix, Name: "Coupon",
+			Kind: models.CouponKindAmount, Status: models.CouponStatusActive,
+			StartAt: now, EndAt: now.Add(time.Hour), CreatedAt: now, UpdatedAt: now,
+		}).Error)
+		require.NoError(t, db.Create(&models.PriceSale{
+			SaleID: "ps-" + suffix, AppID: appID, Name: "Sale", RateBps: 8000,
+			StartAt: now, EndAt: now.Add(time.Hour), CreatedAt: now, UpdatedAt: now,
+		}).Error)
+	}
+	seed(app.AppID, "del")
+	seed(otherAppID, "keep")
+
+	require.NoError(t, service.DeleteAppCascade(app))
+
+	for name, model := range map[string]any{
+		"refund_asks":       &models.RefundAsk{},
+		"pay_cases":         &models.PayCase{},
+		"prices":            &models.Pricing{},
+		"tier_feature_maps": &models.TierFeatureMap{},
+		"coupons":           &models.Coupon{},
+		"price_sales":       &models.PriceSale{},
+	} {
+		var deletedCount, keptCount int64
+		require.NoError(t, db.Model(model).Where("app_id = ?", app.AppID).Count(&deletedCount).Error, name)
+		require.Zero(t, deletedCount, name)
+		require.NoError(t, db.Model(model).Where("app_id = ?", otherAppID).Count(&keptCount).Error, name)
+		require.EqualValues(t, 1, keptCount, name+" of other line must remain")
+	}
+}

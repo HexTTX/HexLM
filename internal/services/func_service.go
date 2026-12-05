@@ -2,6 +2,8 @@ package services
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -18,6 +20,7 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // Errors of cloud functions.
@@ -45,7 +48,10 @@ var (
 	funcTicketExchanges = map[string]*sync.Mutex{}
 )
 
-const maxFuncSecretChars = 128
+const (
+	maxFuncSecretChars     = 128
+	maxFuncRoleSessionName = 64
+)
 
 // FuncSTS is the process-wide STS client; tests point it at a local endpoint with UseFuncSTS.
 func FuncSTS() *funcsts.Client {
@@ -319,6 +325,16 @@ func (s *FuncService) CreateFunction(appID string, in FuncInput, now time.Time) 
 		RequiredFeat: in.RequiredFeat, CreatedAt: now, UpdatedAt: now,
 	}
 	err := s.db.Transaction(func(tx *gorm.DB) error {
+		// Lock the line's vendor account row so concurrent creates serialize the per-line
+		// function limit check before inserting.
+		var account models.FuncAccount
+		err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Select("app_id").Where("app_id = ?", appID).Take(&account).Error
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return ErrFuncAccountMissing
+		}
+		if err != nil {
+			return err
+		}
 		var count int64
 		if err := tx.Model(&models.FuncCredential{}).Where("app_id = ?", appID).Count(&count).Error; err != nil {
 			return err
@@ -497,10 +513,22 @@ func (s *FuncService) cachedCredential(ctx context.Context, key string, account 
 	return credential, nil
 }
 
+// funcRoleSessionName keeps Aliyun STS RoleSessionName within its 64-character limit while
+// preserving the readable "hexlm-<id>" form for identifiers up to 58 characters.
+func funcRoleSessionName(functionID string) string {
+	name := "hexlm-" + functionID
+	if len(name) <= maxFuncRoleSessionName {
+		return name
+	}
+	sum := sha256.Sum256([]byte(functionID))
+	suffix := "-" + hex.EncodeToString(sum[:8])
+	return name[:maxFuncRoleSessionName-len(suffix)] + suffix
+}
+
 // exchange trades the account for a credential that invokes one function, recording a refusal on
 // the function's row.
 func (s *FuncService) exchange(ctx context.Context, account *models.FuncAccount, row *models.FuncCredential, now time.Time) (*funcsts.Credential, error) {
-	req, err := s.request(account, "hexlm-"+row.FunctionID, funcsts.InvokePolicy(row.Region, accountID(account.RoleArn), row.FunctionName))
+	req, err := s.request(account, funcRoleSessionName(row.FunctionID), funcsts.InvokePolicy(row.Region, accountID(account.RoleArn), row.FunctionName))
 	if err != nil {
 		return nil, err
 	}

@@ -148,7 +148,7 @@ func (s *InAppService) Buy(input InAppBuyInput, now time.Time) (*InAppOrder, err
 	}
 	purchase.SoldByAgentID = agentID
 	PreparePurchase(&purchase, now)
-	if err := placeWithOffer(s.db, &purchase); err != nil {
+	if err := placeWithOffer(s.db, &purchase, now); err != nil {
 		return nil, err
 	}
 	subject, err := orderSubject(s.db, app.Name, &purchase)

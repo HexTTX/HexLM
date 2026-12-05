@@ -253,7 +253,8 @@ func (s *EndUserAdminService) listQuery(filter EndUserListFilter) (*gorm.DB, err
 	}
 	now := filter.Now
 	paused := "entitlements.freeze_until IS NOT NULL AND entitlements.freeze_until > ?"
-	holds := "(entitlements.active_tier = ? OR entitlements.expires_at > ? OR entitlements.coin_balance > 0)"
+	// Guard expires_at against SQL NULL so NOT holds evaluates to TRUE for expired users without an expiry timestamp.
+	holds := "(entitlements.active_tier = ? OR (entitlements.expires_at IS NOT NULL AND entitlements.expires_at > ?) OR entitlements.coin_balance > 0)"
 	switch filter.Status {
 	case "", "all":
 	case EndUserStatePaused:

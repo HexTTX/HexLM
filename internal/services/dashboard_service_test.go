@@ -279,3 +279,63 @@ func TestDashboardServiceGetUserStatsCountsIdentities(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, UserStatsResponse{TotalUsers: 3, ActiveUsers: 2, NewUsers: 1, OnlineUsers: 1}, stats)
 }
+
+func TestDashboardQueriesHandleMixedTimezoneOffsetsOnSQLite(t *testing.T) {
+	db := setupDashboardServiceTestDB(t)
+	service := NewDashboardService(db)
+	bizLoc := biztime.GetBizLocation()
+	appID, ownerID := "app-dashboard-mixed-tz", "owner-dashboard-mixed-tz"
+	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(&models.App{
+		AppID: appID, UserID: ownerID, Name: "Mixed TZ", Status: "active",
+	}).Error)
+
+	// now = 2026-05-15 18:00+08:00 == 2026-05-15 10:00:00Z.
+	// Store timestamps with BOTH +08:00 (Beijing local) and +00:00 (UTC) offsets.
+	now := time.Date(2026, 5, 15, 10, 0, 0, 0, time.UTC)
+	todayLateBiz := time.Date(2026, 5, 15, 17, 30, 0, 0, bizLoc) // 09:30Z: inside 1h and today
+	todayEarlyUTC := time.Date(2026, 5, 15, 9, 45, 0, 0, time.UTC)
+	yesterdayLateBiz := time.Date(2026, 5, 14, 22, 0, 0, 0, bizLoc) // 14:00Z on May 14
+
+	require.NoError(t, db.Create(&[]models.EndUser{
+		{EndUserID: "u-biz-today", AppID: appID, Mode: models.EndUserModeAccount, CreatedAt: todayLateBiz, LastSeenAt: dashboardTimePtr(todayLateBiz)},
+		{EndUserID: "u-utc-today", AppID: appID, Mode: models.EndUserModeAccount, CreatedAt: todayEarlyUTC, LastSeenAt: dashboardTimePtr(todayEarlyUTC)},
+		{EndUserID: "u-biz-yesterday", AppID: appID, Mode: models.EndUserModeAccount, CreatedAt: yesterdayLateBiz},
+	}).Error)
+	require.NoError(t, db.Create(&[]models.LoginLog{
+		{AppID: appID, UserID: "u-biz-today", Username: "a", IP: "192.0.2.1", CreatedAt: todayLateBiz},
+		{AppID: appID, UserID: "u-utc-today", Username: "b", IP: "192.0.2.2", CreatedAt: todayEarlyUTC},
+		{AppID: appID, UserID: "u-biz-yesterday", Username: "c", IP: "192.0.2.3", CreatedAt: yesterdayLateBiz},
+	}).Error)
+	useSessionStore(t)
+
+	original := ipRegionServices
+	ipRegionServices = newIPRegionRegistry(func() (*IPRegionService, error) {
+		return newIPRegionService(&fakeIPRegionLookup{regions: map[string]string{
+			"192.0.2.1": "中国|广东省|广州市|电信|CN",
+			"192.0.2.2": "中国|浙江省|杭州市|电信|CN",
+			"192.0.2.3": "中国|北京市|北京市|电信|CN",
+		}}), nil
+	})
+	require.NoError(t, ipRegionServices.Init())
+	t.Cleanup(func() { ipRegionServices = original })
+
+	dashStats, err := service.GetDashboardStats(ownerID, now)
+	require.NoError(t, err)
+	require.EqualValues(t, 2, dashStats.TodayNewUsers)
+	require.EqualValues(t, 2, dashStats.TodayActiveUsers)
+	require.EqualValues(t, 1, dashStats.YesterdayNewUsers)
+
+	trends1h, err := service.GetTrends([]string{appID}, "1h", now)
+	require.NoError(t, err)
+	require.Equal(t, [3]int64{2, 2, 2}, trendTotals(t, trends1h, nil))
+
+	regions1h, err := service.GetRegionDistribution([]string{appID}, "1h", "domestic", now)
+	require.NoError(t, err)
+	require.EqualValues(t, 2, regions1h.Total)
+
+	userStats1h, err := service.GetUserStats([]string{appID}, "1h", now)
+	require.NoError(t, err)
+	require.EqualValues(t, 3, userStats1h.TotalUsers)
+	require.EqualValues(t, 2, userStats1h.NewUsers)
+	require.EqualValues(t, 2, userStats1h.ActiveUsers)
+}

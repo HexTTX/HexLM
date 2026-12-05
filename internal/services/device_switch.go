@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // Rebind settings of a line, as apps stores them.
@@ -117,6 +118,8 @@ func FreeSwitchesAt(app *models.App, entitlement *models.Entitlement, bonus int,
 	return free
 }
 
+var errFreeSwitchUnavailable = errors.New("free switch unavailable")
+
 // switchDevice frees the slot of the identity's oldest live chain for a new device, paying the
 // way the line allows, inside the transaction that opens the new chain. It returns the charge and
 // the revoked chain, or ErrDeviceQuotaFull when no way is open: the rules follow the line's
@@ -128,49 +131,69 @@ func switchDevice(tx *gorm.DB, input OpenChainInput, newChainID string) (SwitchC
 	if !evict && !request.Confirmed && request.Card == nil {
 		return "", "", ErrDeviceQuotaFull
 	}
-	var entitlement models.Entitlement
-	if err := tx.Where("app_id = ? AND end_user_id = ?", app.AppID, input.EndUserID).Take(&entitlement).Error; err != nil {
-		return "", "", err
-	}
-	free := FreeSwitchesAt(app, &entitlement, request.FreeBonus, now)
 	var charge SwitchCharge
-	switch {
-	case !request.Restricted && app.RebindStrategy != RebindStrategyPaid && free.Left() > 0 && free.NextAt.IsZero():
-		charge = SwitchFree
-		if _, err := mutateEntitlement(tx, app.AppID, input.EndUserID, now, func(next *models.Entitlement) error {
+	usedFree := false
+	if !request.Restricted && app.RebindStrategy != RebindStrategyPaid {
+		// Re-evaluate free switch allowance and cooldown inside mutateEntitlement's locked
+		// callback so concurrent switches cannot double-spend free quota or bypass cooldown.
+		_, err := mutateEntitlement(tx, app.AppID, input.EndUserID, now, func(next *models.Entitlement) error {
+			free := FreeSwitchesAt(app, next, request.FreeBonus, now)
+			if free.Left() <= 0 || !free.NextAt.IsZero() {
+				return errFreeSwitchUnavailable
+			}
 			start := free.PeriodStart
 			next.RebindPeriodStart, next.RebindFreeUsed, next.RebindLastAt = &start, free.Used+1, &now
 			return nil
-		}); err != nil {
+		})
+		switch {
+		case err == nil:
+			charge = SwitchFree
+			usedFree = true
+		case errors.Is(err, errFreeSwitchUnavailable):
+		default:
 			return "", "", err
 		}
-	case evict || app.RebindStrategy == RebindStrategyFree:
-		return "", "", ErrDeviceQuotaFull
-	case request.Card != nil:
-		charge = SwitchCard
-		if err := spendRebindCard(tx, request.Card, input.EndUserID, now); err != nil {
-			return "", "", err
+	}
+	if !usedFree {
+		switch {
+		case evict || app.RebindStrategy == RebindStrategyFree:
+			return "", "", ErrDeviceQuotaFull
+		case request.Card != nil:
+			charge = SwitchCard
+			if err := spendRebindCard(tx, request.Card, input.EndUserID, now); err != nil {
+				return "", "", err
+			}
+		case app.RebindOverflow == RebindPaidDeduct:
+			charge = SwitchExchange
+			if err := payRebindFromBalance(tx, app, input.EndUserID, "rebind:"+newChainID, now); err != nil {
+				return "", "", err
+			}
+		default:
+			return "", "", ErrDeviceQuotaFull
 		}
-	case app.RebindOverflow == RebindPaidDeduct:
-		charge = SwitchExchange
-		if err := payRebindFromBalance(tx, app, input.EndUserID, "rebind:"+newChainID, now); err != nil {
-			return "", "", err
-		}
-	default:
-		return "", "", ErrDeviceQuotaFull
 	}
 
-	var oldest models.ReissueCredential
-	err := tx.Where("end_user_id = ? AND revoked_at IS NULL AND expires_at > ?", input.EndUserID, now).
-		Order("created_at ASC").Order("chain_id ASC").Take(&oldest).Error
-	if err != nil {
-		return "", "", err
+	for range 3 {
+		var oldest models.ReissueCredential
+		err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+			Where("end_user_id = ? AND revoked_at IS NULL AND expires_at > ?", input.EndUserID, now).
+			Order("created_at ASC").Order("chain_id ASC").Take(&oldest).Error
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return "", "", ErrDeviceQuotaFull
+		}
+		if err != nil {
+			return "", "", err
+		}
+		res := tx.Model(&models.ReissueCredential{}).Where("chain_id = ? AND revoked_at IS NULL", oldest.ChainID).
+			Update("revoked_at", now)
+		if res.Error != nil {
+			return "", "", res.Error
+		}
+		if res.RowsAffected == 1 {
+			return charge, oldest.ChainID, nil
+		}
 	}
-	if err := tx.Model(&models.ReissueCredential{}).Where("chain_id = ? AND revoked_at IS NULL", oldest.ChainID).
-		Update("revoked_at", now).Error; err != nil {
-		return "", "", err
-	}
-	return charge, oldest.ChainID, nil
+	return "", "", ErrDeviceQuotaFull
 }
 
 // spendRebindCard spends a rebind card on the switch in one conditional write, so a card handed

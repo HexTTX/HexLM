@@ -3,9 +3,12 @@ package services
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"strings"
 	"testing"
 	"time"
 
+	"hexlm/config"
 	"hexlm/database/models"
 	"hexlm/internal/funcsts"
 	"hexlm/internal/funcsts/funcststest"
@@ -205,4 +208,57 @@ func TestTestingTheAccountReportsTheVendorsAnswer(t *testing.T) {
 	var refused *funcsts.RefusedError
 	require.ErrorAs(t, err, &refused)
 	require.Equal(t, "SignatureDoesNotMatch", refused.Code)
+}
+
+func TestCreateFunctionLocksAccountRowAndHoldsCapUnderConcurrency(t *testing.T) {
+	db, funcs, _ := setupFuncTest(t)
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	sqlDB.SetMaxOpenConns(1)
+	useCloudLimits(t, func(cfg *config.Config) {
+		cfg.FuncTicket.MaxFunctions = 2
+	})
+	now := time.Now()
+	saveTestAccount(t, funcs, now)
+	locks := recordUpdateLocks(t, db)
+
+	outcomes := runConcurrently(5, func(i int) error {
+		_, err := funcs.CreateFunction(funcTestLine, FuncInput{
+			FunctionID: fmt.Sprintf("fn-%d", i), Region: "cn-hangzhou", FunctionName: fmt.Sprintf("fn_%d", i),
+		}, now)
+		return err
+	})
+	require.Equal(t, 2, outcomes[nil])
+	require.Equal(t, 3, outcomes[ErrFuncLimit])
+	require.Contains(t, locks(), (models.FuncAccount{}).TableName())
+}
+
+func TestTicketCapsRoleSessionNameAt64CharsForLongFunctionIDs(t *testing.T) {
+	_, funcs, sts := setupFuncTest(t)
+	now := time.Now()
+	saveTestAccount(t, funcs, now)
+
+	prefix := strings.Repeat("a", 58)
+	longA := prefix + "111111"
+	longB := prefix + "222222"
+	require.Len(t, longA, 64)
+	require.Len(t, longB, 64)
+
+	_, err := funcs.CreateFunction(funcTestLine, FuncInput{FunctionID: longA, Region: "cn-hangzhou", FunctionName: "fn_a"}, now)
+	require.NoError(t, err)
+	_, err = funcs.CreateFunction(funcTestLine, FuncInput{FunctionID: longB, Region: "cn-hangzhou", FunctionName: "fn_b"}, now)
+	require.NoError(t, err)
+
+	_, err = funcs.Ticket(context.Background(), funcTestLine, longA, allHeld, now)
+	require.NoError(t, err)
+	_, err = funcs.Ticket(context.Background(), funcTestLine, longB, allHeld, now)
+	require.NoError(t, err)
+
+	require.Equal(t, 2, sts.CallCount())
+	sessionA := sts.Calls[0]["RoleSessionName"]
+	sessionB := sts.Calls[1]["RoleSessionName"]
+	require.LessOrEqual(t, len(sessionA), 64)
+	require.LessOrEqual(t, len(sessionB), 64)
+	require.True(t, strings.HasPrefix(sessionA, "hexlm-"))
+	require.NotEqual(t, sessionA, sessionB, "distinct 64-char function IDs must get distinct STS session names")
 }

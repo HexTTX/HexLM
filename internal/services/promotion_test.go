@@ -233,3 +233,61 @@ func TestCommissionsOnACouponOrderFollowTheAmountPaid(t *testing.T) {
 	require.NoError(t, f.db.Model(&models.CommissionRecord{}).Where("purchase_id = ?", purchase.PurchaseID).Select("COALESCE(SUM(amount_minor), 0)").Scan(&total).Error)
 	require.EqualValues(t, 249, total, "the chain's top rate of 10% on the 24.90 paid, not on the 29.90 listed")
 }
+
+func TestPlaceWithOfferLocksAndReverifiesPerUserLimitStatusAndWindow(t *testing.T) {
+	f := setupInApp(t)
+	sqlDB, err := f.db.DB()
+	require.NoError(t, err)
+	sqlDB.SetMaxOpenConns(1)
+
+	coupon, err := NewPromotionService(f.db).CreateCoupon("line-1", CouponInput{
+		Code: "LIMIT1", Name: "限领一次", Kind: models.CouponKindAmount,
+		OffMinor: int64p(100), PerUserLimit: int64p(1),
+		StartAt: flowNow.Add(-time.Hour), EndAt: flowNow.Add(time.Hour),
+	}, flowNow)
+	require.NoError(t, err)
+	locks := recordUpdateLocks(t, f.db)
+
+	// Two concurrent placeWithOffer calls using the same coupon for the same user must allow only one.
+	outcomes := runConcurrently(4, func(int) error {
+		uid := f.alice.EndUser.EndUserID
+		cid := coupon.CouponID
+		p := models.Purchase{
+			AppID: "line-1", Channel: models.PurchaseChannelInApp, EndUserID: &uid,
+			ItemType: models.ItemTypeTime, ItemCode: models.TimeTierMonth,
+			AmountMinor: 2890, DiscountMinor: 100, CouponID: &cid, Status: models.PurchaseStatusCreated,
+		}
+		PreparePurchase(&p, flowNow)
+		return placeWithOffer(f.db, &p, flowNow)
+	})
+	require.Equal(t, 1, outcomes[nil])
+	require.Equal(t, 3, outcomes[ErrCouponInvalid])
+	require.Contains(t, locks(), (models.EndUser{}).TableName())
+	require.Contains(t, locks(), (models.Coupon{}).TableName())
+
+	// Pausing or passing the validity window between pricing and placing must also fail inside the tx.
+	coupon2, err := NewPromotionService(f.db).CreateCoupon("line-1", CouponInput{
+		Code: "WINDOW", Name: "限时券", Kind: models.CouponKindAmount,
+		OffMinor: int64p(100), StartAt: flowNow.Add(-time.Hour), EndAt: flowNow.Add(time.Hour),
+	}, flowNow)
+	require.NoError(t, err)
+	_, err = NewPromotionService(f.db).SetCouponStatus("line-1", coupon2.CouponID, models.CouponStatusPaused, flowNow)
+	require.NoError(t, err)
+	paused := models.Purchase{
+		AppID: "line-1", Channel: models.PurchaseChannelStore, ItemType: models.ItemTypeTime,
+		ItemCode: models.TimeTierMonth, AmountMinor: 2890, DiscountMinor: 100, CouponID: &coupon2.CouponID,
+		Status: models.PurchaseStatusCreated,
+	}
+	PreparePurchase(&paused, flowNow)
+	require.ErrorIs(t, placeWithOffer(f.db, &paused, flowNow), ErrCouponInvalid)
+
+	_, err = NewPromotionService(f.db).SetCouponStatus("line-1", coupon2.CouponID, models.CouponStatusActive, flowNow)
+	require.NoError(t, err)
+	expired := models.Purchase{
+		AppID: "line-1", Channel: models.PurchaseChannelStore, ItemType: models.ItemTypeTime,
+		ItemCode: models.TimeTierMonth, AmountMinor: 2890, DiscountMinor: 100, CouponID: &coupon2.CouponID,
+		Status: models.PurchaseStatusCreated,
+	}
+	PreparePurchase(&expired, flowNow.Add(2*time.Hour))
+	require.ErrorIs(t, placeWithOffer(f.db, &expired, flowNow.Add(2*time.Hour)), ErrCouponInvalid)
+}

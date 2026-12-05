@@ -148,13 +148,20 @@ func (s *DashboardService) GetDashboardStats(userID string, now time.Time) (Dash
 		}()
 	}
 
+	todayCreatedFrom, todayCreatedFromAt := instantCondition(s.db, "created_at", ">=", todayStart)
+	todayCreatedTo, todayCreatedToAt := instantCondition(s.db, "created_at", "<", tomorrowStart)
+	todayActiveFrom, todayActiveFromAt := instantCondition(s.db, "last_seen_at", ">=", todayStart)
+	todayActiveTo, todayActiveToAt := instantCondition(s.db, "last_seen_at", "<", tomorrowStart)
+	yesterdayCreatedFrom, yesterdayCreatedFromAt := instantCondition(s.db, "created_at", ">=", yesterdayStart)
+	yesterdayCreatedTo, yesterdayCreatedToAt := instantCondition(s.db, "created_at", "<", todayStart)
+
 	queryInt64(&stats.TotalApps, "SELECT COUNT(*) FROM apps WHERE user_id = ? AND deleted_at IS NULL", userID)
 	queryInt64(&stats.ActiveApps, "SELECT COUNT(*) FROM apps WHERE user_id = ? AND deleted_at IS NULL AND status = ?", userID, "active")
 	queryInt64(&stats.TotalUsers, "SELECT COUNT(*) FROM end_users WHERE app_id IN ?", appIDs)
-	queryInt64(&stats.TodayNewUsers, "SELECT COUNT(*) FROM end_users WHERE app_id IN ? AND created_at >= ? AND created_at < ?", appIDs, todayStart.UTC(), tomorrowStart.UTC())
+	queryInt64(&stats.TodayNewUsers, fmt.Sprintf("SELECT COUNT(*) FROM end_users WHERE app_id IN ? AND %s AND %s", todayCreatedFrom, todayCreatedTo), appIDs, todayCreatedFromAt, todayCreatedToAt)
 	// Active means authenticated or rebuilt a session; heartbeats never touch last_seen_at.
-	queryInt64(&stats.TodayActiveUsers, "SELECT COUNT(*) FROM end_users WHERE app_id IN ? AND last_seen_at >= ? AND last_seen_at < ?", appIDs, todayStart.UTC(), tomorrowStart.UTC())
-	queryInt64(&stats.YesterdayNewUsers, "SELECT COUNT(*) FROM end_users WHERE app_id IN ? AND created_at >= ? AND created_at < ?", appIDs, yesterdayStart.UTC(), todayStart.UTC())
+	queryInt64(&stats.TodayActiveUsers, fmt.Sprintf("SELECT COUNT(*) FROM end_users WHERE app_id IN ? AND %s AND %s", todayActiveFrom, todayActiveTo), appIDs, todayActiveFromAt, todayActiveToAt)
+	queryInt64(&stats.YesterdayNewUsers, fmt.Sprintf("SELECT COUNT(*) FROM end_users WHERE app_id IN ? AND %s AND %s", yesterdayCreatedFrom, yesterdayCreatedTo), appIDs, yesterdayCreatedFromAt, yesterdayCreatedToAt)
 
 	wg.Wait()
 	if queryErr != nil {
@@ -235,8 +242,10 @@ func (s *DashboardService) trends(appIDs []string, agentID, period string, now t
 		IPs      int64
 	}
 
+	createdFrom, createdFromAt := instantCondition(s.db, "created_at", ">=", start)
+	createdTo, createdToAt := instantCondition(s.db, "created_at", "<", now)
 	customerFilter := ""
-	args := []any{bucketSeconds, bucketSeconds, appIDs, start, now}
+	args := []any{bucketSeconds, bucketSeconds, appIDs, createdFromAt, createdToAt}
 	if agentID != "" {
 		customerFilter = " AND user_id IN (?)"
 		args = append(args, agentCustomerIDs(s.db, appIDs, agentID))
@@ -250,10 +259,10 @@ func (s *DashboardService) trends(appIDs []string, agentID, period string, now t
 			COUNT(DISTINCT user_id) AS users,
 			COUNT(DISTINCT ip) AS ips
 		FROM login_logs
-		WHERE app_id IN ? AND created_at >= ? AND created_at < ? AND deleted_at IS NULL%s
+		WHERE app_id IN ? AND %s AND %s AND deleted_at IS NULL%s
 		GROUP BY bucket
 		ORDER BY bucket
-	`, trendBucketExpression(s.db, "created_at"), customerFilter), args...).Scan(&rows)
+	`, trendBucketExpression(s.db, "created_at"), createdFrom, createdTo, customerFilter), args...).Scan(&rows)
 	if result.Error != nil {
 		return TrendResponse{}, fmt.Errorf("query request trends: %w", result.Error)
 	}
@@ -383,9 +392,13 @@ func (s *DashboardService) regionDistribution(appIDs []string, agentID, period, 
 	}
 	start := now.Add(-cfg.duration)
 
+	createdFrom, createdFromAt := instantCondition(s.db, "created_at", ">=", start)
+	createdTo, createdToAt := instantCondition(s.db, "created_at", "<", now)
 	var ips []string
 	query := s.db.Model(&models.LoginLog{}).
-		Where(dashboardAppScope+" AND created_at >= ? AND created_at < ? AND deleted_at IS NULL AND ip != ''", appIDs, start, now)
+		Where(dashboardAppScope+" AND deleted_at IS NULL AND ip != ''", appIDs).
+		Where(createdFrom, createdFromAt).
+		Where(createdTo, createdToAt)
 	if agentID != "" {
 		query = query.Where("user_id IN (?)", agentCustomerIDs(s.db, appIDs, agentID))
 	}
@@ -542,14 +555,19 @@ func (s *DashboardService) userStats(appIDs []string, agentID, period string, no
 		customers = func(args ...any) []any { return append(args, agentCustomerIDs(s.db, appIDs, agentID)) }
 	}
 
+	activeFrom, activeFromAt := instantCondition(s.db, "last_seen_at", ">=", start)
+	activeTo, activeToAt := instantCondition(s.db, "last_seen_at", "<", now)
+	createdFrom, createdFromAt := instantCondition(s.db, "created_at", ">=", start)
+	createdTo, createdToAt := instantCondition(s.db, "created_at", "<", now)
+
 	queryInt64(&stats.TotalUsers,
 		"SELECT COUNT(*) FROM end_users WHERE app_id IN ?"+endUserFilter, customers(appIDs)...)
 	// last_seen_at keeps only the latest authentication, and that one falls in the period
 	// exactly when the identity authenticated at least once during it.
 	queryInt64(&stats.ActiveUsers,
-		"SELECT COUNT(*) FROM end_users WHERE app_id IN ? AND last_seen_at >= ? AND last_seen_at < ?"+endUserFilter, customers(appIDs, start, now)...)
+		fmt.Sprintf("SELECT COUNT(*) FROM end_users WHERE app_id IN ? AND %s AND %s%s", activeFrom, activeTo, endUserFilter), customers(appIDs, activeFromAt, activeToAt)...)
 	queryInt64(&stats.NewUsers,
-		"SELECT COUNT(*) FROM end_users WHERE app_id IN ? AND created_at >= ? AND created_at < ?"+endUserFilter, customers(appIDs, start, now)...)
+		fmt.Sprintf("SELECT COUNT(*) FROM end_users WHERE app_id IN ? AND %s AND %s%s", createdFrom, createdTo, endUserFilter), customers(appIDs, createdFromAt, createdToAt)...)
 	wg.Wait()
 	if queryErr != nil {
 		return UserStatsResponse{}, fmt.Errorf("query user statistics: %w", queryErr)

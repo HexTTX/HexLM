@@ -141,8 +141,11 @@ func (s *PaymentFlowService) reconcileDay(merchant *models.MerchantConfig, day, 
 	}
 
 	next := day.AddDate(0, 0, 1)
+	paidFrom, paidFromAt := instantCondition(s.db, "paid_at", ">=", day)
+	paidTo, paidToAt := instantCondition(s.db, "paid_at", "<", next)
 	var paid []models.Purchase
-	if err := s.db.Where("merchant_config_id = ? AND paid_at >= ? AND paid_at < ? AND status IN ?", merchant.MerchantConfigID, day, next, paidStatuses).
+	if err := s.db.Where("merchant_config_id = ? AND status IN ?", merchant.MerchantConfigID, paidStatuses).
+		Where(paidFrom, paidFromAt).Where(paidTo, paidToAt).
 		Find(&paid).Error; err != nil {
 		return len(records), opened, err
 	}
@@ -172,9 +175,11 @@ func (s *PaymentFlowService) reconcileDay(merchant *models.MerchantConfig, day, 
 		}
 	}
 
+	startFrom, startFromAt := instantCondition(s.db, "pay_started_at", ">=", day)
+	startTo, startToAt := instantCondition(s.db, "pay_started_at", "<", next)
 	var waiting []models.Purchase
-	if err := s.db.Where("merchant_config_id = ? AND status = ? AND pay_started_at >= ? AND pay_started_at < ?",
-		merchant.MerchantConfigID, models.PurchaseStatusCreated, day, next).Find(&waiting).Error; err != nil {
+	if err := s.db.Where("merchant_config_id = ? AND status = ?", merchant.MerchantConfigID, models.PurchaseStatusCreated).
+		Where(startFrom, startFromAt).Where(startTo, startToAt).Find(&waiting).Error; err != nil {
 		return len(records), opened, err
 	}
 	for i := range waiting {

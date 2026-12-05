@@ -133,6 +133,18 @@ func (s *CloudPrimitiveService) FetchVars(appID, endUserID string, keys []string
 
 var cloudVarKeyColumns = []clause.Column{{Name: "app_id"}, {Name: "scope"}, {Name: "end_user_id"}, {Name: "var_key"}}
 
+// lockEndUserInTx locks the identity row for the duration of a transaction so concurrent
+// per-identity quota checks serialize on dialects that support row locks.
+func lockEndUserInTx(tx *gorm.DB, appID, endUserID string) error {
+	var row models.EndUser
+	err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Select("end_user_id").
+		Where("app_id = ? AND end_user_id = ?", appID, endUserID).Take(&row).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil
+	}
+	return err
+}
+
 // StoreVar writes a user key of the identity. A name taken by a line key of the line is refused,
 // so the owner's configuration never has a shadow; a new key past the identity's cap is refused,
 // while one it holds can always be rewritten.
@@ -145,6 +157,9 @@ func (s *CloudPrimitiveService) StoreVar(appID, endUserID, key, value string, no
 		return ErrCloudDataTooLarge
 	}
 	return s.db.Transaction(func(tx *gorm.DB) error {
+		if err := lockEndUserInTx(tx, appID, endUserID); err != nil {
+			return err
+		}
 		var reserved int64
 		if err := tx.Model(&models.CloudVarEntry{}).
 			Where("app_id = ? AND scope = ? AND end_user_id = '' AND var_key = ?", appID, models.CloudVarScopeLine, key).
@@ -270,6 +285,9 @@ func (s *CloudPrimitiveService) StoreCred(appID, endUserID, key string, fields m
 		return fmt.Errorf("seal vault entry: %w", err)
 	}
 	return s.db.Transaction(func(tx *gorm.DB) error {
+		if err := lockEndUserInTx(tx, appID, endUserID); err != nil {
+			return err
+		}
 		var existing models.CredHostEntry
 		err := tx.Select("entry_id").Where("app_id = ? AND end_user_id = ? AND cred_key = ?", appID, endUserID, key).Take(&existing).Error
 		if err == nil {

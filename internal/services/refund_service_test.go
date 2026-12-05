@@ -393,3 +393,31 @@ func TestPaymentCasesRefundOrRecordTheMoneyGoingBack(t *testing.T) {
 	_, err = f.refunds.RecordFromPayCase(missingCase.PayCaseID, f.owner(missing.DisplayCode), now)
 	require.ErrorIs(t, err, ErrPayCaseResolved)
 }
+
+func TestRefundSweepSettlesOrphanedAskWhenPurchaseIsMissing(t *testing.T) {
+	f := setupRefunds(t)
+	now := flowNow.Add(time.Hour)
+	due := now.Add(-time.Minute)
+	outRefundNo := "RF-ORPHAN-1"
+	ask := models.RefundAsk{
+		AskID: "ra-orphan-1", PurchaseID: "pu-deleted-1", AppID: "line-1",
+		DisplayCode: "ORPHAN1", Origin: models.RefundOriginOwner, Status: models.RefundAskRefunding,
+		Reason: "orphaned", OutRefundNo: &outRefundNo, SubmittedAt: flowNow, NextAttemptAt: &due,
+	}
+	require.NoError(t, f.db.Create(&ask).Error)
+
+	result, err := f.refunds.Sweep(now)
+	require.NoError(t, err)
+	require.Equal(t, RefundSweepResult{Failed: 1}, result)
+
+	var stored models.RefundAsk
+	require.NoError(t, f.db.First(&stored, "ask_id = ?", ask.AskID).Error)
+	require.Equal(t, models.RefundAskFailed, stored.Status)
+	require.Nil(t, stored.NextAttemptAt)
+	require.Contains(t, stored.FailReason, "原订单已不存在")
+
+	// A subsequent sweep must not spin on the settled ask.
+	again, err := f.refunds.Sweep(now.Add(time.Minute))
+	require.NoError(t, err)
+	require.Equal(t, RefundSweepResult{}, again)
+}

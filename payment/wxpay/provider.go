@@ -17,6 +17,7 @@
 package wxpay
 
 import (
+	"bytes"
 	"crypto"
 	"crypto/aes"
 	"crypto/cipher"
@@ -353,10 +354,21 @@ func (p *Provider) QueryOrder(req *payment.QueryOrderRequest) (*payment.QueryOrd
 
 	status := parseTradeStatus(getString(resp, "trade_state"))
 	currency := strings.ToUpper(strings.TrimSpace(getString(resp, "amount.currency")))
-	amountRaw := getString(resp, "amount.total")
-	amountMinor, err := strconv.ParseInt(amountRaw, 10, 64)
-	if err != nil || amountMinor < 0 || currency == "" {
-		return nil, payment.NewPaymentError(payment.ErrCodeResponseInvalid, "wechat query amount or currency is invalid")
+	amountRaw := strings.TrimSpace(getString(resp, "amount.total"))
+	var amountMinor int64
+	if amountRaw != "" {
+		parsed, err := strconv.ParseInt(amountRaw, 10, 64)
+		if err != nil || parsed < 0 {
+			return nil, payment.NewPaymentError(payment.ErrCodeResponseInvalid, "wechat query amount or currency is invalid")
+		}
+		amountMinor = parsed
+	}
+	// WeChat omits the amount object on NOTPAY/CLOSED/REVOKED/PAYERROR responses; paid and
+	// refunded trades must still carry an authoritative total and currency.
+	if status == payment.PaymentStatusPaid || status == payment.PaymentStatusRefunded {
+		if amountRaw == "" || currency == "" {
+			return nil, payment.NewPaymentError(payment.ErrCodeResponseInvalid, "wechat query amount or currency is invalid")
+		}
 	}
 	return &payment.QueryOrderResponse{
 		OrderNo:     getString(resp, "out_trade_no"),
@@ -632,9 +644,12 @@ func (p *Provider) doRequest(method, path string, body interface{}) (map[string]
 		return map[string]interface{}{}, nil
 	}
 
-	// 解析已验证的响应
+	// Decode with UseNumber so integer totals >= 1,000,000 fen stay exact decimal strings
+	// rather than float64 values that format in scientific notation ("1e+06").
 	var result map[string]interface{}
-	if err := json.Unmarshal(rawBody, &result); err != nil {
+	decoder := json.NewDecoder(bytes.NewReader(rawBody))
+	decoder.UseNumber()
+	if err := decoder.Decode(&result); err != nil {
 		return nil, payment.NewPaymentError(payment.ErrCodeResponseInvalid, "failed to parse response", err)
 	}
 	return result, nil
@@ -864,11 +879,15 @@ func getString(m map[string]interface{}, key string) string {
 	current := m
 	for i, k := range keys {
 		if i == len(keys)-1 {
-			if v, ok := current[k]; ok {
-				if s, ok := v.(string); ok {
-					return s
+			if v, ok := current[k]; ok && v != nil {
+				switch val := v.(type) {
+				case string:
+					return val
+				case json.Number:
+					return val.String()
+				default:
+					return fmt.Sprintf("%v", val)
 				}
-				return fmt.Sprintf("%v", v)
 			}
 			return ""
 		}
@@ -889,6 +908,10 @@ func getInt(m map[string]interface{}, key string) int {
 		if i == len(keys)-1 {
 			if v, ok := current[k]; ok {
 				switch val := v.(type) {
+				case json.Number:
+					if n, err := val.Int64(); err == nil {
+						return int(n)
+					}
 				case float64:
 					return int(val)
 				case int:

@@ -26,7 +26,7 @@ func TestSQLiteReadPoolAllowsConcurrentReadsDuringOpenWriteTransaction(t *testin
 		SQLiteBusyTimeoutMS: 2000,
 		SQLiteCacheSize:     -4000,
 	}))
-	_, isSplit := db.Config.ConnPool.(*sqliteReadWritePool)
+	_, isSplit := db.ConnPool.(*sqliteReadWritePool)
 	require.True(t, isSplit, "file-backed WAL sqlite must attach a split read pool")
 
 	require.NoError(t, db.Exec("CREATE TABLE items (id INTEGER PRIMARY KEY, name TEXT)").Error)

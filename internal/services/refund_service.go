@@ -624,7 +624,11 @@ func (s *RefundService) target(askID string, now time.Time) (*refundTarget, erro
 		return nil, err
 	}
 	var purchase models.Purchase
-	if err := s.db.Where("purchase_id = ?", ask.PurchaseID).Take(&purchase).Error; err != nil {
+	err = s.db.Where("purchase_id = ?", ask.PurchaseID).Take(&purchase).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, s.failSettled(ask, "原订单已不存在，没法原路退", now)
+	}
+	if err != nil {
 		return nil, err
 	}
 	if purchase.MerchantConfigID == nil || purchase.OutTradeNo == nil {
@@ -876,7 +880,8 @@ type RefundSweepResult struct {
 func (s *RefundService) Sweep(now time.Time) (RefundSweepResult, error) {
 	var result RefundSweepResult
 	var due []models.RefundAsk
-	if err := s.db.Where("status = ? AND next_attempt_at IS NOT NULL AND next_attempt_at <= ?", models.RefundAskRefunding, now).
+	dueCond, dueAt := instantCondition(s.db, "next_attempt_at", "<=", now)
+	if err := s.db.Where("status = ? AND next_attempt_at IS NOT NULL", models.RefundAskRefunding).Where(dueCond, dueAt).
 		Order("next_attempt_at").Limit(refundSweepBatch).Find(&due).Error; err != nil {
 		return result, err
 	}

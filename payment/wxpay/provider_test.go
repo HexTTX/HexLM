@@ -639,3 +639,71 @@ func requirePaymentErrorCode(t *testing.T, err error, code payment.ErrorCode) {
 	require.True(t, payment.IsPaymentError(err))
 	require.Equal(t, code, payment.GetErrorCode(err))
 }
+
+func TestQueryOrderHandlesLargeAmountsAndOmittedAmountOnUnpaidOrders(t *testing.T) {
+	merchantPEM, _ := generateWxpayTestKey(t)
+	platformCert, platformKey := generateWxpayPlatformCertificate(t)
+	bodies := map[string]string{
+		"ORDER-10K":     `{"out_trade_no":"ORDER-10K","transaction_id":"WX-10K","trade_state":"SUCCESS","amount":{"total":1000000,"currency":"CNY"}}`,
+		"ORDER-LARGE":   `{"out_trade_no":"ORDER-LARGE","transaction_id":"WX-LARGE","trade_state":"SUCCESS","amount":{"total":123456789,"currency":"CNY"}}`,
+		"ORDER-NOTPAY":  `{"out_trade_no":"ORDER-NOTPAY","trade_state":"NOTPAY"}`,
+		"ORDER-CLOSED":  `{"out_trade_no":"ORDER-CLOSED","trade_state":"CLOSED"}`,
+		"ORDER-REVOKED": `{"out_trade_no":"ORDER-REVOKED","trade_state":"REVOKED"}`,
+		"ORDER-BADPAID": `{"out_trade_no":"ORDER-BADPAID","transaction_id":"WX-BAD","trade_state":"SUCCESS"}`,
+		"ORDER-BADREF":  `{"out_trade_no":"ORDER-BADREF","transaction_id":"WX-REF","trade_state":"REFUND","amount":{"total":100}}`,
+		"ORDER-NEG":     `{"out_trade_no":"ORDER-NEG","trade_state":"NOTPAY","amount":{"total":-1}}`,
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		orderNo := strings.TrimPrefix(r.URL.Path, "/v3/pay/transactions/out-trade-no/")
+		body := []byte(bodies[orderNo])
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Wechatpay-Timestamp", "1760000000")
+		w.Header().Set("Wechatpay-Nonce", "query-nonce")
+		w.Header().Set("Wechatpay-Serial", "query-serial")
+		w.Header().Set("Wechatpay-Signature", signWechatResponse(t, "1760000000", "query-nonce", body, platformKey, false))
+		_, _ = w.Write(body)
+	}))
+	defer server.Close()
+
+	expiresAt := time.Now().Add(time.Hour)
+	created, err := New(&payment.WxpayConfig{
+		AppID: "wx-app", MchID: "mch-id", APIV3Key: "12345678901234567890123456789012",
+		PrivateKey: merchantPEM, SerialNo: "merchant-serial",
+		PlatformCerts: []payment.PlatformCert{{SerialNo: "query-serial", Certificate: platformCert, ExpireAt: &expiresAt}},
+	})
+	require.NoError(t, err)
+	provider := created.(*Provider)
+	provider.gatewayURL = server.URL
+
+	tenK, err := provider.QueryOrder(&payment.QueryOrderRequest{OrderNo: "ORDER-10K"})
+	require.NoError(t, err)
+	require.Equal(t, payment.PaymentStatusPaid, tenK.Status)
+	require.EqualValues(t, 1000000, tenK.AmountMinor)
+	require.Equal(t, 10000.0, tenK.Amount)
+	require.Equal(t, "CNY", tenK.Currency)
+
+	large, err := provider.QueryOrder(&payment.QueryOrderRequest{OrderNo: "ORDER-LARGE"})
+	require.NoError(t, err)
+	require.EqualValues(t, 123456789, large.AmountMinor)
+
+	notPay, err := provider.QueryOrder(&payment.QueryOrderRequest{OrderNo: "ORDER-NOTPAY"})
+	require.NoError(t, err)
+	require.Equal(t, payment.PaymentStatusPending, notPay.Status)
+	require.Zero(t, notPay.AmountMinor)
+
+	closed, err := provider.QueryOrder(&payment.QueryOrderRequest{OrderNo: "ORDER-CLOSED"})
+	require.NoError(t, err)
+	require.Equal(t, payment.PaymentStatusCancelled, closed.Status)
+	require.Equal(t, payment.QueryDispositionDefinitivelyUnpaid, closed.Disposition)
+
+	revoked, err := provider.QueryOrder(&payment.QueryOrderRequest{OrderNo: "ORDER-REVOKED"})
+	require.NoError(t, err)
+	require.Equal(t, payment.PaymentStatusFailed, revoked.Status)
+
+	_, err = provider.QueryOrder(&payment.QueryOrderRequest{OrderNo: "ORDER-BADPAID"})
+	requirePaymentErrorCode(t, err, payment.ErrCodeResponseInvalid)
+	_, err = provider.QueryOrder(&payment.QueryOrderRequest{OrderNo: "ORDER-BADREF"})
+	requirePaymentErrorCode(t, err, payment.ErrCodeResponseInvalid)
+	_, err = provider.QueryOrder(&payment.QueryOrderRequest{OrderNo: "ORDER-NEG"})
+	requirePaymentErrorCode(t, err, payment.ErrCodeResponseInvalid)
+}

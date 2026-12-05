@@ -167,7 +167,10 @@ func applyGrantInTx(tx *gorm.DB, appID, endUserID string, grant Grant, now time.
 			if entitlement.ActiveTier == models.TimeTierLife || !running {
 				return ErrFreezeNotApplicable
 			}
-			span := time.Duration(grant.Seconds) * time.Second
+			span, ok := secondsToDuration(grant.Seconds)
+			if !ok {
+				return fmt.Errorf("%w: freeze grant duration overflows", ErrItemCodeInvalid)
+			}
 			start := now
 			if entitlementFrozen(entitlement, now) {
 				start = *entitlement.FreezeUntil
@@ -242,7 +245,12 @@ func clampedEarlier(expiresAt *time.Time, seconds int64, now time.Time) *time.Ti
 	if expiresAt == nil {
 		return nil
 	}
-	earlier := expiresAt.Add(-time.Duration(seconds) * time.Second)
+	span, ok := secondsToDuration(seconds)
+	if !ok {
+		earlier := now
+		return &earlier
+	}
+	earlier := expiresAt.Add(-span)
 	if earlier.Before(now) {
 		earlier = now
 	}

@@ -53,9 +53,9 @@ func TestDataHostAPITransfersAndTheConsole(t *testing.T) {
 	router.GET("/api/xfer/:token", GetDataHostTransfer)
 	hosting := services.NewDataHostService(db)
 	now := time.Now()
-	upload, err := hosting.Presign("end-user-line", "person-1", "saves/slot 1.dat", true, 11, now)
+	_, err := hosting.Presign("end-user-line", "person-1", "saves/slot 1.dat", true, 11, now)
 	require.ErrorIs(t, err, services.ErrCloudKeyInvalid)
-	upload, err = hosting.Presign("end-user-line", "person-1", "saves/slot1.dat", true, 11, now)
+	upload, err := hosting.Presign("end-user-line", "person-1", "saves/slot1.dat", true, 11, now)
 	require.NoError(t, err)
 
 	response := httptest.NewRecorder()

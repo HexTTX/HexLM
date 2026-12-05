@@ -101,7 +101,7 @@ func attachSQLiteReadPool(db *gorm.DB, dbCfg config.DatabaseConfig) error {
 	if sqliteJournalMode(dbCfg.SQLiteJournalMode) != "WAL" {
 		return nil
 	}
-	if _, alreadyWrapped := db.Config.ConnPool.(*sqliteReadWritePool); alreadyWrapped {
+	if _, alreadyWrapped := db.ConnPool.(*sqliteReadWritePool); alreadyWrapped {
 		return nil
 	}
 
@@ -132,7 +132,7 @@ func attachSQLiteReadPool(db *gorm.DB, dbCfg config.DatabaseConfig) error {
 	}
 
 	pool := &sqliteReadWritePool{writer: writer, reader: reader}
-	db.Config.ConnPool = pool
+	db.ConnPool = pool
 	if db.Statement != nil {
 		db.Statement.ConnPool = pool
 	}

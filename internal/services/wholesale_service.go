@@ -62,10 +62,13 @@ func WholesalePackCards(itemType, itemCode string) (int64, error) {
 	return 1, nil
 }
 
-// WholesaleUnitMinor is one pack's wholesale price: the row's price times the discount, rounded to
-// the fen.
+// WholesaleUnitMinor is one pack's wholesale price: the row's price times the discount, rounded
+// half up to the fen and never below one fen for a priced row.
 func WholesaleUnitMinor(listMinor, discountBps int64) int64 {
-	return (listMinor*discountBps + 5000) / 10000
+	if listMinor <= 0 {
+		return 0
+	}
+	return max((listMinor*discountBps+5000)/10000, 1)
 }
 
 // WholesaleBuyer is a wholesaler an order can be opened for, with his terms and lines.

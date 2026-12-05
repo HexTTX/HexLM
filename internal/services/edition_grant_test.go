@@ -186,3 +186,31 @@ func TestACoinLineEditionIsKeptAndOnlyAHigherOneReplacesIt(t *testing.T) {
 	requireEdition(t, "ed-max", entitlement)
 	require.EqualValues(t, 150, entitlement.CoinBalance)
 }
+
+func TestApplyTimeAndFreezeGrantRejectDurationOverflow(t *testing.T) {
+	_, service, id := setupEditionLine(t)
+	initial, err := service.ApplyGrant("line-1", id, monthGrant, identityTestNow)
+	require.NoError(t, err)
+
+	// 153722868 minutes == 9,223,372,080 seconds > math.MaxInt64/1e9, which previously wrapped to 1734.
+	overflowTime, err := ParseItemCode("Time-Cstm:153722868")
+	require.NoError(t, err)
+	_, err = service.ApplyGrant("line-1", id, overflowTime, identityTestNow)
+	require.ErrorIs(t, err, ErrItemCodeInvalid)
+
+	overflowFreeze := Grant{Kind: GrantFreeze, Seconds: 153722868 * 60}
+	_, err = service.ApplyGrant("line-1", id, overflowFreeze, identityTestNow)
+	require.ErrorIs(t, err, ErrItemCodeInvalid)
+
+	stored, err := service.Get("line-1", id)
+	require.NoError(t, err)
+	requireSameTime(t, *initial.ExpiresAt, stored.ExpiresAt)
+
+	// Adding two large valid spans whose sum exceeds 292 years must not wrap int64 nanoseconds.
+	twoHundredYears := Grant{Kind: GrantTime, Tier: models.TimeTierCustom, Seconds: 200 * 365 * day}
+	first, err := service.ApplyGrant("line-1", id, twoHundredYears, identityTestNow)
+	require.NoError(t, err)
+	second, err := service.ApplyGrant("line-1", id, twoHundredYears, identityTestNow)
+	require.NoError(t, err)
+	require.True(t, second.ExpiresAt.After(*first.ExpiresAt), "sequential Add must advance expiry without int64 wrap")
+}

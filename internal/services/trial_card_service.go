@@ -116,6 +116,12 @@ func (s *TrialCardService) Issue(input IssueTrialCardsInput) (*TrialCardIssue, e
 	if grant.Permanent {
 		return nil, fmt.Errorf("%w: %w", ErrTrialIssueInvalid, ErrTrialPermanent)
 	}
+	if grant.Kind == GrantTime && grant.Tier == models.TimeTierCustom && grant.Seconds/60 > priceCustomMinutesMax {
+		return nil, fmt.Errorf("%w: custom trial duration exceeds maximum of %d minutes", ErrTrialIssueInvalid, priceCustomMinutesMax)
+	}
+	if grant.Kind == GrantCoin && grant.Coins > priceCoinsMax {
+		return nil, fmt.Errorf("%w: trial coin amount exceeds maximum of %d", ErrTrialIssueInvalid, priceCoinsMax)
+	}
 	if strings.TrimSpace(input.AppID) == "" || input.Count < 1 || input.Count > maxMintCount {
 		return nil, fmt.Errorf("%w: need a line and 1-%d cards", ErrTrialIssueInvalid, maxMintCount)
 	}

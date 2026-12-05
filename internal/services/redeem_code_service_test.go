@@ -5,6 +5,7 @@ import (
 	"errors"
 	"regexp"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -13,6 +14,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 var errUnknownPurchase = errors.New("unknown purchase")
@@ -349,4 +351,99 @@ func TestAnEditionCardTakesItsEditionAndAPermanentHolderKeepsItUnspent(t *testin
 	_, err = service.Redeem(RedeemInput{AppID: "line-1", Code: card.Code, EndUserID: user, Now: identityTestNow})
 	require.ErrorIs(t, err, ErrEditionNotApplicable)
 	requireCardUnspent(t, db, card.RedeemCodeID)
+}
+
+func recordUpdateLocks(t *testing.T, db *gorm.DB) func() []string {
+	t.Helper()
+	var mu sync.Mutex
+	var locked []string
+	name := "test:record_update_locks:" + t.Name()
+	require.NoError(t, db.Callback().Query().Before("gorm:query").Register(name, func(tx *gorm.DB) {
+		if c, ok := tx.Statement.Clauses["FOR"]; ok {
+			if lock, ok := c.Expression.(clause.Locking); ok && strings.EqualFold(lock.Strength, "UPDATE") {
+				table := tx.Statement.Table
+				if table == "" && tx.Statement.Schema != nil {
+					table = tx.Statement.Schema.Table
+				}
+				mu.Lock()
+				locked = append(locked, table)
+				mu.Unlock()
+			}
+		}
+	}))
+	t.Cleanup(func() { _ = db.Callback().Query().Remove(name) })
+	return func() []string {
+		mu.Lock()
+		defer mu.Unlock()
+		return append([]string(nil), locked...)
+	}
+}
+
+func TestRevokeCardsLocksRowAndReclaimsRedemptionCommittedBeforeRevokeUpdate(t *testing.T) {
+	db := setupIdentityServiceTestDB(t)
+	service := NewRedeemCodeService(stubGrantResolver{"p-life": lifeGrant}, db)
+	user := newOAuthIdentity(t, db, "line-1").EndUser.EndUserID
+	card := mintOne(t, service, "p-life", models.RedeemCodeKindPaid)
+	locks := recordUpdateLocks(t, db)
+
+	// Simulate a concurrent redemption committing right before revokeCardsInTx updates revoked_at:
+	// the initial read observed redeemed_by_end_user_id == NULL, then the redemption lands before
+	// the revoke update executes. Re-reading after the write lock must still reclaim the grant.
+	injected := false
+	hookName := "test:inject_concurrent_redemption"
+	require.NoError(t, db.Callback().Update().Before("gorm:update").Register(hookName, func(tx *gorm.DB) {
+		if injected || tx.Statement.Table != (models.RedeemCode{}).TableName() {
+			return
+		}
+		injected = true
+		sub := tx.Session(&gorm.Session{NewDB: true})
+		require.NoError(t, sub.Exec(
+			"UPDATE redeem_codes SET redeemed_by_end_user_id = ?, redeemed_at = ? WHERE redeem_code_id = ?",
+			user, identityTestNow, card.RedeemCodeID,
+		).Error)
+		_, err := applyGrantInTx(sub, "line-1", user, lifeGrant, identityTestNow)
+		require.NoError(t, err)
+	}))
+	t.Cleanup(func() { _ = db.Callback().Update().Remove(hookName) })
+
+	result, err := service.RevokeCard("line-1", "p-life", card.RedeemCodeID, identityTestNow)
+	require.NoError(t, err)
+	require.Equal(t, RevokeResult{Revoked: 1, Reclaimed: 1}, *result)
+	require.Contains(t, locks(), (models.RedeemCode{}).TableName())
+
+	entitlement, err := NewEntitlementService(db).Get("line-1", user)
+	require.NoError(t, err)
+	require.Empty(t, entitlement.ActiveTier, "permanent tier granted right before revoke must be reclaimed")
+}
+
+func TestConcurrentRedeemAndRevokeNeverLeaveRevokedCardWithActiveEntitlement(t *testing.T) {
+	db := openConcurrentIdentityTestDB(t)
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	sqlDB.SetMaxOpenConns(1)
+	service := NewRedeemCodeService(stubGrantResolver{"p-month": monthGrant}, db)
+
+	for range 12 {
+		user := newOAuthIdentity(t, db, "line-1").EndUser.EndUserID
+		card := mintOne(t, service, "p-month", models.RedeemCodeKindPaid)
+		var wg sync.WaitGroup
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			_, _ = service.Redeem(RedeemInput{AppID: "line-1", Code: card.Code, EndUserID: user, Now: identityTestNow})
+		}()
+		go func() {
+			defer wg.Done()
+			_, _ = service.RevokeCard("line-1", "p-month", card.RedeemCodeID, identityTestNow)
+		}()
+		wg.Wait()
+
+		stored, err := service.Get(card.RedeemCodeID)
+		require.NoError(t, err)
+		require.NotNil(t, stored.RevokedAt)
+		entitlement, err := NewEntitlementService(db).Get("line-1", user)
+		require.NoError(t, err)
+		require.False(t, EntitlementTimeActive(entitlement, identityTestNow),
+			"a revoked card must never leave an active entitlement behind")
+	}
 }

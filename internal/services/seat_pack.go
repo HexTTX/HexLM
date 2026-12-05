@@ -10,6 +10,7 @@ import (
 	"hexlm/database/models"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 var (
@@ -95,12 +96,16 @@ func seatRemainingDays(expiresAt, now time.Time) int64 {
 }
 
 // seatOrderAmount prices a seat order: a renewal is the unit times the seats, an add-on that times
-// the days left over the period, rounded half up to the fen.
+// the days left over the period, rounded half up to the fen and never below one fen for a paid add-on.
 func seatOrderAmount(unitMinor, seats int64, order seatOrder) int64 {
 	if !order.add {
 		return unitMinor * seats
 	}
-	return (2*unitMinor*seats*order.remainingDays + order.periodDays) / (2 * order.periodDays)
+	amount := (2*unitMinor*seats*order.remainingDays + order.periodDays) / (2 * order.periodDays)
+	if unitMinor > 0 && seats > 0 {
+		return max(amount, 1)
+	}
+	return amount
 }
 
 // applySeatOrderInTx hands out a paid seat order: a renewal sets the seats to the order's and
@@ -115,7 +120,8 @@ func applySeatOrderInTx(tx *gorm.DB, purchase *models.Purchase, now time.Time) e
 		return ErrSeatOrganizationGone
 	}
 	var org models.Organization
-	err = tx.Where("organization_id = ? AND app_id = ?", *purchase.OrganizationID, purchase.AppID).Take(&org).Error
+	err = tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+		Where("organization_id = ? AND app_id = ?", *purchase.OrganizationID, purchase.AppID).Take(&org).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return ErrSeatOrganizationGone
 	}
@@ -147,7 +153,8 @@ func reclaimSeatOrderInTx(tx *gorm.DB, purchase *models.Purchase, now time.Time)
 		return nil
 	}
 	var org models.Organization
-	err = tx.Where("organization_id = ?", *purchase.OrganizationID).Take(&org).Error
+	err = tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+		Where("organization_id = ?", *purchase.OrganizationID).Take(&org).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil
 	}
