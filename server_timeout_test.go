@@ -30,5 +30,5 @@ func TestNewHTTPServerUsesBoundedTimeouts(t *testing.T) {
 	require.Equal(t, 5*time.Second, server.ReadHeaderTimeout)
 	require.Equal(t, 15*time.Second, server.ReadTimeout)
 	require.Equal(t, 30*time.Second, server.WriteTimeout)
-	require.Equal(t, time.Minute, server.IdleTimeout)
+	require.Equal(t, 180*time.Second, server.IdleTimeout)
 }

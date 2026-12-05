@@ -16,5 +16,10 @@ __SERVER_NAME__ {
     @compressible not path /api/order/*
     encode @compressible zstd gzip
 
-    reverse_proxy __HEXLM_UPSTREAM__
+    reverse_proxy __HEXLM_UPSTREAM__ {
+        transport http {
+            # Exceed the 120s terminal heartbeat interval so upstream sockets stay warm.
+            keepalive 180s
+        }
+    }
 }

@@ -63,7 +63,8 @@ func newHTTPServer(addr string, handler http.Handler) *http.Server {
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      30 * time.Second,
-		IdleTimeout:       time.Minute,
+		// Exceed the 120s terminal heartbeat cadence so clients reuse TCP/TLS connections across pings.
+		IdleTimeout:       180 * time.Second,
 	}
 }
 
