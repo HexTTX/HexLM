@@ -132,6 +132,7 @@ func (s *LinePolicyService) SaveEditions(appID, userID string, set EditionSet) (
 	if err != nil {
 		return EditionSet{}, err
 	}
+	InvalidateLineRightsCache(appID)
 	return s.GetEditions(appID)
 }
 

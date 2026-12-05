@@ -70,6 +70,11 @@ func (d *Dispatcher) attach(c *call, outcome termserver.Outcome) termserver.Outc
 
 // attachMessage puts the message that is due into the result and reports whether there was one.
 func (d *Dispatcher) attachMessage(c *call, daily *termv1.DailyResult) bool {
+	// Ordinary daily requests skip push_messages lookup when the session carries no pending hint;
+	// explicit fetches and requests carrying an acknowledgement still query for the next message.
+	if !c.req.Session.Hint && c.plain.GetAction() != termv1.Action_ACTION_MSG_FETCH && c.plain.GetAckMsgId() == "" {
+		return false
+	}
 	message, err := services.NewPushService(d.opts.DB).WithContext(c.ctx).Next(c.req.Session.AppID, c.req.Session.EndUserID, c.req.Now)
 	if err != nil {
 		if kit.Logger != nil {

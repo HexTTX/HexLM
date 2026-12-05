@@ -308,6 +308,7 @@ func (s *PricingService) SaveTierFeatures(appID string, tiers map[string][]strin
 	if err != nil {
 		return nil, err
 	}
+	InvalidateLineRightsCache(appID)
 	return s.TierFeatures(appID)
 }
 

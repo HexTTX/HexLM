@@ -183,6 +183,7 @@ func (s *LinePolicyService) SaveLevelPolicy(policy models.LevelPolicy) (models.L
 		"main_discount_level", "main_discount_rate"); err != nil {
 		return models.LevelPolicy{}, err
 	}
+	InvalidateLineRightsCache(policy.AppID)
 	return s.GetLevelPolicy(policy.AppID)
 }
 

@@ -154,27 +154,23 @@ func (s *LinePolicyService) TerminalRightsFor(app *models.App, identity *Identit
 	} else {
 		rights.CoinBalance = entitlement.CoinBalance
 	}
-	line, err := loadLineFeatures(s.db, app.AppID)
+	cfg, err := loadLineRightsConfig(s.db, app.AppID)
 	if err != nil {
 		return nil, err
 	}
+	line := cfg.features
 	level := 0
 	var trials []models.LevelTrial
-	var policy models.LevelPolicy
-	err = s.db.Where("app_id = ?", app.AppID).Take(&policy).Error
-	switch {
-	case err == nil:
+	if cfg.levelPolicy != nil {
 		// The level and what it brings count only on a line that keeps user levels.
 		level = identity.EndUser.Level
 		rights.LevelsOn, rights.Level, rights.LevelPoints = true, level, identity.EndUser.LevelPoints
-		if gap, ok := nextLevelGap(LevelThresholds(&policy), identity.EndUser.LevelPoints); ok {
+		if gap, ok := nextLevelGap(LevelThresholds(cfg.levelPolicy), identity.EndUser.LevelPoints); ok {
 			rights.NextLevelGap = &gap
 		}
 		if err := s.db.Where("app_id = ? AND end_user_id = ?", app.AppID, identity.EndUser.EndUserID).Find(&trials).Error; err != nil {
 			return nil, err
 		}
-	case !errors.Is(err, gorm.ErrRecordNotFound):
-		return nil, err
 	}
 	rights.FeatCodes = line.effective(featureInput{entitlement: entitlement, timeBilled: rights.TimeBilled, level: level, trials: trials}, now)
 	if id := entitlement.ActiveEditionID; id != nil && *id != "" && (!rights.TimeBilled || rights.TimeValid) {
@@ -202,15 +198,14 @@ func (s *LinePolicyService) enterpriseRights(app *models.App, identity *Identity
 	case !errors.Is(err, ErrOrganizationNotFound):
 		return nil, err
 	}
-	var base models.EditionBase
-	err = s.db.Where("app_id = ?", app.AppID).Take(&base).Error
-	switch {
-	case err == nil:
-		features := splitFeatCodes(base.FeatCodes)
+	cfg, err := loadLineRightsConfig(s.db, app.AppID)
+	if err != nil {
+		return nil, err
+	}
+	if len(cfg.features.base) > 0 {
+		features := slices.Clone(cfg.features.base)
 		slices.Sort(features)
 		rights.FeatCodes = slices.Compact(features)
-	case !errors.Is(err, gorm.ErrRecordNotFound):
-		return nil, err
 	}
 	return rights, nil
 }

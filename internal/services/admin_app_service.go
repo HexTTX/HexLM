@@ -401,6 +401,7 @@ func (s *AdminAppService) DeleteAppCascade(app *models.App) error {
 	if err := s.deleteAppCascadeTransaction(app); err != nil {
 		return err
 	}
+	InvalidateLineRightsCache(app.AppID)
 	termsession.Default().Remove(termsession.Match{AppIDs: []string{app.AppID}})
 	s.processAppFileCleanupTasksAfterCommit(app.AppID)
 	// The notice pictures go with the line; once its notice is gone no address shows them.
