@@ -20,6 +20,7 @@ import (
 	"hexlm/config"
 	"hexlm/database/core"
 	"hexlm/internal/kit"
+	"hexlm/internal/services"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -118,6 +119,9 @@ func SubmitInstall(c *gin.Context) {
 	}
 
 	cfg := config.DefaultConfig()
+	// Carry forward active listener, reverse-proxy, and runtime budget settings from startup env
+	// so self-health probes and trusted-proxy handling stay aligned before the process restarts.
+	inheritRuntimeServerSettings(cfg, config.Current())
 	cfg.Database.AutoMigrate = false
 	cfg.Database.AutoSeed = false
 	cfg.Database.Type = req.DatabaseType
@@ -210,7 +214,38 @@ func SubmitInstall(c *gin.Context) {
 
 	installed, _ := core.DetectInstallStatus()
 	core.SetRuntimeInstalled(installed)
+	// Install mode skips IP region initialization at boot; load it once installation finishes so
+	// admin sessions and audit logs resolve locations immediately without requiring a restart.
+	if services.GetIPRegionService() == nil {
+		if err := services.InitIPRegionService(); err != nil {
+			kit.Logger.Warn("ip2region initialization failed after install", zap.Error(err))
+		}
+	}
 	c.JSON(http.StatusOK, gin.H{"message": "安装完成", "installed": installed})
+}
+
+func inheritRuntimeServerSettings(cfg, current *config.Config) {
+	if cfg == nil || current == nil {
+		return
+	}
+	if host := strings.TrimSpace(current.Server.Host); host != "" {
+		cfg.Server.Host = host
+	}
+	if current.Server.Port > 0 && current.Server.Port <= 65535 {
+		cfg.Server.Port = current.Server.Port
+	}
+	if proxyMode := strings.TrimSpace(current.Server.ProxyMode); proxyMode != "" {
+		cfg.Server.ProxyMode = proxyMode
+	}
+	if len(current.Server.TrustedProxies) > 0 {
+		cfg.Server.TrustedProxies = append([]string(nil), current.Server.TrustedProxies...)
+	}
+	if current.RateLimit.MemoryMaxEntries > 0 {
+		cfg.RateLimit.MemoryMaxEntries = current.RateLimit.MemoryMaxEntries
+	}
+	if current.Admission.Argon2Pool > 0 {
+		cfg.Admission.Argon2Pool = current.Admission.Argon2Pool
+	}
 }
 
 func configureInstallDatabase(cfg *config.Config, req InstallRequest) (int, string) {

@@ -198,3 +198,71 @@ func TestSubmitInstallPersistsProductionSafeMigrationFlagsAndCreatesSuperAdmin(t
 	require.NoError(t, core.ActiveDB().Where("username = ?", "rootadmin").First(&user).Error)
 	require.Equal(t, models.UserRoleSuperAdmin, user.Role)
 }
+
+func TestSubmitInstallPreservesRuntimeListenerAndProxySettings(t *testing.T) {
+	kittest.IsolateServerSecrets(t)
+	gin.SetMode(gin.TestMode)
+
+	dir := t.TempDir()
+	oldConfig := config.ConfigData
+	oldConfigPath := config.ConfigPath
+	oldConfigExists := config.ConfigFileExists
+	oldInstalled := core.IsRuntimeInstalled()
+	oldDB := core.DB
+	oldSecretKey := kit.SecretKey
+	t.Cleanup(func() {
+		core.CloseDatabase()
+		core.DB = oldDB
+		config.ConfigData = oldConfig
+		config.ConfigPath = oldConfigPath
+		config.ConfigFileExists = oldConfigExists
+		core.SetRuntimeInstalled(oldInstalled)
+		kit.SecretKey = oldSecretKey
+	})
+
+	configPath := filepath.Join(dir, "config.yaml")
+	runtimeCfg := config.DefaultConfig()
+	runtimeCfg.Server.Host = "127.0.0.1"
+	runtimeCfg.Server.Port = 18080
+	runtimeCfg.Server.ProxyMode = "caddy"
+	runtimeCfg.Server.TrustedProxies = []string{"127.0.0.1/32", "::1/128"}
+	runtimeCfg.RateLimit.MemoryMaxEntries = 65536
+	runtimeCfg.Admission.Argon2Pool = 8
+	config.ConfigData = runtimeCfg
+	config.ConfigPath = configPath
+	config.ConfigFileExists = false
+	core.SetRuntimeInstalled(false)
+
+	router := gin.New()
+	router.POST("/api/install/setup", SubmitInstall)
+
+	body := map[string]any{
+		"database_type":  "sqlite",
+		"sqlite_path":    "data/installed.db",
+		"admin_username": "rootadmin",
+		"admin_password": "RootPass123",
+		"admin_email":    "root@example.com",
+	}
+	jsonBody, err := json.Marshal(body)
+	require.NoError(t, err)
+
+	req := httptest.NewRequest(http.MethodPost, "/api/install/setup", bytes.NewReader(jsonBody))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+
+	// Published runtime config and persisted config.yaml must retain startup listener/proxy config.
+	require.Equal(t, "127.0.0.1", config.GetServerHost())
+	require.Equal(t, 18080, config.GetServerPort())
+	require.Equal(t, "caddy", config.GetServerProxyMode())
+	require.Equal(t, []string{"127.0.0.1/32", "::1/128"}, config.GetServerTrustedProxies())
+
+	require.NoError(t, config.LoadConfig(configPath))
+	require.Equal(t, "127.0.0.1", config.GetServerHost())
+	require.Equal(t, 18080, config.GetServerPort())
+	require.Equal(t, "caddy", config.GetServerProxyMode())
+	require.Equal(t, []string{"127.0.0.1/32", "::1/128"}, config.GetServerTrustedProxies())
+	require.Equal(t, 65536, config.ConfigData.RateLimit.MemoryMaxEntries)
+	require.Equal(t, 8, config.ConfigData.Admission.Argon2Pool)
+}
