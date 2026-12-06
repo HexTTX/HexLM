@@ -1857,12 +1857,13 @@ HEXLM_TEST(ReissuePersistsPendingNonceAndSendsDeviceId) {
   }
 
   // Force all network tries of the first Resume() to fail; pending nonce must be persisted.
-  srv->fail_reissues.store(10);
+  srv->fail_reissues.store(100);
   {
     std::unique_ptr<hexlm::Client> c2;
     HEXLM_REQUIRE(hexlm::Client::Create(cfg, c2).ok());
-    HEXLM_CHECK(c2->Resume(5'000).code == hexlm::ErrorCode::kNetwork ||
-                c2->Resume(5'000).code == hexlm::ErrorCode::kCancelled);
+    const hexlm::Error first_err = c2->Resume(1'500);
+    HEXLM_CHECK(first_err.code == hexlm::ErrorCode::kNetwork ||
+                first_err.code == hexlm::ErrorCode::kCancelled);
     HEXLM_CHECK(c2->Close().ok());
   }
   const auto mid = store->ReadRecord();
@@ -1916,4 +1917,116 @@ HEXLM_TEST(HardKeyFirstAuthUsesDogSignedMessageV2) {
   HEXLM_CHECK(srv->LastDogSigVersion() == 2);
   HEXLM_CHECK(srv->LastDogV2Verified());
   HEXLM_CHECK(client->Close().ok());
+}
+
+HEXLM_TEST(VerifyReleaseEnforcesManifestV2FreshnessEpochAndHttps) {
+  uint8_t seed[32] = {19};
+  uint8_t secret[64], pub[32];
+  hexlm_monocypher::crypto_ed25519_key_pair(secret, pub, seed);
+  const std::string pub_b64 = hexlm::util::Base64Encode(std::string(reinterpret_cast<char*>(pub), 32));
+
+  auto make_client = [&](int64_t min_epoch, DirGuard& dir, std::unique_ptr<hexlm::Client>& out_client) {
+    hexlm::Config cfg;
+    cfg.server_url = "http://127.0.0.1:1";
+    cfg.software_id = "Hex-5d6e-7f80";
+    cfg.version_id = "vr-ATvK-TH4U";
+    cfg.version_key = "hlmv1:" + hexlm::util::Base64Encode(std::string(64, '\x11'));
+    cfg.platform = "windows";
+    cfg.version_code = 10;
+    cfg.code_sign_key = pub_b64;
+    cfg.min_manifest_epoch = min_epoch;
+    cfg.store_dir = dir.path;
+    cfg.isolate_session = true;
+    cfg.start_jitter_ms = -1;
+    HEXLM_REQUIRE(hexlm::Client::Create(std::move(cfg), out_client).ok());
+  };
+
+  auto sign_offer = [&](std::string raw, std::string_view prefix) {
+    hexlm::pb::ReleaseOffer offer;
+    offer.latest_version_id = "vr-ATvK-TH4U";
+    offer.manifest = std::move(raw);
+    std::string msg(prefix);
+    msg.push_back('\0');
+    msg.append(offer.manifest);
+    uint8_t sig[64];
+    hexlm_monocypher::crypto_ed25519_sign(
+        sig, secret, reinterpret_cast<const uint8_t*>(msg.data()), msg.size());
+    offer.manifest_sig.assign(reinterpret_cast<char*>(sig), sizeof sig);
+    return offer;
+  };
+
+  const int64_t now = hexlm::LocalMs();
+  auto make_v2_raw = [&](const std::string& url, int64_t issued, int64_t expires, int64_t epoch) {
+    return std::string(
+               R"({"format":"hexlm-manifest-2","software_id":"Hex-5d6e-7f80","version_id":"vr-ATvK-TH4U",)"
+               R"("version_number":"2.0.0","version_code":20,"platform":"windows","download_url":")") +
+           url +
+           R"(","size_bytes":4096,"sha256":"9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",)"
+           R"("min_version_code":5,"issued_at":)" +
+           std::to_string(issued) + R"(,"expires_at":)" + std::to_string(expires) +
+           R"(,"min_epoch":)" + std::to_string(epoch) + "}";
+  };
+
+  const std::string v1_raw =
+      R"({"format":"hexlm-manifest-1","software_id":"Hex-5d6e-7f80","version_id":"vr-ATvK-TH4U",)"
+      R"("version_number":"1.1.0","version_code":11,"platform":"windows",)"
+      R"("download_url":"http://dl.example.com/pkg.zip","size_bytes":4096,)"
+      R"("sha256":"9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",)"
+      R"("min_version_code":0})";
+
+  DirGuard d1{TempDir()}, d2{TempDir()}, d3{TempDir()};
+  std::unique_ptr<hexlm::Client> c_epoch, c_compat, c_neg;
+  make_client(5, d1, c_epoch);
+  make_client(0, d2, c_compat);
+  make_client(-1, d3, c_neg);
+  HEXLM_REQUIRE(c_epoch && c_compat && c_neg);
+
+  hexlm::VerifiedRelease out;
+  const std::string good_v2 = make_v2_raw("https://dl.example.com/pkg.zip", now - 60'000, now + 3'600'000, 5);
+  HEXLM_CHECK(c_epoch->VerifyRelease(sign_offer(good_v2, hexlm::codesign::kFormatV2), out).ok());
+  HEXLM_CHECK(out.manifest.format == hexlm::codesign::kFormatV2);
+  HEXLM_CHECK(out.manifest.min_epoch == 5);
+
+  // Cross-version signature (v1 prefix on v2 raw) rejected.
+  HEXLM_CHECK(c_epoch->VerifyRelease(sign_offer(good_v2, hexlm::codesign::kFormat), out).code ==
+              hexlm::ErrorCode::kReleaseRejected);
+
+  // HTTP URL in v2 rejected.
+  const std::string http_v2 = make_v2_raw("http://dl.example.com/pkg.zip", now - 60'000, now + 3'600'000, 5);
+  HEXLM_CHECK(c_epoch->VerifyRelease(sign_offer(http_v2, hexlm::codesign::kFormatV2), out).code ==
+              hexlm::ErrorCode::kReleaseRejected);
+
+  // Expired v2 rejected.
+  const std::string expired_v2 = make_v2_raw("https://dl.example.com/pkg.zip", now - 120'000, now - 1'000, 5);
+  HEXLM_CHECK(c_epoch->VerifyRelease(sign_offer(expired_v2, hexlm::codesign::kFormatV2), out).code ==
+              hexlm::ErrorCode::kReleaseRejected);
+
+  // Future-dated v2 (> 24h ahead) rejected.
+  const int64_t future_issued = now + hexlm::codesign::kMaxIssuedSkewMs + 60'000;
+  const std::string future_v2 =
+      make_v2_raw("https://dl.example.com/pkg.zip", future_issued, future_issued + 3'600'000, 5);
+  HEXLM_CHECK(c_epoch->VerifyRelease(sign_offer(future_v2, hexlm::codesign::kFormatV2), out).code ==
+              hexlm::ErrorCode::kReleaseRejected);
+
+  // Rolled-back epoch rejected.
+  const std::string old_epoch_v2 = make_v2_raw("https://dl.example.com/pkg.zip", now - 60'000, now + 3'600'000, 4);
+  HEXLM_CHECK(c_epoch->VerifyRelease(sign_offer(old_epoch_v2, hexlm::codesign::kFormatV2), out).code ==
+              hexlm::ErrorCode::kReleaseRejected);
+
+  // Legacy v1 rejected when min_manifest_epoch > 0, accepted when min_manifest_epoch == 0.
+  const auto v1_offer = sign_offer(v1_raw, hexlm::codesign::kFormat);
+  HEXLM_CHECK(c_epoch->VerifyRelease(v1_offer, out).code == hexlm::ErrorCode::kReleaseRejected);
+  HEXLM_CHECK(c_compat->VerifyRelease(v1_offer, out).ok());
+
+  // Negative min_manifest_epoch rejected with kInvalidArgument.
+  HEXLM_CHECK(c_neg->VerifyRelease(sign_offer(good_v2, hexlm::codesign::kFormatV2), out).code ==
+              hexlm::ErrorCode::kInvalidArgument);
+
+  // DownloadRelease defense-in-depth rejects a v2 manifest with non-HTTPS URL.
+  hexlm::VerifiedRelease tampered_v2;
+  tampered_v2.manifest.format = std::string(hexlm::codesign::kFormatV2);
+  tampered_v2.manifest.download_url = "http://dl.example.com/pkg.zip";
+  tampered_v2.manifest.size_bytes = 16;
+  HEXLM_CHECK(c_epoch->DownloadRelease(tampered_v2, d1.path / "bad.bin", 5'000).code ==
+              hexlm::ErrorCode::kReleaseRejected);
 }

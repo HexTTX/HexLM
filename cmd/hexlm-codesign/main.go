@@ -7,8 +7,9 @@
 //	hexlm-codesign keygen [-out codesign.key]
 //	hexlm-codesign pubkey [-key codesign.key]
 //	hexlm-codesign sign -software ID -version ID -number 1.2.0 -code 120 -platform windows
-//	    -url https://example.com/setup.exe -package setup.exe [-min 0] [-key codesign.key] [-out manifest]
-//	hexlm-codesign verify -pub BASE64 -manifest manifest.json -sig manifest.sig [-package setup.exe]
+//	    -url https://example.com/setup.exe -package setup.exe [-min 0] [-manifest-v2|-format v2]
+//	    [-expires-in 720h] [-min-epoch 0] [-key codesign.key] [-out manifest]
+//	hexlm-codesign verify -pub BASE64 -manifest manifest.json -sig manifest.sig [-package setup.exe] [-min-epoch 0]
 package main
 
 import (
@@ -23,9 +24,12 @@ import (
 	"io"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/HexTTX/HexLM/sdk/go/codesign"
 )
+
+const defaultV2ExpiresIn = 720 * time.Hour
 
 func main() {
 	if err := run(os.Args[1:], os.Stdout); err != nil {
@@ -37,8 +41,8 @@ func main() {
 const usage = `usage:
   hexlm-codesign keygen [-out codesign.key]
   hexlm-codesign pubkey [-key codesign.key]
-  hexlm-codesign sign -software ID -version ID -number 1.2.0 -code 120 -platform windows -url URL -package FILE [-min 0] [-key codesign.key] [-out manifest]
-  hexlm-codesign verify -pub BASE64 -manifest manifest.json -sig manifest.sig [-package FILE]`
+  hexlm-codesign sign -software ID -version ID -number 1.2.0 -code 120 -platform windows -url URL -package FILE [-min 0] [-manifest-v2|-format v2] [-expires-in 720h] [-min-epoch 0] [-key codesign.key] [-out manifest]
+  hexlm-codesign verify -pub BASE64 -manifest manifest.json -sig manifest.sig [-package FILE] [-min-epoch 0]`
 
 func run(args []string, out io.Writer) error {
 	if len(args) == 0 {
@@ -151,6 +155,10 @@ func sign(args []string, out io.Writer) error {
 	link := flags.String("url", "", "the download link of the package")
 	pkg := flags.String("package", "", "the package file")
 	minCode := flags.Int64("min", 0, "the lowest version code the package installs over; 0 means any")
+	manifestV2 := flags.Bool("manifest-v2", false, "write a hexlm-manifest-2 manifest with issued_at/expires_at/min_epoch and https-only URL")
+	formatFlag := flags.String("format", "", "manifest format: v1 (hexlm-manifest-1) or v2 (hexlm-manifest-2)")
+	expiresIn := flags.Duration("expires-in", 0, "validity duration for v2 manifests (default 720h when v2 is enabled)")
+	minEpoch := flags.Int64("min-epoch", 0, "monotonic revocation epoch >= 0 for v2 manifests")
 	base := flags.String("out", "manifest", "where to write the manifest (.json) and its signature (.sig)")
 	if err := flags.Parse(args); err != nil {
 		return err
@@ -158,6 +166,48 @@ func sign(args []string, out io.Writer) error {
 	if *pkg == "" {
 		return errors.New("-package is required")
 	}
+	setFlags := map[string]bool{}
+	flags.Visit(func(f *flag.Flag) { setFlags[f.Name] = true })
+
+	manifestFormat := codesign.Format
+	switch strings.ToLower(strings.TrimSpace(*formatFlag)) {
+	case "":
+		if *manifestV2 {
+			manifestFormat = codesign.FormatV2
+		}
+	case "v1", codesign.Format:
+		if *manifestV2 {
+			return errors.New("-manifest-v2 cannot be combined with -format v1")
+		}
+		manifestFormat = codesign.Format
+	case "v2", codesign.FormatV2:
+		manifestFormat = codesign.FormatV2
+	default:
+		return fmt.Errorf("-format %q must be v1 or v2", *formatFlag)
+	}
+
+	var issuedAt, expiresAt, epoch int64
+	if manifestFormat == codesign.Format {
+		if setFlags["expires-in"] || setFlags["min-epoch"] {
+			return errors.New("-expires-in and -min-epoch require -manifest-v2 or -format v2")
+		}
+	} else {
+		ttl := defaultV2ExpiresIn
+		if setFlags["expires-in"] {
+			if *expiresIn < time.Millisecond {
+				return errors.New("-expires-in must be at least 1ms")
+			}
+			ttl = *expiresIn
+		}
+		if *minEpoch < 0 {
+			return errors.New("-min-epoch must not be negative")
+		}
+		now := time.Now().UTC()
+		issuedAt = now.UnixMilli()
+		expiresAt = now.Add(ttl).UnixMilli()
+		epoch = *minEpoch
+	}
+
 	private, err := readPrivateKey(*keyPath)
 	if err != nil {
 		return err
@@ -167,9 +217,9 @@ func sign(args []string, out io.Writer) error {
 		return err
 	}
 	manifest := &codesign.Manifest{
-		Format: codesign.Format, SoftwareID: *software, VersionID: *version, VersionNumber: *number,
+		Format: manifestFormat, SoftwareID: *software, VersionID: *version, VersionNumber: *number,
 		VersionCode: *code, Platform: *platform, DownloadURL: *link, SizeBytes: size, SHA256: digest,
-		MinVersionCode: *minCode,
+		MinVersionCode: *minCode, IssuedAt: issuedAt, ExpiresAt: expiresAt, MinEpoch: epoch,
 	}
 	raw, err := codesign.Encode(manifest)
 	var fieldErr *codesign.FieldError
@@ -207,20 +257,30 @@ func flagOf(field string) string {
 		return "min"
 	case "size_bytes", "sha256":
 		return "package"
+	case "issued_at":
+		return "manifest-v2"
+	case "expires_at":
+		return "expires-in"
+	case "min_epoch":
+		return "min-epoch"
 	}
 	return field
 }
 
 // verify checks a manifest the way a terminal does before installing: the signature first, then the
-// package against the manifest when one is given.
+// freshness/epoch bounds, and the package against the manifest when one is given.
 func verify(args []string, out io.Writer) error {
 	flags := newFlags("verify")
 	pub := flags.String("pub", "", "the public key registered in the console")
 	manifestPath := flags.String("manifest", "manifest.json", "the manifest")
 	sigPath := flags.String("sig", "manifest.sig", "its signature")
 	pkg := flags.String("package", "", "the package to check against the manifest")
+	minEpoch := flags.Int64("min-epoch", 0, "minimum required revocation epoch")
 	if err := flags.Parse(args); err != nil {
 		return err
+	}
+	if *minEpoch < 0 {
+		return errors.New("-min-epoch must not be negative")
 	}
 	public, err := codesign.ParsePublicKey(*pub)
 	if err != nil {
@@ -240,6 +300,9 @@ func verify(args []string, out io.Writer) error {
 	}
 	manifest, err := codesign.Parse(raw)
 	if err != nil {
+		return err
+	}
+	if err := manifest.CheckFreshness(time.Now().UnixMilli(), *minEpoch); err != nil {
 		return err
 	}
 	if *pkg != "" {

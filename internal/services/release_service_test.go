@@ -236,3 +236,65 @@ func TestSetCodeSignKeyTakesEd25519KeysOnly(t *testing.T) {
 	require.True(t, errors.As(err, &inputErr))
 	require.Contains(t, inputErr.Message, "发布时还没登记")
 }
+
+func TestSubmitManifestSupportsV2AndRejectsExpiredOrInvalidV2(t *testing.T) {
+	f := newReleaseFixture(t)
+	version := f.publish("2.0.0", 200, "windows")
+	now := time.Now().UTC()
+
+	encodeV2 := func(mutate func(*codesign.Manifest)) []byte {
+		t.Helper()
+		m := &codesign.Manifest{
+			Format: codesign.FormatV2, SoftwareID: strings.ReplaceAll(releaseLine, "-", ""),
+			VersionID: version.VersionID, VersionNumber: version.VersionNumber,
+			VersionCode: version.VersionCode, Platform: version.Platform,
+			DownloadURL: "https://cdn.example.com/2.0.0.exe", SizeBytes: 4096,
+			SHA256: strings.Repeat("ab", 32), MinVersionCode: 100,
+			IssuedAt: now.Add(-time.Minute).UnixMilli(), ExpiresAt: now.Add(24 * time.Hour).UnixMilli(),
+			MinEpoch: 2,
+		}
+		if mutate != nil {
+			mutate(m)
+		}
+		raw, err := codesign.Encode(m)
+		require.NoError(t, err)
+		return raw
+	}
+
+	// Valid fresh v2 manifest succeeds.
+	rawFresh := encodeV2(nil)
+	stored, err := f.service.SubmitManifest(version.VersionID, rawFresh, codesign.Sign(f.private, rawFresh))
+	require.NoError(t, err)
+	require.Equal(t, rawFresh, stored.Manifest)
+	require.Equal(t, "https://cdn.example.com/2.0.0.exe", stored.DownloadURL)
+
+	// Cross-version signature (v1 prefix on v2 raw) must be rejected.
+	_, err = f.service.SubmitManifest(version.VersionID, rawFresh, codesign.SignFor(f.private, codesign.Format, rawFresh))
+	var inputErr *VersionInputError
+	require.ErrorAs(t, err, &inputErr)
+	require.Contains(t, inputErr.Message, "签名验不过")
+
+	// Expired v2 manifest must be rejected on SubmitManifest and CheckManifest.
+	rawExpired := encodeV2(func(m *codesign.Manifest) {
+		m.IssuedAt = now.Add(-2 * time.Hour).UnixMilli()
+		m.ExpiresAt = now.Add(-time.Second).UnixMilli()
+	})
+	_, err = f.service.SubmitManifest(version.VersionID, rawExpired, codesign.Sign(f.private, rawExpired))
+	require.ErrorAs(t, err, &inputErr)
+	require.Contains(t, inputErr.Message, "过期")
+
+	// Future-dated v2 manifest (> 24h ahead) must be rejected.
+	rawFuture := encodeV2(func(m *codesign.Manifest) {
+		m.IssuedAt = now.Add(25 * time.Hour).UnixMilli()
+		m.ExpiresAt = now.Add(48 * time.Hour).UnixMilli()
+	})
+	_, err = f.service.SubmitManifest(version.VersionID, rawFuture, codesign.Sign(f.private, rawFuture))
+	require.ErrorAs(t, err, &inputErr)
+	require.Contains(t, inputErr.Message, "签发时间")
+
+	// Non-HTTPS download URL in a v2 manifest must be rejected even if signed with the right key.
+	rawHTTP := []byte(strings.Replace(string(rawFresh), "https://", "http://", 1))
+	_, err = f.service.SubmitManifest(version.VersionID, rawHTTP, codesign.Sign(f.private, rawHTTP))
+	require.ErrorAs(t, err, &inputErr)
+	require.Contains(t, inputErr.Message, "https")
+}

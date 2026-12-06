@@ -3,6 +3,7 @@ package services
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/HexTTX/HexLM/sdk/go/codesign"
 	"hexlm/database/models"
@@ -106,10 +107,13 @@ var manifestFieldMessages = map[string]string{
 	"version_number":   "清单里的版本号跟这个版本对不上",
 	"version_code":     "清单里的版本码跟这个版本对不上",
 	"platform":         "清单里的平台跟这个版本对不上",
-	"download_url":     "下载直链要是完整的 http 或 https 地址，不超过 500 个字符",
+	"download_url":     "下载直链须为完整的 http 或 https 地址（v2 清单仅允许 https），不超过 500 个字符",
 	"size_bytes":       "清单里的安装包大小不对",
 	"sha256":           "清单里的摘要要是 64 位小写十六进制",
 	"min_version_code": "最低起装版本码要小于这个版本的版本码",
+	"issued_at":        "清单里的签发时间无效",
+	"expires_at":       "清单里的过期时间须晚于签发时间",
+	"min_epoch":        "清单里的最低安全纪元不能为负数",
 }
 
 func manifestFieldError(field string) error {
@@ -120,9 +124,13 @@ func manifestFieldError(field string) error {
 	return &VersionInputError{Message: message}
 }
 
-// CheckManifest checks a signed manifest against the version and the line's code signing key without
-// keeping it, so the owner can compare what it says before handing it in.
+// CheckManifest checks a signed manifest (v1 or v2) against the version and the line's code
+// signing key without keeping it, so the owner can compare what it says before handing it in.
 func (s *VersionService) CheckManifest(versionID string, raw, sig []byte) (*models.Version, *codesign.Manifest, error) {
+	return s.checkManifestAt(versionID, raw, sig, time.Now())
+}
+
+func (s *VersionService) checkManifestAt(versionID string, raw, sig []byte, now time.Time) (*models.Version, *codesign.Manifest, error) {
 	version, err := s.GetVersion(versionID)
 	if err != nil {
 		return nil, nil, err
@@ -169,6 +177,11 @@ func (s *VersionService) CheckManifest(versionID string, raw, sig []byte) (*mode
 		return nil, nil, manifestFieldError("version_code")
 	case manifest.Platform != version.Platform:
 		return nil, nil, manifestFieldError("platform")
+	}
+	if manifest.Format == codesign.FormatV2 {
+		if err := manifest.CheckFreshness(now.UnixMilli(), 0); err != nil {
+			return nil, nil, &VersionInputError{Message: "清单已过期或签发时间超出允许范围，请重新签发"}
+		}
 	}
 	return version, manifest, nil
 }

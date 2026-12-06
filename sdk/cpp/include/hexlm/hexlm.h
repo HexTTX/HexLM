@@ -100,6 +100,7 @@ HEXLM_API const char* HEXLM_CALL hexlm_version(void);
 /// Builds a client for one software line. config_json:
 ///   {"server_url","software_id","version_id","version_key",          required
 ///    "app_version","platform","version_code","code_sign_key",        optional
+///    "min_manifest_epoch":int64,                                     min v2 revocation epoch
 ///    "sso":{"<provider_id>":"<authorization endpoint>"},
 ///    "cert_pins":["<base64 SHA-256 of a SubjectPublicKeyInfo>"],
 ///    "pin_mode":"strict"|"report",                                   default "strict" with pins

@@ -180,12 +180,21 @@ func (c *Client) VerifyRelease(offer *termv1.ReleaseOffer) (*Release, error) {
 	case offer.GetLatestVersionId() != "" && !codesign.SameID(manifest.VersionID, offer.GetLatestVersionId()):
 		return reject("the manifest names another version than the offer")
 	}
+	if err := manifest.CheckFreshness(c.now().UnixMilli(), c.cfg.MinManifestEpoch); err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrReleaseRejected, err)
+	}
 	return &Release{Manifest: manifest, Title: offer.GetLatestTitle(), Notes: offer.GetLatestNotes()}, nil
 }
 
 // DownloadRelease fetches the package the manifest signed to path. It writes beside path while
 // hashing and only renames into place when the size and digest match; a mismatch leaves nothing.
 func (c *Client) DownloadRelease(ctx context.Context, release *Release, path string) error {
+	if release == nil || release.Manifest == nil {
+		return fmt.Errorf("%w: missing manifest", ErrReleaseRejected)
+	}
+	if release.Manifest.Format == codesign.FormatV2 && !codesign.ValidHTTPSURL(release.Manifest.DownloadURL, codesign.MaxURLChars) {
+		return fmt.Errorf("%w: manifest v2 requires an https download URL", ErrReleaseRejected)
+	}
 	ctx, cancel := context.WithTimeout(ctx, transferTimeout)
 	defer cancel()
 	resp, err := c.transfer(ctx, http.MethodGet, release.Manifest.DownloadURL, nil, 0)

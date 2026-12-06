@@ -98,6 +98,10 @@ struct Config {
   /// The line's code signing public key, standard base64 of 32 bytes, which every upgrade
   /// manifest must be signed with. Empty turns upgrade checks off.
   std::string code_sign_key;
+  /// Lowest revocation epoch an upgrade manifest may carry. When positive, only hexlm-manifest-2
+  /// manifests with min_epoch >= min_manifest_epoch are accepted, and legacy hexlm-manifest-1
+  /// manifests (which carry no epoch) are rejected.
+  int64_t min_manifest_epoch = 0;
   /// The ProviderID of each enterprise single sign-on the line offers, mapped to the
   /// authorization endpoint of its identity provider as the organization configured it.
   std::map<std::string, std::string> sso;

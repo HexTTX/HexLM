@@ -42,6 +42,10 @@ type Config struct {
 	// CodeSignKey is the line's code signing public key, standard base64 of 32 bytes, which every
 	// upgrade manifest must be signed with. Empty turns upgrade checks off.
 	CodeSignKey string
+	// MinManifestEpoch is the lowest revocation epoch an upgrade manifest may carry. When positive,
+	// only hexlm-manifest-2 manifests with MinEpoch >= MinManifestEpoch are accepted, and legacy
+	// hexlm-manifest-1 manifests (which carry no epoch) are rejected.
+	MinManifestEpoch int64
 	// SSO maps the ProviderID of each enterprise single sign-on the line offers to the
 	// authorization endpoint of its identity provider, as the organization configured it.
 	SSO map[string]string
@@ -184,6 +188,9 @@ func (c *Config) check() error {
 	}
 	if c.PinMode != "" && c.PinMode != "strict" && c.PinMode != "report" {
 		return fmt.Errorf("hexlm: PinMode %q must be \"strict\" or \"report\"", c.PinMode)
+	}
+	if c.MinManifestEpoch < 0 {
+		return errors.New("hexlm: MinManifestEpoch must not be negative")
 	}
 	if _, _, err := termcrypto.ParsePublicKey(c.VersionKey); err != nil {
 		return errors.New("hexlm: VersionKey is not a version public key string")

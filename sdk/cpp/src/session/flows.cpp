@@ -557,6 +557,9 @@ Error Client::VerifyRelease(const pb::ReleaseOffer& offer, VerifiedRelease& out)
   if (cfg_.version_code <= 0) {
     return Error::Of(ErrorCode::kInvalidArgument, "Config::version_code must be positive");
   }
+  if (cfg_.min_manifest_epoch < 0) {
+    return Error::Of(ErrorCode::kInvalidArgument, "Config::min_manifest_epoch must not be negative");
+  }
   std::string key;
   if (!codesign::ParsePublicKey(cfg_.code_sign_key, key)) {
     return Error::Of(ErrorCode::kInvalidArgument, "Config::code_sign_key is not base64 of an Ed25519 key");
@@ -583,12 +586,19 @@ Error Client::VerifyRelease(const pb::ReleaseOffer& offer, VerifiedRelease& out)
       !codesign::SameId(manifest.version_id, offer.latest_version_id)) {
     return Rejected("the manifest names another version than the offer");
   }
+  if (!codesign::CheckFreshness(manifest, Now(), cfg_.min_manifest_epoch, why)) {
+    return Rejected(why);
+  }
   out = VerifiedRelease{std::move(manifest), offer.latest_title, offer.latest_notes};
   return Error{};
 }
 
 Error Client::DownloadRelease(const VerifiedRelease& release, const std::filesystem::path& path,
                               int64_t timeout_ms) {
+  if (release.manifest.format == codesign::kFormatV2 &&
+      !codesign::ValidHttpsUrl(release.manifest.download_url, codesign::kMaxUrlChars)) {
+    return Rejected("manifest v2 requires an https download URL");
+  }
   const Ctx ctx = Ctx::WithTimeout(timeout_ms).Shorter(kTransferTimeoutMs);
   std::error_code ec;
   std::filesystem::path target = std::filesystem::absolute(path, ec);

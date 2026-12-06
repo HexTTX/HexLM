@@ -430,6 +430,11 @@ Error BuildConfig(const Value& v, const hexlm_hooks& hooks, hexlm::Config& cfg) 
   cfg.platform = Str(v, "platform");
   cfg.version_code = Int(v, "version_code", 0);
   cfg.code_sign_key = Str(v, "code_sign_key");
+  if (const Value* epoch = v.Get("min_manifest_epoch"); epoch && !epoch->IsNull()) {
+    if (!epoch->ToInt(cfg.min_manifest_epoch) || cfg.min_manifest_epoch < 0) {
+      return Invalid("min_manifest_epoch must be a non-negative integer");
+    }
+  }
   cfg.device_id = Str(v, "device_id");
   cfg.store_dir = hexlm::util::Widen(Str(v, "store_dir"));
   cfg.start_jitter_ms = Int(v, "start_jitter_ms", 0);
@@ -537,6 +542,9 @@ Value ManifestJson(const hexlm::codesign::Manifest& m) {
   v.Set("size_bytes", Value::FromInt(m.size_bytes));
   v.Set("sha256", Value(m.sha256));
   v.Set("min_version_code", Value::FromInt(m.min_version_code));
+  if (m.issued_at != 0) v.Set("issued_at", Value::FromInt(m.issued_at));
+  if (m.expires_at != 0) v.Set("expires_at", Value::FromInt(m.expires_at));
+  if (m.min_epoch != 0) v.Set("min_epoch", Value::FromInt(m.min_epoch));
   return v;
 }
 

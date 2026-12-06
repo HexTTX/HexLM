@@ -361,6 +361,135 @@ func TestReleasesAreCheckedBeforeTheyAreOffered(t *testing.T) {
 	}
 }
 
+func TestReleasesEnforceManifestV2FreshnessEpochAndHTTPS(t *testing.T) {
+	s := newFakeServer(t)
+	public, private, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pkg := []byte("manifest v2 installer bytes")
+	sum := sha256.Sum256(pkg)
+	tlsDownloads := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write(pkg)
+	}))
+	t.Cleanup(tlsDownloads.Close)
+
+	nowMs := time.Now().UnixMilli()
+	softwareID := newTestConfig(t, s).SoftwareID
+	newClient := func(minEpoch int64) *Client {
+		cfg := newTestConfig(t, s)
+		cfg.SoftwareID = softwareID
+		cfg.CodeSignKey = base64.StdEncoding.EncodeToString(public)
+		cfg.Platform = "windows"
+		cfg.VersionCode = 10
+		cfg.MinManifestEpoch = minEpoch
+		cfg.HTTPClient = tlsDownloads.Client()
+		return mustClient(t, cfg)
+	}
+
+	makeV2Offer := func(change func(*codesign.Manifest)) *termv1.ReleaseOffer {
+		t.Helper()
+		m := &codesign.Manifest{
+			Format: codesign.FormatV2, SoftwareID: softwareID, VersionID: "vr-0000-0002", VersionNumber: "2.0.0",
+			VersionCode: 20, Platform: "windows", DownloadURL: tlsDownloads.URL + "/good.exe",
+			SizeBytes: int64(len(pkg)), SHA256: hex.EncodeToString(sum[:]), MinVersionCode: 5,
+			IssuedAt: nowMs - 60_000, ExpiresAt: nowMs + 3_600_000, MinEpoch: 5,
+		}
+		if change != nil {
+			change(m)
+		}
+		raw, err := codesign.Encode(m)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return &termv1.ReleaseOffer{LatestVersionId: "vr00000002", Manifest: raw, ManifestSig: codesign.Sign(private, raw), LatestTitle: "2.0"}
+	}
+
+	makeV1Offer := func() *termv1.ReleaseOffer {
+		t.Helper()
+		m := &codesign.Manifest{
+			Format: codesign.Format, SoftwareID: softwareID, VersionID: "vr-0000-0002", VersionNumber: "1.1.0",
+			VersionCode: 11, Platform: "windows", DownloadURL: "http://cdn.example.com/v1.exe",
+			SizeBytes: int64(len(pkg)), SHA256: hex.EncodeToString(sum[:]),
+		}
+		raw, err := codesign.Encode(m)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return &termv1.ReleaseOffer{LatestVersionId: "vr00000002", Manifest: raw, ManifestSig: codesign.Sign(private, raw)}
+	}
+
+	// Valid v2 verifies and downloads cleanly over HTTPS.
+	c := newClient(5)
+	rel, err := c.VerifyRelease(makeV2Offer(nil))
+	if err != nil || rel.Manifest.Format != codesign.FormatV2 || rel.Manifest.MinEpoch != 5 {
+		t.Fatalf("valid v2 offer got rel=%+v err=%v", rel, err)
+	}
+	dest := filepath.Join(t.TempDir(), "setup-v2.exe")
+	if err := c.DownloadRelease(ctxFor(t), rel, dest); err != nil {
+		t.Fatalf("download v2 over HTTPS: %v", err)
+	}
+	if got, _ := os.ReadFile(dest); !bytes.Equal(got, pkg) {
+		t.Fatal("downloaded v2 package differs")
+	}
+
+	// Defense-in-depth: DownloadRelease rejects a v2 Release mutated to an http:// URL.
+	tamperedRel := &Release{Manifest: &codesign.Manifest{
+		Format: codesign.FormatV2, DownloadURL: "http://cdn.example.com/good.exe",
+		SizeBytes: int64(len(pkg)), SHA256: hex.EncodeToString(sum[:]),
+	}}
+	if err := c.DownloadRelease(ctxFor(t), tamperedRel, filepath.Join(t.TempDir(), "bad.exe")); !errors.Is(err, ErrReleaseRejected) {
+		t.Fatalf("http v2 download got %v, want ErrReleaseRejected", err)
+	}
+
+	// Cross-version signature (v1 prefix on v2 raw) must be rejected.
+	crossOffer := makeV2Offer(nil)
+	crossOffer.ManifestSig = codesign.SignFor(private, codesign.Format, crossOffer.Manifest)
+	if _, err := c.VerifyRelease(crossOffer); !errors.Is(err, ErrReleaseRejected) {
+		t.Fatalf("cross-version v1 sig on v2 manifest got %v", err)
+	}
+
+	// Expired v2 manifest must be rejected with ErrReleaseRejected + ErrManifestExpired.
+	expiredOffer := makeV2Offer(func(m *codesign.Manifest) {
+		m.IssuedAt = nowMs - 120_000
+		m.ExpiresAt = nowMs - 1_000
+	})
+	if _, err := c.VerifyRelease(expiredOffer); !errors.Is(err, ErrReleaseRejected) || !errors.Is(err, codesign.ErrManifestExpired) {
+		t.Fatalf("expired v2 offer got %v", err)
+	}
+
+	// Future-dated v2 manifest (> 24h ahead) must be rejected.
+	futureOffer := makeV2Offer(func(m *codesign.Manifest) {
+		m.IssuedAt = nowMs + codesign.MaxIssuedAtSkewMs + 60_000
+		m.ExpiresAt = m.IssuedAt + 3_600_000
+	})
+	if _, err := c.VerifyRelease(futureOffer); !errors.Is(err, ErrReleaseRejected) || !errors.Is(err, codesign.ErrManifestExpired) {
+		t.Fatalf("future v2 offer got %v", err)
+	}
+
+	// Rolled-back epoch on v2 must be rejected with ErrReleaseRejected + ErrManifestEpoch.
+	oldEpochOffer := makeV2Offer(func(m *codesign.Manifest) { m.MinEpoch = 4 })
+	if _, err := c.VerifyRelease(oldEpochOffer); !errors.Is(err, ErrReleaseRejected) || !errors.Is(err, codesign.ErrManifestEpoch) {
+		t.Fatalf("old epoch v2 offer got %v", err)
+	}
+
+	// Legacy v1 is rejected when MinManifestEpoch > 0, and still accepted when MinManifestEpoch == 0.
+	if _, err := c.VerifyRelease(makeV1Offer()); !errors.Is(err, ErrReleaseRejected) || !errors.Is(err, codesign.ErrManifestEpoch) {
+		t.Fatalf("v1 offer with MinManifestEpoch=5 got %v", err)
+	}
+	cCompat := newClient(0)
+	if _, err := cCompat.VerifyRelease(makeV1Offer()); err != nil {
+		t.Fatalf("v1 offer with MinManifestEpoch=0 should pass, got %v", err)
+	}
+
+	// Negative MinManifestEpoch is rejected at client creation.
+	negCfg := newTestConfig(t, s)
+	negCfg.MinManifestEpoch = -1
+	if _, err := New(negCfg); err == nil {
+		t.Fatal("negative MinManifestEpoch should fail New(cfg)")
+	}
+}
+
 func TestRejectPayloadURLValidation(t *testing.T) {
 	s := newFakeServer(t)
 	cfg := newTestConfig(t, s)
