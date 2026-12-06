@@ -1,0 +1,8 @@
+# VitePress local dependencies, cache, and build output
+node_modules/
+.vitepress/cache/
+.vitepress/dist/
+
+# Generated at predev/prebuild time from ../docs/ by scripts/sync-docs.mjs
+public/screenshots/
+changelog/index.md

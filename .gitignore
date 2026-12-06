@@ -137,3 +137,8 @@ sdk/csharp/**/obj/
 sdk/csharp/build/
 coverage
 coverage-debug
+
+# Website (VitePress) dependencies, cache, and build output
+website/node_modules/
+website/.vitepress/cache/
+website/.vitepress/dist/

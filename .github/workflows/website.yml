@@ -1,0 +1,82 @@
+name: Website
+
+# Builds the official HexLM VitePress website (https://hexlm.org) in CI and optionally deploys to
+# GitHub Pages when repository variable ENABLE_GH_PAGES is set to "true".
+# For Cloudflare Pages, connect the repository directly with:
+#   Root directory:        website
+#   Build command:         npm run build
+#   Build output directory: .vitepress/dist
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'website/**'
+      - 'docs/CHANGELOG.md'
+      - 'docs/screenshots/**'
+      - 'api/system_about.go'
+      - 'frontend/public/HexLM.svg'
+      - '.github/workflows/website.yml'
+  pull_request:
+    paths:
+      - 'website/**'
+      - 'docs/CHANGELOG.md'
+      - 'docs/screenshots/**'
+      - 'api/system_about.go'
+      - 'frontend/public/HexLM.svg'
+      - '.github/workflows/website.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: website-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    name: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: website/package-lock.json
+
+      - name: Install dependencies
+        working-directory: website
+        run: npm ci
+
+      - name: Build VitePress site
+        working-directory: website
+        run: npm run build
+
+      - name: Upload GitHub Pages artifact
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.ENABLE_GH_PAGES == 'true'
+        uses: actions/upload-pages-artifact@v4
+        with:
+          path: website/.vitepress/dist
+
+  deploy:
+    name: deploy
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.ENABLE_GH_PAGES == 'true'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v5

@@ -1,0 +1,19 @@
+{
+  "name": "hexlm-website",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Official documentation and product website for HexLM (https://hexlm.org)",
+  "scripts": {
+    "sync": "node scripts/sync-docs.mjs",
+    "predev": "node scripts/sync-docs.mjs",
+    "dev": "vitepress dev",
+    "prebuild": "node scripts/sync-docs.mjs",
+    "build": "vitepress build",
+    "preview": "vitepress preview"
+  },
+  "devDependencies": {
+    "vitepress": "^1.6.4",
+    "vue": "^3.5.13"
+  }
+}
