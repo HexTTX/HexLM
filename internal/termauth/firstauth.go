@@ -227,7 +227,7 @@ func (a *attempt) login(identity *termv1.AccountIdentity) termserver.Outcome {
 	if !lineAllows(a.app, loginModeAccount) {
 		return a.fail(reject(termv1.Status_STATUS_AUTH_FAILED), "mode_closed")
 	}
-	release, ok := a.f.admission.account.enter()
+	release, ok := a.f.admission.enterAccount(a.app.AppID)
 	if !ok {
 		return retryAt(termv1.Status_STATUS_BOOTSTRAP_ADMIT_FULL, a.f.admission.retryAt(a.now, false))
 	}
@@ -256,7 +256,7 @@ func (a *attempt) login(identity *termv1.AccountIdentity) termserver.Outcome {
 	}
 	// A sign-up gift is a trial grant too, and waits in the trial share like a trial card.
 	if found.Entitlement.TrialGrant {
-		releaseTrial, ok := a.f.admission.trial.enter()
+		releaseTrial, ok := a.f.admission.enterTrial(a.app.AppID)
 		if !ok {
 			return retryAt(termv1.Status_STATUS_BOOTSTRAP_ADMIT_FULL, a.f.admission.retryAt(a.now, true))
 		}
@@ -316,7 +316,7 @@ func (a *attempt) oneCard(identity *termv1.OneCardIdentity) termserver.Outcome {
 	if !lineAllows(a.app, loginModeCard) {
 		return a.fail(reject(termv1.Status_STATUS_AUTH_FAILED), "mode_closed")
 	}
-	release, ok := a.f.admission.lookup.enter()
+	release, ok := a.f.admission.enterLookup(a.app.AppID)
 	if !ok {
 		return retryAt(termv1.Status_STATUS_BOOTSTRAP_ADMIT_FULL, a.f.admission.retryAt(a.now, false))
 	}
@@ -358,7 +358,7 @@ func (a *attempt) oneCard(identity *termv1.OneCardIdentity) termserver.Outcome {
 
 	trial := (card != nil && card.Kind == models.RedeemCodeKindTrial) || (found != nil && found.Entitlement.TrialGrant)
 	if trial {
-		releaseTrial, ok := a.f.admission.trial.enter()
+		releaseTrial, ok := a.f.admission.enterTrial(a.app.AppID)
 		if !ok {
 			return retryAt(termv1.Status_STATUS_BOOTSTRAP_ADMIT_FULL, a.f.admission.retryAt(a.now, true))
 		}
@@ -395,7 +395,7 @@ func (a *attempt) hardKey(identity *termv1.HardKeyIdentity) termserver.Outcome {
 	if !lineAllows(a.app, loginModeHardKey) {
 		return a.fail(reject(termv1.Status_STATUS_AUTH_FAILED), "mode_closed")
 	}
-	release, ok := a.f.admission.lookup.enter()
+	release, ok := a.f.admission.enterLookup(a.app.AppID)
 	if !ok {
 		return retryAt(termv1.Status_STATUS_BOOTSTRAP_ADMIT_FULL, a.f.admission.retryAt(a.now, false))
 	}
@@ -476,13 +476,19 @@ func (a *attempt) issue(identity *services.Identity, deviceID string) termserver
 	}
 
 	// A dog is the device: its one chain follows it from machine to machine, so no quota applies.
+	// A per-user organization member is capped at one seat's worth of live chains so one member
+	// cannot exhaust the organization's whole chain pool.
 	quota := 0
+	var switching *services.SwitchRequest
 	if identity.Credential.OrganizationID == nil && identity.EndUser.Mode != models.EndUserModeHardKey {
 		quota = a.app.DeviceQuota + rights.DeviceBonus
-	}
-	switching, outcome := a.switchRequest(endUserID, quota, rights)
-	if outcome != nil {
-		return *outcome
+		var outcome *termserver.Outcome
+		switching, outcome = a.switchRequest(endUserID, quota, rights)
+		if outcome != nil {
+			return *outcome
+		}
+	} else if org != nil && services.PerUser(org) {
+		quota = models.ChainCapPerSeat
 	}
 	issued, err := services.NewDeviceChainService(a.f.opts.DB).WithContext(a.ctx).OpenChain(services.OpenChainInput{
 		App: a.app, EndUserID: endUserID, DeviceID: deviceID, DeviceLabel: a.plain.GetDeviceLabel(),
@@ -490,6 +496,9 @@ func (a *attempt) issue(identity *services.Identity, deviceID string) termserver
 	})
 	switch {
 	case errors.Is(err, services.ErrDeviceQuotaFull):
+		if org != nil {
+			return a.fail(reject(termv1.Status_STATUS_CHAIN_CAP_REACHED), "chain_cap_reached")
+		}
 		return a.fail(reject(termv1.Status_STATUS_DEVICE_QUOTA_FULL), "device_quota_full")
 	case errors.Is(err, services.ErrChainCapReached):
 		return a.fail(reject(termv1.Status_STATUS_CHAIN_CAP_REACHED), "chain_cap_reached")
@@ -518,9 +527,13 @@ func (a *attempt) issue(identity *services.Identity, deviceID string) termserver
 		for _, replaced := range issued.ReplacedChainIDs {
 			a.f.store().End(termsession.Match{ChainID: replaced}, termsession.EndKicked, a.now)
 		}
-		if !org.Active() {
+		if !org.ActiveAt(a.now) {
 			a.recordGate(orgs, org, issued.Chain.ChainID, models.SeatUnassigned)
-			return a.fail(reject(termv1.Status_STATUS_SEAT_UNASSIGNED), "org_disabled")
+			reason := "org_disabled"
+			if org.Active() {
+				reason = "org_expired"
+			}
+			return a.fail(reject(termv1.Status_STATUS_SEAT_UNASSIGNED), reason)
 		}
 		listed, err := orgs.Admits(org, endUserID, issued.Chain.ChainID)
 		if err != nil {

@@ -18,12 +18,12 @@ const funcRetry = 30 * time.Second
 // identity does not hold 53, a line without an account or a vendor refusal 51, and an STS that
 // cannot be reached 65 with a time to retry.
 func (d *Dispatcher) funcTicket(c *call) termserver.Outcome {
-	app, refused := d.cloudLine(c)
+	app, rights, refused := d.cloudLine(c)
 	if refused != nil {
 		return *refused
 	}
 	ticket, err := services.NewFuncService(d.opts.DB).WithContext(c.ctx).
-		Ticket(c.ctx, app.AppID, c.plain.GetFuncTicket().GetFunctionId(), d.features(c, app), c.req.Now)
+		Ticket(c.ctx, app.AppID, c.plain.GetFuncTicket().GetFunctionId(), featuresFrom(rights), c.req.Now)
 	var vendorRefused *funcsts.RefusedError
 	switch {
 	case errors.Is(err, services.ErrFuncNotFound):

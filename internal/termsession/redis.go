@@ -168,8 +168,9 @@ end
 `
 
 // createScript stores a session: it replaces the session of the same chain, then either ends the
-// identity's oldest sessions on the line past its quota, or refuses when other holders already take
-// every seat of the organization. ARGV: prefix, now, session, id, quota, seatCap (-1 unseated).
+// identity's oldest sessions on the line past its quota, or checks the organization's seat cap
+// and ends the seat holder's oldest sessions past the per-seat cap when quota is positive.
+// ARGV: prefix, now, session, id, quota, seatCap (-1 unseated).
 var createScript = redis.NewScript(luaCommon + `
 local blob = ARGV[3]
 local id = ARGV[4]
@@ -213,6 +214,25 @@ if seatCap < 0 and quota > 0 then
 		end
 	end
 	table.sort(mine, function(a, b) return a.s.created < b.s.created end)
+	while #mine >= quota do
+		local oldest = table.remove(mine, 1)
+		finish(oldest.id, oldest.s, 'kicked')
+		table.insert(out, oldest.raw)
+	end
+elseif seatCap >= 0 and quota > 0 then
+	local mine = {}
+	for _, sid in ipairs(redis.call('SMEMBERS', p .. 'o:' .. s.org)) do
+		local other, raw = load(sid)
+		if not other then
+			redis.call('SREM', p .. 'o:' .. s.org, sid)
+		elseif live(other) and other.holder == s.holder then
+			table.insert(mine, {id = sid, s = other, raw = raw})
+		end
+	end
+	table.sort(mine, function(a, b)
+		if a.s.created == b.s.created then return a.id < b.id end
+		return a.s.created < b.s.created
+	end)
 	while #mine >= quota do
 		local oldest = table.remove(mine, 1)
 		finish(oldest.id, oldest.s, 'kicked')
@@ -396,7 +416,11 @@ func (r *RedisStore) CreateSeated(session Session, seatCap int, now time.Time) (
 		return nil, errors.New("seated terminal session needs an ID, an identity, an organization and a chain")
 	}
 	r.flushPending()
-	return r.create(session, 0, max(seatCap, 0), now)
+	perSeatCap := 0
+	if session.SeatKey != "" {
+		perSeatCap = PerUserSessionCap
+	}
+	return r.create(session, perSeatCap, max(seatCap, 0), now)
 }
 
 func (r *RedisStore) lookup(answer []any) (Session, error) {

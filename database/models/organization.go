@@ -46,9 +46,14 @@ func (o *Organization) ChainCap() int {
 	return o.SeatCap * ChainCapPerSeat
 }
 
-// Active reports whether the organization admits anyone.
+// Active reports whether the organization is administratively enabled.
 func (o *Organization) Active() bool {
 	return o.Status == OrgStatusActive
+}
+
+// ActiveAt reports whether the organization is enabled and has not passed its end date at now.
+func (o *Organization) ActiveAt(now time.Time) bool {
+	return o.Active() && (o.ExpiresAt == nil || o.ExpiresAt.After(now))
 }
 
 // SeatGrant puts one device chain (Shared) or one person (PerUser) on an organization's list. A

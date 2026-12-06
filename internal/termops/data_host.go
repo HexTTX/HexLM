@@ -31,7 +31,7 @@ func dataHostOutcome(c *call, err error, message string) termserver.Outcome {
 
 // dataPresign signs an address to upload or download one of the identity's hosted files.
 func (d *Dispatcher) dataPresign(c *call) termserver.Outcome {
-	app, refused := d.cloudLine(c)
+	app, _, refused := d.cloudLine(c)
 	if refused != nil {
 		return *refused
 	}
@@ -40,7 +40,7 @@ func (d *Dispatcher) dataPresign(c *call) termserver.Outcome {
 	if size > 1<<62 {
 		return reject(termv1.Status_STATUS_DATA_SIZE_EXCEEDED)
 	}
-	address, err := d.dataHost(c).Presign(app.AppID, c.req.Session.EndUserID, request.GetKey(), request.GetUpload(), int64(size), c.req.Now) // #nosec G115 -- bounded above
+	address, err := d.dataHost(c).PresignForSession(app.AppID, c.req.Session.EndUserID, c.req.Session.SessionID, request.GetKey(), request.GetUpload(), int64(size), c.req.Now) // #nosec G115 -- bounded above
 	if err != nil {
 		return dataHostOutcome(c, err, "daily action could not sign a transfer address")
 	}
@@ -51,7 +51,7 @@ func (d *Dispatcher) dataPresign(c *call) termserver.Outcome {
 
 // dataList reads the identity's hosted files with its usage and quota.
 func (d *Dispatcher) dataList(c *call) termserver.Outcome {
-	app, refused := d.cloudLine(c)
+	app, _, refused := d.cloudLine(c)
 	if refused != nil {
 		return *refused
 	}
@@ -73,7 +73,7 @@ func (d *Dispatcher) dataList(c *call) termserver.Outcome {
 
 // dataDelete removes one hosted file of the identity.
 func (d *Dispatcher) dataDelete(c *call) termserver.Outcome {
-	app, refused := d.cloudLine(c)
+	app, _, refused := d.cloudLine(c)
 	if refused != nil {
 		return *refused
 	}

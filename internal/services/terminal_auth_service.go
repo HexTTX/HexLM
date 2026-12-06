@@ -188,19 +188,23 @@ func (s *LinePolicyService) TerminalRightsFor(app *models.App, identity *Identit
 
 // enterpriseRights works out what an enterprise identity holds: its time is its organization's
 // end date on every line, coin lines included, since a shared credential has no time or coins of
-// its own; an organization without an end date never runs out. Features are the main line's.
+// its own; an organization without an end date never runs out. Base features apply only while the
+// organization is active and unexpired.
 func (s *LinePolicyService) enterpriseRights(app *models.App, identity *Identity, now time.Time) (*TerminalRights, error) {
 	rights := &TerminalRights{TimeBilled: true}
 	org, err := NewOrganizationService(s.db).ForCredential(app.AppID, &identity.Credential)
 	switch {
 	case err == nil:
 		rights.ExpiresAt = org.ExpiresAt
-		rights.TimeValid = org.ExpiresAt == nil || org.ExpiresAt.After(now)
+		rights.TimeValid = org.ActiveAt(now)
 		if org.ExpiresAt == nil {
 			rights.ActiveTier = models.TimeTierLife
 		}
 	case !errors.Is(err, ErrOrganizationNotFound):
 		return nil, err
+	}
+	if !rights.TimeValid {
+		return rights, nil
 	}
 	if cachedBase, ok := cachedLineBaseFeatures(s.db, app.AppID); ok {
 		if len(cachedBase) > 0 {

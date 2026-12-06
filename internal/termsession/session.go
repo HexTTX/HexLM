@@ -126,9 +126,10 @@ type Store interface {
 	Create(session Session, quota int, now time.Time) ([]Session, error)
 	// CreateSeated stores a session of an enterprise identity. Sessions of one organization count
 	// against its seats by seat holder: the session of the same chain is replaced, and sessions of
-	// one holder take one seat. When other holders already take seatCap seats it returns
-	// ErrSeatPoolFull and changes nothing; counting and storing are one step, so two machines
-	// cannot both take the last seat.
+	// one holder take one seat (capped at PerUserSessionCap concurrent sessions per holder when
+	// SeatKey is set, kicking the oldest overflow sessions). When other holders already take
+	// seatCap seats it returns ErrSeatPoolFull and changes nothing; counting and storing are one
+	// step, so two machines cannot both take the last seat.
 	CreateSeated(session Session, seatCap int, now time.Time) ([]Session, error)
 	// Get returns a live session, ErrNotFound, or *EndedError.
 	Get(sessionID string, now time.Time) (Session, error)

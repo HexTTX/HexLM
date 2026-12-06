@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/HexTTX/HexLM/sdk/go/termclient"
+	"github.com/HexTTX/HexLM/sdk/go/termcrypto"
 	"github.com/HexTTX/HexLM/sdk/go/termv1"
 	"github.com/HexTTX/HexLM/sdk/go/termwire"
 	"hexlm/config"
@@ -22,6 +23,7 @@ import (
 	"hexlm/internal/termauth"
 	"hexlm/internal/termserver"
 	"hexlm/internal/termsession"
+	"hexlm/internal/termtest"
 
 	"github.com/glebarez/sqlite"
 	"github.com/stretchr/testify/require"
@@ -656,4 +658,126 @@ func TestLoginNamesOfOneAccountShareItsBackoff(t *testing.T) {
 	require.Equal(t, termv1.Status_STATUS_AUTH_FAILED, result.Status)
 	result, _ = h.signIn(h.wireVersion(), accountIdentity("bob", password, "pc-1"))
 	require.Equal(t, termv1.Status_STATUS_AUTH_THROTTLED, result.Status, "switching login names does not reset the count")
+}
+
+func TestExpiredOrganizationAdmitsNobodyAtFirstAuth(t *testing.T) {
+	h, org, orgs := enterpriseHarness(t, 2, nil)
+	require.NoError(t, h.db.Create(&models.EditionBase{AppID: lineID, FeatCodes: "basic"}).Error)
+	ends := h.now.Add(time.Hour)
+	require.NoError(t, h.db.Model(&models.Organization{}).Where("organization_id = ?", org.OrganizationID).Update("expires_at", ends).Error)
+
+	h.register(orgs, org, "pc-1")
+	h.now = h.now.Add(time.Millisecond)
+	boot := h.mustSignIn(accountIdentity("lab", password, "pc-1"))
+	require.True(t, boot.Rights.GetTimeValid())
+	require.Equal(t, []string{"basic"}, boot.Rights.GetFeatCodes())
+
+	// At the exact expiration boundary and past it, first auth is refused with SEAT_UNASSIGNED.
+	h.now = ends
+	before := len(h.seatLog())
+	require.Equal(t, termv1.Status_STATUS_SEAT_UNASSIGNED, h.status(accountIdentity("lab", password, "pc-1")))
+	trail := h.seatLog()
+	require.Len(t, trail, before+1)
+	require.Equal(t, models.SeatUnassigned, trail[len(trail)-1].Outcome)
+	logs := h.loginLogs()
+	require.Equal(t, "org_expired", logs[len(logs)-1].ErrorMsg)
+
+	h.now = ends.Add(time.Minute)
+	require.Equal(t, termv1.Status_STATUS_SEAT_UNASSIGNED, h.status(accountIdentity("lab", password, "pc-1")))
+
+	// Extending the organization's end date admits the listed machine again.
+	extended := h.now.Add(2 * time.Hour)
+	require.NoError(t, h.db.Model(&models.Organization{}).Where("organization_id = ?", org.OrganizationID).Update("expires_at", extended).Error)
+	h.now = h.now.Add(time.Millisecond)
+	renewed := h.mustSignIn(accountIdentity("lab", password, "pc-1"))
+	require.True(t, renewed.Rights.GetTimeValid())
+	require.Equal(t, []string{"basic"}, renewed.Rights.GetFeatCodes())
+}
+
+func TestEnterpriseHardwareDogGetsZeroOfflineGrace(t *testing.T) {
+	h, org, orgs := enterpriseHarness(t, 2, func(h *harness) {
+		servesDogs(h)
+		h.app.GraceWindowSeconds = 3600
+	})
+
+	personalDog, _ := h.newDog(termcrypto.DogKeyEd25519, "HK-PERSONAL")
+	result, personalBoot := h.dogSignIn(labelled(personalDog.Identity(), "Personal PC"), personalDog.Sign)
+	require.Equal(t, termv1.Status_STATUS_SUCCESS, result.Status)
+	require.EqualValues(t, 3600*1000, personalBoot.GraceWindowMs)
+
+	orgDog, err := termtest.NewSoftDog(termcrypto.DogKeyEd25519)
+	require.NoError(t, err)
+	enrolled, err := orgs.EnrollSharedDogs(lineID, org.OrganizationID, []services.DogInput{
+		{Serial: "HK-ORG-1", PublicKey: orgDog.PublicKey, KeyVer: orgDog.KeyVer},
+	}, h.now)
+	require.NoError(t, err)
+	require.NoError(t, enrolled[0].Err)
+
+	h.now = h.now.Add(time.Millisecond)
+	result, _ = h.dogSignIn(labelled(orgDog.Identity(), "Lab PC"), orgDog.Sign)
+	require.Equal(t, termv1.Status_STATUS_SEAT_UNASSIGNED, result.Status)
+	var chain models.ReissueCredential
+	require.NoError(t, h.db.Where("end_user_id = ? AND revoked_at IS NULL", enrolled[0].EndUserID).Take(&chain).Error)
+	_, err = orgs.Grant(lineID, org.OrganizationID, chain.ChainID, "owner", h.now)
+	require.NoError(t, err)
+
+	h.now = h.now.Add(time.Millisecond)
+	result, orgBoot := h.dogSignIn(labelled(orgDog.Identity(), "Lab PC"), orgDog.Sign)
+	require.Equal(t, termv1.Status_STATUS_SUCCESS, result.Status)
+	require.Zero(t, orgBoot.GraceWindowMs, "shared enterprise dogs must never receive offline grace")
+
+	h.now = h.now.Add(time.Minute)
+	result, rebuilt := h.rebuild(orgBoot)
+	require.Equal(t, termv1.Status_STATUS_SUCCESS, result.Status)
+	require.Zero(t, rebuilt.GraceWindowMs, "rebuilds for shared enterprise dogs also carry zero offline grace")
+}
+
+func TestPerUserAccountCapsConcurrentSessionsAndMemberChains(t *testing.T) {
+	h := newHarness(t, func(h *harness) {
+		h.app.EnterpriseEnabled = true
+	})
+	t.Cleanup(termsession.SetDefault(h.store))
+	orgs := services.NewOrganizationService(h.db)
+	org, err := orgs.Create(lineID, services.OrganizationInput{Name: "Office", SeatCap: 3, MemberMode: models.OrgMemberPerUser}, h.now)
+	require.NoError(t, err)
+	_, err = orgs.CreateSharedAccount(lineID, org.OrganizationID, "alice", password, "owner", h.now)
+	require.NoError(t, err)
+	_, err = orgs.CreateSharedAccount(lineID, org.OrganizationID, "bob", password, "owner", h.now)
+	require.NoError(t, err)
+
+	// Two concurrent devices stay online under Alice's single seat.
+	first := h.mustSignIn(accountIdentity("alice", password, "pc-1"))
+	h.now = h.now.Add(time.Second)
+	second := h.mustSignIn(accountIdentity("alice", password, "pc-2"))
+	require.Equal(t, termv1.Status_STATUS_SUCCESS, h.heartbeat(first.Session))
+	require.Equal(t, termv1.Status_STATUS_SUCCESS, h.heartbeat(second.Session))
+
+	// A third concurrent device kicks the oldest session while keeping 2 live sessions under 1 seat.
+	h.now = h.now.Add(time.Second)
+	third := h.mustSignIn(accountIdentity("alice", password, "pc-3"))
+	require.Equal(t, termv1.Status_STATUS_SESSION_KICKED, h.heartbeat(first.Session))
+	require.Equal(t, termv1.Status_STATUS_SUCCESS, h.heartbeat(second.Session))
+	require.Equal(t, termv1.Status_STATUS_SUCCESS, h.heartbeat(third.Session))
+
+	// Alice may register up to ChainCapPerSeat (5) live chains, not the whole org's 15.
+	h.now = h.now.Add(time.Second)
+	h.mustSignIn(accountIdentity("alice", password, "pc-4"))
+	h.now = h.now.Add(time.Second)
+	h.mustSignIn(accountIdentity("alice", password, "pc-5"))
+	h.now = h.now.Add(time.Second)
+	require.Equal(t, termv1.Status_STATUS_CHAIN_CAP_REACHED, h.status(accountIdentity("alice", password, "pc-6")))
+	logs := h.loginLogs()
+	require.Equal(t, "chain_cap_reached", logs[len(logs)-1].ErrorMsg)
+
+	// Re-signing on an already registered device still works.
+	h.now = h.now.Add(time.Second)
+	h.mustSignIn(accountIdentity("alice", password, "pc-1"))
+
+	// Another member in the same organization still gets their own 5-chain budget.
+	for _, device := range []string{"bob-1", "bob-2", "bob-3", "bob-4", "bob-5"} {
+		h.now = h.now.Add(time.Second)
+		h.mustSignIn(accountIdentity("bob", password, device))
+	}
+	h.now = h.now.Add(time.Second)
+	require.Equal(t, termv1.Status_STATUS_CHAIN_CAP_REACHED, h.status(accountIdentity("bob", password, "bob-6")))
 }

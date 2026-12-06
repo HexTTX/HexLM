@@ -17,23 +17,25 @@ type DataHostConfig struct {
 	MaxLineBytes int `yaml:"max_line_bytes"`
 }
 
-// PresignConfig sets the life of the signed transfer addresses (PresignTTL) and how many transfers
-// one instance runs at a time (XferCap).
+// PresignConfig sets the life of the signed transfer addresses (PresignTTL), how many transfers
+// one instance runs at a time (XferCap), and the per-transfer I/O deadline.
 type PresignConfig struct {
-	TTLSeconds   int `yaml:"ttl_seconds"`
-	MaxTransfers int `yaml:"max_transfers"`
+	TTLSeconds             int `yaml:"ttl_seconds"`
+	MaxTransfers           int `yaml:"max_transfers"`
+	TransferTimeoutSeconds int `yaml:"transfer_timeout_seconds"`
 }
 
 // Data hosting defaults and bounds. A configured value outside its bounds uses the default.
 const (
-	DefaultDataHostRoot           = "uploads/data-host"
-	DefaultDataHostMaxFileBytes   = 10 << 20
-	DefaultDataHostMaxUserBytes   = 50 << 20
-	DefaultDataHostMaxUserObjects = 100
-	DefaultDataHostMaxLineBytes   = 2 << 30
-	DefaultPresignTTLSeconds      = 600
-	DefaultPresignMaxTransfers    = 2
-	maxDataHostFileBytes          = 10 << 20
+	DefaultDataHostRoot                  = "uploads/data-host"
+	DefaultDataHostMaxFileBytes          = 10 << 20
+	DefaultDataHostMaxUserBytes          = 50 << 20
+	DefaultDataHostMaxUserObjects        = 100
+	DefaultDataHostMaxLineBytes          = 2 << 30
+	DefaultPresignTTLSeconds             = 600
+	DefaultPresignMaxTransfers           = 16
+	DefaultPresignTransferTimeoutSeconds = 60
+	maxDataHostFileBytes                 = 10 << 20
 )
 
 func dataHost() DataHostConfig {
@@ -93,4 +95,10 @@ func GetPresignTTL() time.Duration {
 // GetPresignMaxTransfers returns how many transfers one instance runs at a time.
 func GetPresignMaxTransfers() int {
 	return boundedInt(presign().MaxTransfers, DefaultPresignMaxTransfers, 1, 64)
+}
+
+// GetPresignTransferTimeout returns the read/write deadline applied to a single transfer request
+// so slow or stalled clients cannot hold transfer slots indefinitely.
+func GetPresignTransferTimeout() time.Duration {
+	return time.Duration(boundedInt(presign().TransferTimeoutSeconds, DefaultPresignTransferTimeoutSeconds, 5, 600)) * time.Second
 }

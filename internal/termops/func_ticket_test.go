@@ -21,7 +21,7 @@ func TestFuncTicketHandsOutTheFunctionsCredential(t *testing.T) {
 	require.NoError(t, h.db.AutoMigrate(&models.FuncAccount{}, &models.FuncCredential{}))
 	sts := funcststest.New(t, "s3cret-value")
 	t.Cleanup(services.UseFuncSTS(sts.Client()))
-	alice := h.signIn(h.createAccount("alice", ""))
+	alice := h.signIn(h.createActiveAccount("alice"))
 
 	result, _ := h.act(alice, funcTicket("render"))
 	require.Equal(t, termv1.Status_STATUS_RESOURCE_NOT_FOUND, result.Status)

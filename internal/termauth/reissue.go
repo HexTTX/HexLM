@@ -103,7 +103,7 @@ func (r reissue) Boot(ctx context.Context, req *termserver.BootRequest) termserv
 	}
 	defer kit.ReleaseLock(context.WithoutCancel(ctx), cache, claimKey, claimToken)
 
-	release, ok = r.admission.lookup.enter()
+	release, ok = r.admission.enterLookup(app.AppID)
 	if !ok {
 		return retryAt(termv1.Status_STATUS_BOOTSTRAP_ADMIT_FULL, r.admission.retryAt(req.Now, false))
 	}
@@ -116,7 +116,7 @@ func (r reissue) Boot(ctx context.Context, req *termserver.BootRequest) termserv
 		return internalError("session rebuild could not load the identity", err)
 	}
 	if identity.Entitlement.TrialGrant {
-		releaseTrial, ok := r.admission.trial.enter()
+		releaseTrial, ok := r.admission.enterTrial(app.AppID)
 		if !ok {
 			return retryAt(termv1.Status_STATUS_BOOTSTRAP_ADMIT_FULL, r.admission.retryAt(req.Now, true))
 		}
@@ -211,7 +211,7 @@ func (r reissue) seated(rb *rebuild) termserver.Outcome {
 			kit.Logger.Warn("session rebuild could not record the seat gate", zap.String("organization_id", org.OrganizationID), zap.Error(err))
 		}
 	}
-	if !org.Active() {
+	if !org.ActiveAt(now) {
 		record(models.SeatUnassigned)
 		return reject(termv1.Status_STATUS_SEAT_UNASSIGNED)
 	}

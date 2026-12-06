@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/url"
 	"testing"
+	"time"
 
 	"github.com/HexTTX/HexLM/sdk/go/termv1"
 	"hexlm/database/models"
@@ -130,9 +131,55 @@ func TestAnUnreachableIdentitySourceAnswers31(t *testing.T) {
 }
 
 func TestIdentitySourcesOfDisabledOrUnknownOrganizationsAdmitNobody(t *testing.T) {
-	h, org, orgs, _, providerID := perUserHarness(t, 2)
+	h, org, orgs, provider, providerID := perUserHarness(t, 2)
 	require.Equal(t, termv1.Status_STATUS_AUTH_FAILED, h.status(orgIdentity("opAAAAAAAAAAAAAA", "", "pc-1")))
+
+	// An expired organization blocks both new tickets and completion of an authorized ticket.
+	ends := h.now.Add(time.Hour)
+	require.NoError(t, h.db.Model(&models.Organization{}).Where("organization_id = ?", org.OrganizationID).Update("expires_at", ends).Error)
+	ticket := h.orgAuthorize(provider, providerID, "pc-1", "sub-zhang", "张三")
+	h.now = ends
+	require.Equal(t, termv1.Status_STATUS_SEAT_UNASSIGNED, h.status(orgIdentity(providerID, ticket, "pc-1")))
+	require.Equal(t, termv1.Status_STATUS_SEAT_UNASSIGNED, h.status(orgIdentity(providerID, "", "pc-2")))
+	logs := h.loginLogs()
+	require.Equal(t, "org_expired", logs[len(logs)-1].ErrorMsg)
+
+	require.NoError(t, h.db.Model(&models.Organization{}).Where("organization_id = ?", org.OrganizationID).Update("expires_at", nil).Error)
 	_, _, err := orgs.SetStatus(lineID, org.OrganizationID, models.OrgStatusDisabled, h.now)
 	require.NoError(t, err)
 	require.Equal(t, termv1.Status_STATUS_SEAT_UNASSIGNED, h.status(orgIdentity(providerID, "", "pc-1")))
+	logs = h.loginLogs()
+	require.Equal(t, "org_disabled", logs[len(logs)-1].ErrorMsg)
+}
+
+func TestPerUserOAuthMemberCapsConcurrentSessionsAndChains(t *testing.T) {
+	h, org, orgs, provider, providerID := perUserHarness(t, 2)
+	first := h.mustSignIn(orgIdentity(providerID, h.orgAuthorize(provider, providerID, "pc-1", "sub-zhang", "张三"), "pc-1"))
+	h.now = h.now.Add(time.Second)
+	second := h.mustSignIn(orgIdentity(providerID, h.orgAuthorize(provider, providerID, "pc-2", "sub-zhang", "张三"), "pc-2"))
+	h.now = h.now.Add(time.Second)
+	third := h.mustSignIn(orgIdentity(providerID, h.orgAuthorize(provider, providerID, "pc-3", "sub-zhang", "张三"), "pc-3"))
+
+	require.Equal(t, termv1.Status_STATUS_SESSION_KICKED, h.heartbeat(first.Session), "third machine kicks the oldest session")
+	require.Equal(t, termv1.Status_STATUS_SUCCESS, h.heartbeat(second.Session))
+	require.Equal(t, termv1.Status_STATUS_SUCCESS, h.heartbeat(third.Session))
+	view, err := orgs.View(lineID, org.OrganizationID, h.now)
+	require.NoError(t, err)
+	require.Equal(t, 1, view.SeatsInUse)
+
+	// Rebuilding one of the two live devices keeps the other live.
+	h.now = h.now.Add(time.Second)
+	res, rebuilt := h.rebuild(second)
+	require.Equal(t, termv1.Status_STATUS_SUCCESS, res.Status)
+	require.Equal(t, termv1.Status_STATUS_SUCCESS, h.heartbeat(rebuilt.Session))
+	require.Equal(t, termv1.Status_STATUS_SUCCESS, h.heartbeat(third.Session))
+
+	// Fourth and fifth devices fit under ChainCapPerSeat; the sixth is refused even with 10 org chains.
+	h.now = h.now.Add(time.Second)
+	h.mustSignIn(orgIdentity(providerID, h.orgAuthorize(provider, providerID, "pc-4", "sub-zhang", "张三"), "pc-4"))
+	h.now = h.now.Add(time.Second)
+	h.mustSignIn(orgIdentity(providerID, h.orgAuthorize(provider, providerID, "pc-5", "sub-zhang", "张三"), "pc-5"))
+	h.now = h.now.Add(time.Second)
+	result, _ := h.signIn(h.wireVersion(), orgIdentity(providerID, h.orgAuthorize(provider, providerID, "pc-6", "sub-zhang", "张三"), "pc-6"))
+	require.Equal(t, termv1.Status_STATUS_CHAIN_CAP_REACHED, result.Status)
 }

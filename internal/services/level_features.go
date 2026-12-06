@@ -81,16 +81,18 @@ type featureInput struct {
 	trials []models.LevelTrial
 }
 
-// effective works out an identity's feature set at now: the features bought outright and the main
-// line's, those of the edition in effect and every edition below it, and on a time-billed line the
-// bundle of its TIME tier. A level trial adds the trial edition and every edition below it until
-// the trial ends; a level that reaches a beta edition's threshold adds that beta edition's own
-// codes. On a time-billed line the editions, the bundle, trials and betas count
-// only while the time runs and is not frozen.
+// effective works out an identity's feature set at now: outright-purchased standalone features
+// always stay, while the main line's base features, active and lower editions, TIME tier bundles,
+// level trials and beta editions only apply while the entitlement is running (unexpired and
+// unfrozen on a time-billed line, or a positive coin balance on a coin-billed line).
 func (l *lineFeatures) effective(in featureInput, now time.Time) []string {
-	features := append(splitFeatCodes(in.entitlement.FeatCodes), l.base...)
-	running := !in.timeBilled || EntitlementTimeActive(in.entitlement, now)
+	features := splitFeatCodes(in.entitlement.FeatCodes)
+	running := in.entitlement.CoinBalance > 0
+	if in.timeBilled {
+		running = EntitlementTimeActive(in.entitlement, now)
+	}
 	if running {
+		features = append(features, l.base...)
 		if rank := l.rankOf(in.entitlement); rank > 0 {
 			features = append(features, l.upTo(rank)...)
 		}

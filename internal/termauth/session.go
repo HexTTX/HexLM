@@ -109,10 +109,11 @@ func envelopePlain(app *models.App, session termsession.Session, issued *service
 }
 
 // graceWindowMs is the offline grace the terminal is told on every successful bootstrap, so a
-// smaller window reaches it without a new sign-in. Only a hardware key works offline: its
-// credential is on the dog. Every other mode gets zero, even on a line that also serves dogs.
+// smaller window reaches it without a new sign-in. Only a personal hardware key works offline: its
+// credential is on the dog. Enterprise hardware dogs always get zero so offline grace cannot
+// bypass online seat caps, and every other mode gets zero even on a line that serves dogs.
 func graceWindowMs(app *models.App, identity *services.Identity) uint64 {
-	if identity.EndUser.Mode != models.EndUserModeHardKey || app.GraceWindowSeconds <= 0 {
+	if identity.EndUser.Mode != models.EndUserModeHardKey || identity.Credential.OrganizationID != nil || app.GraceWindowSeconds <= 0 {
 		return 0
 	}
 	return uint64(app.GraceWindowSeconds) * 1000 // #nosec G115 -- positive, checked above

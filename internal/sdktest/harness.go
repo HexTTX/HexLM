@@ -310,9 +310,10 @@ func (s *Server) AddSender(channel, provider string) error {
 }
 
 // SetSignupMode replaces the line's sign-up policy: account mode takes email sign-ups under the
-// agreement https://example.com/terms, scan mode takes wechat scans.
+// agreement https://example.com/terms, scan mode takes wechat scans. Both grant a short sign-up
+// trial so newly registered E2E accounts hold active time for cloud primitive checks.
 func (s *Server) SetSignupMode(mode string) error {
-	policy := models.SignupPolicy{AppID: LineID, SignupMode: mode}
+	policy := models.SignupPolicy{AppID: LineID, SignupMode: mode, GiftEnabled: true, GiftMinutes: 60}
 	switch mode {
 	case models.SignupModeAccount:
 		policy.AccountKinds, policy.AgreementURL = "email", "https://example.com/terms"

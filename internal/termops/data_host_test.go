@@ -1,6 +1,7 @@
 package termops_test
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -8,6 +9,7 @@ import (
 	"hexlm/config"
 	"hexlm/database/models"
 	"hexlm/internal/services"
+	"hexlm/internal/termsession"
 
 	"github.com/stretchr/testify/require"
 )
@@ -27,7 +29,7 @@ func dataDelete(opID, key string) *termv1.DailyPlain {
 func TestDataHostActionsSignListAndDelete(t *testing.T) {
 	h := newCloudHarness(t)
 	require.NoError(t, h.db.AutoMigrate(&models.DataHostCfg{}))
-	identity := h.createAccount("alice", "")
+	identity := h.createActiveAccount("alice")
 	alice := h.signIn(identity)
 
 	// A line without a quota takes no uploads: 50, the same as a key that is not there.
@@ -74,4 +76,42 @@ func TestDataHostActionsSignListAndDelete(t *testing.T) {
 	require.NoError(t, h.db.Model(&models.App{}).Where("app_id = ?", lineID).Update("cloud_enabled", false).Error)
 	result, _ = h.act(alice, dataList())
 	require.Equal(t, termv1.Status_STATUS_CLOUD_PAUSED, result.Status)
+}
+
+func TestDataHostPresignBindsToTerminalSession(t *testing.T) {
+	h := newCloudHarness(t)
+	require.NoError(t, h.db.AutoMigrate(&models.DataHostCfg{}))
+	require.NoError(t, h.db.Create(&models.DataHostCfg{AppID: lineID, PerUserBytes: 1 << 20, UpdatedAt: h.now}).Error)
+	identity := h.createActiveAccount("alice")
+	alice := h.signIn(identity)
+
+	tokenFromURL := func(rawURL string) string {
+		t.Helper()
+		_, token, ok := strings.Cut(rawURL, services.DataHostTransferPath)
+		require.True(t, ok, rawURL)
+		return token
+	}
+
+	root := filepath.Join(t.TempDir(), "hosted")
+	hosting := services.NewDataHostService(h.db).UseDataHostRoot(root)
+
+	res, body := h.act(alice, dataPresign("saves/bound.dat", true, 5))
+	require.Equal(t, termv1.Status_STATUS_SUCCESS, res.Status)
+	_, err := hosting.Upload(tokenFromURL(body.GetDataPresign().GetUrl()), 5, strings.NewReader("hello"), h.now)
+	require.NoError(t, err)
+
+	// Presign another upload and a download while live, then revoke the terminal session.
+	res, upBody := h.act(alice, dataPresign("saves/bound2.dat", true, 3))
+	require.Equal(t, termv1.Status_STATUS_SUCCESS, res.Status)
+	res, dlBody := h.act(alice, dataPresign("saves/bound.dat", false, 0))
+	require.Equal(t, termv1.Status_STATUS_SUCCESS, res.Status)
+
+	sessions := h.store.List(termsession.Match{AppIDs: []string{lineID}, EndUserID: identity.EndUser.EndUserID}, h.now)
+	require.Len(t, sessions, 1)
+	require.True(t, h.store.EndOne(sessions[0].SessionID, termsession.EndRevoked, h.now))
+
+	_, err = hosting.Upload(tokenFromURL(upBody.GetDataPresign().GetUrl()), 3, strings.NewReader("bye"), h.now)
+	require.ErrorIs(t, err, services.ErrDataHostTokenInvalid)
+	_, _, _, err = hosting.Download(tokenFromURL(dlBody.GetDataPresign().GetUrl()), h.now)
+	require.ErrorIs(t, err, services.ErrDataHostTokenInvalid)
 }

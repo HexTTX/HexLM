@@ -13,6 +13,11 @@ import (
 // ErrDuplicate is a session ID the store already holds.
 var ErrDuplicate = errors.New("terminal session already exists")
 
+// PerUserSessionCap bounds how many concurrent live sessions one per-user seat holder may keep
+// under a single enterprise seat, preventing one member from multiplying a seat across arbitrary
+// machines while still allowing common multi-device use (such as desktop and laptop).
+const PerUserSessionCap = 2
+
 type memoryEntry struct {
 	session Session
 	// crypto caches derived AEAD ciphers and response MAC key for this immutable SessionKey.
@@ -178,6 +183,26 @@ func (m *MemoryStore) CreateSeated(session Session, seatCap int, now time.Time) 
 	if previous, ok := m.byChain[session.ChainID]; ok {
 		if entry := m.drop(previous); entry != nil {
 			displaced = append(displaced, clone(entry.session))
+		}
+	}
+	if session.SeatKey != "" && PerUserSessionCap > 0 {
+		var mine []*memoryEntry
+		for id := range m.byOrg[session.OrganizationID] {
+			if entry := m.sessions[id]; entry != nil && live(&entry.session, now) && entry.session.SeatHolder() == session.SeatHolder() {
+				mine = append(mine, entry)
+			}
+		}
+		sort.Slice(mine, func(i, j int) bool {
+			if mine[i].session.CreatedAt.Equal(mine[j].session.CreatedAt) {
+				return mine[i].session.SessionID < mine[j].session.SessionID
+			}
+			return mine[i].session.CreatedAt.Before(mine[j].session.CreatedAt)
+		})
+		for len(mine) >= PerUserSessionCap {
+			if kicked, ok := m.end(mine[0].session.SessionID, EndKicked, time.Time{}); ok {
+				displaced = append(displaced, kicked)
+			}
+			mine = mine[1:]
 		}
 	}
 	m.store(session, crypto)

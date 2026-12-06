@@ -29,7 +29,7 @@ func orgPending(a *attempt, ticket *oauthlogin.Ticket, source *services.OrgProvi
 // answers 31.
 func (a *attempt) orgOAuth(providerID, ticketID, deviceID string) termserver.Outcome {
 	a.log.LoginMethod = "org_oauth"
-	release, ok := a.f.admission.lookup.enter()
+	release, ok := a.f.admission.enterLookup(a.app.AppID)
 	if !ok {
 		return retryAt(termv1.Status_STATUS_BOOTSTRAP_ADMIT_FULL, a.f.admission.retryAt(a.now, false))
 	}
@@ -42,8 +42,12 @@ func (a *attempt) orgOAuth(providerID, ticketID, deviceID string) termserver.Out
 	if err != nil {
 		return internalError("enterprise sign-in could not read the identity source", err)
 	}
-	if !source.Organization.Active() {
-		return a.fail(reject(termv1.Status_STATUS_SEAT_UNASSIGNED), "org_disabled")
+	if !source.Organization.ActiveAt(a.now) {
+		reason := "org_disabled"
+		if source.Organization.Active() {
+			reason = "org_expired"
+		}
+		return a.fail(reject(termv1.Status_STATUS_SEAT_UNASSIGNED), reason)
 	}
 	tickets := a.f.opts.Tickets
 	if ticketID == "" {

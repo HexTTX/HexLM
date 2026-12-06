@@ -190,10 +190,18 @@ func (c *control) users(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &in) {
 		return
 	}
+	now := time.Now()
 	identity, err := services.NewIdentityService(c.server.DB).CreateEndUser(services.CreateEndUserInput{
-		AppID: sdktest.LineID, Mode: models.EndUserModeAccount, UserName: in.UserName, Password: in.Password, Now: time.Now(),
+		AppID: sdktest.LineID, Mode: models.EndUserModeAccount, UserName: in.UserName, Password: in.Password, Now: now,
 	})
 	if err != nil {
+		reply(w, http.StatusOK, map[string]any{"end_user_id": "", "error": err.Error()})
+		return
+	}
+	expires := now.Add(24 * time.Hour)
+	if err := c.server.DB.Model(&models.Entitlement{}).
+		Where("entitlement_id = ?", identity.Entitlement.EntitlementID).
+		Updates(map[string]any{"expires_at": expires, "active_tier": models.TimeTierMonth, "updated_at": now}).Error; err != nil {
 		reply(w, http.StatusOK, map[string]any{"end_user_id": "", "error": err.Error()})
 		return
 	}

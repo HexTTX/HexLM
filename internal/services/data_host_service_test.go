@@ -2,6 +2,8 @@ package services
 
 import (
 	"bytes"
+	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -10,13 +12,27 @@ import (
 
 	"hexlm/config"
 	"hexlm/database/models"
+	"hexlm/internal/kit"
+	"hexlm/internal/termsession"
 
+	"github.com/alicebob/miniredis/v2"
 	"github.com/glebarez/sqlite"
+	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 )
 
 const dataHostTestLine = "line-data-host"
+
+func seedDataHostUser(t *testing.T, db *gorm.DB, appID, endUserID string) {
+	t.Helper()
+	require.NoError(t, db.Create(&models.EndUser{
+		EndUserID: endUserID,
+		AppID:     appID,
+		Mode:      models.EndUserModeAccount,
+		CreatedAt: time.Now(),
+	}).Error)
+}
 
 func setupDataHostTest(t *testing.T) (*gorm.DB, *DataHostService, string) {
 	t.Helper()
@@ -32,6 +48,8 @@ func setupDataHostTest(t *testing.T) (*gorm.DB, *DataHostService, string) {
 	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(&models.App{
 		AppID: dataHostTestLine, UserID: "owner", Name: "Line", Status: "active", CloudEnabled: true,
 	}).Error)
+	seedDataHostUser(t, db, dataHostTestLine, "alice")
+	seedDataHostUser(t, db, dataHostTestLine, "bob")
 	root := filepath.Join(t.TempDir(), "hosted")
 	return db, NewDataHostService(db).UseDataHostRoot(root), root
 }
@@ -118,7 +136,9 @@ func TestDataHostAddressesBindMethodSizeAndTime(t *testing.T) {
 
 	_, err = s.Upload(token, 5, strings.NewReader("12345"), now)
 	require.ErrorIs(t, err, ErrDataHostSizeMismatch, "Content-Length must be the signed size")
-	_, err = s.Upload(token, 4, strings.NewReader("12"), now)
+	shortAddr, err := s.Presign(dataHostTestLine, "alice", "short.bin", true, 4, now)
+	require.NoError(t, err)
+	_, err = s.Upload(tokenOf(t, shortAddr), 4, strings.NewReader("12"), now)
 	require.ErrorIs(t, err, ErrDataHostSizeMismatch, "a short body is refused")
 	_, err = s.Upload(token+"x", 4, strings.NewReader("1234"), now)
 	require.ErrorIs(t, err, ErrDataHostLinkInvalid, "a tampered signature")
@@ -131,6 +151,8 @@ func TestDataHostAddressesBindMethodSizeAndTime(t *testing.T) {
 	require.ErrorIs(t, err, ErrDataHostLinkInvalid, "expired")
 	_, err = s.Upload(token, 4, strings.NewReader("1234"), now)
 	require.NoError(t, err)
+	_, err = s.Upload(token, 4, strings.NewReader("1234"), now)
+	require.ErrorIs(t, err, ErrDataHostTokenInvalid, "a used upload address cannot be replayed")
 }
 
 func TestDataHostQuotasAndOverwrites(t *testing.T) {
@@ -188,8 +210,13 @@ func TestDataHostRefusesTransfersPastTheGateAndWhilePaused(t *testing.T) {
 	require.NoError(t, err)
 
 	var releases []func()
-	for range config.GetPresignMaxTransfers() {
-		release, ok := dataHostTransfers.acquire()
+	t.Cleanup(func() {
+		for _, release := range releases {
+			release()
+		}
+	})
+	for i := range config.GetPresignMaxTransfers() {
+		release, ok := dataHostTransfers.acquire(fmt.Sprintf("busy-line-%d", i), fmt.Sprintf("busy-user-%d", i))
 		require.True(t, ok)
 		releases = append(releases, release)
 	}
@@ -200,6 +227,7 @@ func TestDataHostRefusesTransfersPastTheGateAndWhilePaused(t *testing.T) {
 	for _, release := range releases {
 		release()
 	}
+	releases = nil
 
 	require.NoError(t, db.Model(&models.App{}).Where("app_id = ?", dataHostTestLine).Update("cloud_enabled", false).Error)
 	_, err = s.Upload(tokenOf(t, address), 1, strings.NewReader("x"), now)
@@ -243,25 +271,378 @@ func TestDataHostUploadLocksQuotaRowAndHoldsLimitUnderConcurrency(t *testing.T) 
 	require.NoError(t, err)
 	sqlDB.SetMaxOpenConns(1)
 	useCloudLimits(t, func(cfg *config.Config) {
-		cfg.Presign.MaxTransfers = 10
+		cfg.Presign.MaxTransfers = 16
+		cfg.DataHost.MaxUserBytes = 1 << 20
+		cfg.DataHost.MaxLineBytes = 1 << 20
 	})
 
 	now := time.Now()
-	_, err = s.SaveQuota(dataHostTestLine, 10, "owner", now)
+	_, err = s.SaveQuota(dataHostTestLine, 1<<20, "owner", now)
 	require.NoError(t, err)
 	locks := recordUpdateLocks(t, db)
 
+	const uploadSize = 600 << 10
+	payload := bytes.Repeat([]byte("a"), uploadSize)
 	tokens := make([]string, 4)
 	for i := range tokens {
-		addr, err := s.Presign(dataHostTestLine, "alice", "file-"+string(rune('a'+i))+".bin", true, 6, now)
+		userID := fmt.Sprintf("concurrent-user-%d", i)
+		seedDataHostUser(t, db, dataHostTestLine, userID)
+		addr, err := s.Presign(dataHostTestLine, userID, "file.bin", true, uploadSize, now)
 		require.NoError(t, err)
 		tokens[i] = tokenOf(t, addr)
 	}
 	outcomes := runConcurrently(len(tokens), func(i int) error {
-		_, err := s.Upload(tokens[i], 6, strings.NewReader("123456"), now)
+		_, err := s.Upload(tokens[i], uploadSize, bytes.NewReader(payload), now)
 		return err
 	})
 	require.Equal(t, 1, outcomes[nil])
 	require.Equal(t, 3, outcomes[ErrCloudQuotaFull])
 	require.Contains(t, locks(), (models.DataHostCfg{}).TableName())
+}
+
+type blockingReader struct {
+	started chan struct{}
+	release chan struct{}
+	data    []byte
+	offset  int
+	once    bool
+}
+
+func (r *blockingReader) Read(p []byte) (int, error) {
+	if !r.once {
+		r.once = true
+		close(r.started)
+		<-r.release
+	}
+	if r.offset >= len(r.data) {
+		return 0, io.EOF
+	}
+	n := copy(p, r.data[r.offset:])
+	r.offset += n
+	return n, nil
+}
+
+type hookReader struct {
+	data   []byte
+	offset int
+	hooked bool
+	onRead func()
+}
+
+func (r *hookReader) Read(p []byte) (int, error) {
+	if !r.hooked {
+		r.hooked = true
+		r.onRead()
+	}
+	if r.offset >= len(r.data) {
+		return 0, io.EOF
+	}
+	n := copy(p, r.data[r.offset:])
+	r.offset += n
+	return n, nil
+}
+
+func TestDataHostLayeredTransferConcurrencyGate(t *testing.T) {
+	db, s, _ := setupDataHostTest(t)
+	useCloudLimits(t, func(cfg *config.Config) {
+		cfg.Presign.MaxTransfers = config.DefaultPresignMaxTransfers
+	})
+	require.Equal(t, 16, config.GetPresignMaxTransfers())
+
+	const lineB = "line-data-host-b"
+	require.NoError(t, db.Session(&gorm.Session{SkipHooks: true}).Create(&models.App{
+		AppID: lineB, UserID: "owner", Name: "Line B", Status: "active", CloudEnabled: true,
+	}).Error)
+	seedDataHostUser(t, db, lineB, "bob-b")
+	now := time.Now()
+	_, err := s.SaveQuota(dataHostTestLine, 1<<20, "owner", now)
+	require.NoError(t, err)
+	_, err = s.SaveQuota(lineB, 1<<20, "owner", now)
+	require.NoError(t, err)
+
+	firstAddr, err := s.Presign(dataHostTestLine, "alice", "slow.bin", true, 4, now)
+	require.NoError(t, err)
+	secondAddr, err := s.Presign(dataHostTestLine, "alice", "second.bin", true, 4, now)
+	require.NoError(t, err)
+
+	slow := &blockingReader{
+		started: make(chan struct{}),
+		release: make(chan struct{}),
+		data:    []byte("slow"),
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, uploadErr := s.Upload(tokenOf(t, firstAddr), 4, slow, now)
+		done <- uploadErr
+	}()
+	t.Cleanup(func() {
+		select {
+		case <-slow.release:
+		default:
+			close(slow.release)
+		}
+	})
+	<-slow.started
+
+	// User 1's second concurrent transfer on Line A is blocked at both Presign and Upload.
+	_, err = s.Presign(dataHostTestLine, "alice", "third.bin", true, 4, now)
+	require.ErrorIs(t, err, ErrDataHostBusy)
+	_, err = s.Upload(tokenOf(t, secondAddr), 4, strings.NewReader("1234"), now)
+	require.ErrorIs(t, err, ErrDataHostBusy)
+
+	// User 2 on Line B is NOT blocked by User 1's slow transfer on Line A.
+	lineBAddr, err := s.Presign(lineB, "bob-b", "ok.bin", true, 2, now)
+	require.NoError(t, err)
+	_, err = s.Upload(tokenOf(t, lineBAddr), 2, strings.NewReader("ok"), now)
+	require.NoError(t, err)
+
+	// Fill remaining per-line slots on Line A (default maxGlobal=16 => maxLine=4; alice holds 1).
+	var lineAReleases []func()
+	t.Cleanup(func() {
+		for _, release := range lineAReleases {
+			release()
+		}
+	})
+	for i := range 3 {
+		release, ok := dataHostTransfers.acquire(dataHostTestLine, fmt.Sprintf("line-a-peer-%d", i))
+		require.True(t, ok)
+		lineAReleases = append(lineAReleases, release)
+	}
+	// A 5th distinct user on Line A hits the per-line cap, while Line B still has capacity.
+	_, err = s.Presign(dataHostTestLine, "bob", "blocked.bin", true, 2, now)
+	require.ErrorIs(t, err, ErrDataHostBusy)
+	lineBAddr2, err := s.Presign(lineB, "bob-b", "still-ok.bin", true, 2, now)
+	require.NoError(t, err)
+	_, err = s.Upload(tokenOf(t, lineBAddr2), 2, strings.NewReader("ok"), now)
+	require.NoError(t, err)
+
+	// Fill remaining global slots across other lines (4 held on Line A + 12 more = 16).
+	var globalReleases []func()
+	t.Cleanup(func() {
+		for _, release := range globalReleases {
+			release()
+		}
+	})
+	for i := range 12 {
+		release, ok := dataHostTransfers.acquire(fmt.Sprintf("other-line-%d", i), fmt.Sprintf("u-%d", i))
+		require.True(t, ok)
+		globalReleases = append(globalReleases, release)
+	}
+	// Now Line B is also blocked by the global cap.
+	_, err = s.Presign(lineB, "bob-b", "global-full.bin", true, 2, now)
+	require.ErrorIs(t, err, ErrDataHostBusy)
+
+	for _, release := range globalReleases {
+		release()
+	}
+	globalReleases = nil
+	for _, release := range lineAReleases {
+		release()
+	}
+	lineAReleases = nil
+
+	// Finish User 1's slow upload and confirm the slot releases cleanly so secondAddr succeeds once.
+	close(slow.release)
+	require.NoError(t, <-done)
+	_, err = s.Upload(tokenOf(t, secondAddr), 4, strings.NewReader("1234"), now)
+	require.NoError(t, err)
+
+	// Verify small MaxTransfers configs preserve maxLine <= maxGlobal.
+	for _, tc := range []struct {
+		maxGlobal int
+		wantLine  int
+	}{
+		{1, 1},
+		{2, 1},
+		{3, 1},
+		{4, 2},
+		{8, 2},
+		{12, 3},
+		{16, 4},
+	} {
+		useCloudLimits(t, func(cfg *config.Config) {
+			cfg.Presign.MaxTransfers = tc.maxGlobal
+		})
+		gotGlobal, gotLine := transferLimits()
+		require.Equal(t, tc.maxGlobal, gotGlobal)
+		require.Equal(t, tc.wantLine, gotLine)
+		require.LessOrEqual(t, gotLine, gotGlobal)
+	}
+}
+
+func TestDataHostUploadTokenIsSingleUseAcrossMemoryAndSharedCache(t *testing.T) {
+	_, s, _ := setupDataHostTest(t)
+	now := time.Now()
+	_, err := s.SaveQuota(dataHostTestLine, 1<<20, "owner", now)
+	require.NoError(t, err)
+
+	t.Run("in-memory fallback without GlobalCacheManager", func(t *testing.T) {
+		prev := kit.GlobalCacheManager()
+		kit.SetGlobalCacheManager(nil)
+		t.Cleanup(func() { kit.SetGlobalCacheManager(prev) })
+
+		addr, err := s.Presign(dataHostTestLine, "alice", "once-mem.bin", true, 4, now)
+		require.NoError(t, err)
+		token := tokenOf(t, addr)
+
+		_, err = s.Upload(token, 4, strings.NewReader("abcd"), now)
+		require.NoError(t, err)
+		_, err = s.Upload(token, 4, strings.NewReader("efgh"), now)
+		require.ErrorIs(t, err, ErrDataHostTokenInvalid)
+	})
+
+	t.Run("shared redis cache SetNX", func(t *testing.T) {
+		server := miniredis.RunT(t)
+		client := redis.NewClient(&redis.Options{Addr: server.Addr()})
+		t.Cleanup(func() { _ = client.Close() })
+		backend := kit.NewSharedBackend(kit.SharedOptions{Client: client, Shape: "multi"})
+		t.Cleanup(backend.Close)
+
+		prev := kit.GlobalCacheManager()
+		kit.SetGlobalCacheManager(kit.NewSharedCacheManager(backend))
+		t.Cleanup(func() { kit.SetGlobalCacheManager(prev) })
+
+		addr, err := s.Presign(dataHostTestLine, "alice", "once-redis.bin", true, 4, now)
+		require.NoError(t, err)
+		token := tokenOf(t, addr)
+
+		_, err = s.Upload(token, 4, strings.NewReader("1234"), now)
+		require.NoError(t, err)
+		_, err = s.Upload(token, 4, strings.NewReader("5678"), now)
+		require.ErrorIs(t, err, ErrDataHostTokenInvalid)
+	})
+}
+
+func TestDataHostSessionBoundTokenRevocation(t *testing.T) {
+	_, s, _ := setupDataHostTest(t)
+	store := termsession.NewMemoryStore()
+	t.Cleanup(termsession.SetDefault(store))
+
+	now := time.Now()
+	_, err := s.SaveQuota(dataHostTestLine, 1<<20, "owner", now)
+	require.NoError(t, err)
+
+	createLiveSession := func(sessionID, endUserID string) {
+		t.Helper()
+		_, err := store.Create(termsession.Session{
+			SessionID:     sessionID,
+			AppID:         dataHostTestLine,
+			EndUserID:     endUserID,
+			ChainID:       "chain-" + sessionID,
+			CreatedAt:     now,
+			LastSeenAt:    now,
+			ExpiresAt:     now.Add(time.Hour),
+			HardExpiresAt: now.Add(24 * time.Hour),
+		}, 0, now)
+		require.NoError(t, err)
+	}
+
+	createLiveSession("sess-alice-1", "alice")
+	uploadAddr, err := s.PresignForSession(dataHostTestLine, "alice", "sess-alice-1", "doc.bin", true, 5, now)
+	require.NoError(t, err)
+	_, err = s.Upload(tokenOf(t, uploadAddr), 5, strings.NewReader("hello"), now)
+	require.NoError(t, err)
+
+	downloadAddr, err := s.PresignForSession(dataHostTestLine, "alice", "sess-alice-1", "doc.bin", false, 0, now)
+	require.NoError(t, err)
+	data, _, release, err := s.Download(tokenOf(t, downloadAddr), now)
+	require.NoError(t, err)
+	release()
+	require.Equal(t, "hello", string(data))
+
+	// Mint another upload token on the same session, then revoke the session with EndOne.
+	revokedUploadAddr, err := s.PresignForSession(dataHostTestLine, "alice", "sess-alice-1", "after-endone.bin", true, 3, now)
+	require.NoError(t, err)
+	require.True(t, store.EndOne("sess-alice-1", termsession.EndRevoked, now))
+
+	_, err = s.Upload(tokenOf(t, revokedUploadAddr), 3, strings.NewReader("abc"), now)
+	require.ErrorIs(t, err, ErrDataHostTokenInvalid)
+	_, _, _, err = s.Download(tokenOf(t, downloadAddr), now)
+	require.ErrorIs(t, err, ErrDataHostTokenInvalid)
+
+	// Ending sessions via Match (e.g. manual hold or admin disconnect) also invalidates tokens.
+	createLiveSession("sess-alice-2", "alice")
+	heldUploadAddr, err := s.PresignForSession(dataHostTestLine, "alice", "sess-alice-2", "after-end.bin", true, 3, now)
+	require.NoError(t, err)
+	heldDownloadAddr, err := s.PresignForSession(dataHostTestLine, "alice", "sess-alice-2", "doc.bin", false, 0, now)
+	require.NoError(t, err)
+	require.Equal(t, 1, store.End(termsession.Match{AppIDs: []string{dataHostTestLine}, EndUserID: "alice"}, termsession.EndHeld, now))
+
+	_, err = s.Upload(tokenOf(t, heldUploadAddr), 3, strings.NewReader("abc"), now)
+	require.ErrorIs(t, err, ErrDataHostTokenInvalid)
+	_, _, _, err = s.Download(tokenOf(t, heldDownloadAddr), now)
+	require.ErrorIs(t, err, ErrDataHostTokenInvalid)
+
+	// Unknown or mismatched-owner session IDs are rejected too.
+	missingSessionAddr, err := s.PresignForSession(dataHostTestLine, "alice", "sess-missing", "missing.bin", true, 3, now)
+	require.NoError(t, err)
+	_, err = s.Upload(tokenOf(t, missingSessionAddr), 3, strings.NewReader("abc"), now)
+	require.ErrorIs(t, err, ErrDataHostTokenInvalid)
+
+	createLiveSession("sess-bob-1", "bob")
+	mismatchedAddr, err := s.PresignForSession(dataHostTestLine, "alice", "sess-bob-1", "mismatch.bin", true, 3, now)
+	require.NoError(t, err)
+	_, err = s.Upload(tokenOf(t, mismatchedAddr), 3, strings.NewReader("abc"), now)
+	require.ErrorIs(t, err, ErrDataHostTokenInvalid)
+}
+
+func TestDataHostRejectsHeldAndErasedUsersWithoutOrphans(t *testing.T) {
+	db, s, root := setupDataHostTest(t)
+	now := time.Now()
+	_, err := s.SaveQuota(dataHostTestLine, 1<<20, "owner", now)
+	require.NoError(t, err)
+
+	upload(t, s, "alice", "existing.bin", []byte("saved"), now)
+	upAddr, err := s.Presign(dataHostTestLine, "alice", "held.bin", true, 4, now)
+	require.NoError(t, err)
+	dlAddr, err := s.Presign(dataHostTestLine, "alice", "existing.bin", false, 0, now)
+	require.NoError(t, err)
+
+	// Placing an active manual hold rejects both uploads and downloads immediately.
+	_, err = NewEnforcementService(db).Hold(dataHostTestLine, "alice", now)
+	require.NoError(t, err)
+	_, err = s.Upload(tokenOf(t, upAddr), 4, strings.NewReader("data"), now)
+	require.ErrorIs(t, err, ErrDataHostTokenInvalid)
+	_, _, _, err = s.Download(tokenOf(t, dlAddr), now)
+	require.ErrorIs(t, err, ErrDataHostTokenInvalid)
+
+	var count int64
+	require.NoError(t, db.Model(&models.DataHostObject{}).Where("app_id = ? AND end_user_id = ? AND object_key = ?", dataHostTestLine, "alice", "held.bin").Count(&count).Error)
+	require.Zero(t, count)
+
+	// Releasing the hold restores access for new transfers.
+	require.NoError(t, NewEnforcementService(db).Release(dataHostTestLine, "alice", now.Add(time.Second)))
+	data, _, release, err := s.Download(tokenOf(t, dlAddr), now.Add(2*time.Second))
+	require.NoError(t, err)
+	release()
+	require.Equal(t, "saved", string(data))
+
+	// Erasing an EndUser rejects presigned uploads and leaves no orphan DB rows or files on disk.
+	bobAddr, err := s.Presign(dataHostTestLine, "bob", "orphan.bin", true, 4, now)
+	require.NoError(t, err)
+	require.NoError(t, db.Where("app_id = ? AND end_user_id = ?", dataHostTestLine, "bob").Delete(&models.EndUser{}).Error)
+	_, err = s.Upload(tokenOf(t, bobAddr), 4, strings.NewReader("body"), now)
+	require.ErrorIs(t, err, ErrDataHostTokenInvalid)
+	require.NoError(t, db.Model(&models.DataHostObject{}).Where("app_id = ? AND end_user_id = ?", dataHostTestLine, "bob").Count(&count).Error)
+	require.Zero(t, count)
+	_, statErr := os.Stat(filepath.Join(root, dataHostTestLine, "bob"))
+	require.ErrorIs(t, statErr, os.ErrNotExist)
+
+	// Even when the user is erased mid-upload while streaming, the transaction rejects and deletes the file.
+	seedDataHostUser(t, db, dataHostTestLine, "charlie")
+	charlieAddr, err := s.Presign(dataHostTestLine, "charlie", "race.bin", true, 4, now)
+	require.NoError(t, err)
+	racingBody := &hookReader{
+		data: []byte("race"),
+		onRead: func() {
+			require.NoError(t, db.Where("app_id = ? AND end_user_id = ?", dataHostTestLine, "charlie").Delete(&models.EndUser{}).Error)
+		},
+	}
+	_, err = s.Upload(tokenOf(t, charlieAddr), 4, racingBody, now)
+	require.ErrorIs(t, err, ErrDataHostTokenInvalid)
+	require.NoError(t, db.Model(&models.DataHostObject{}).Where("app_id = ? AND end_user_id = ?", dataHostTestLine, "charlie").Count(&count).Error)
+	require.Zero(t, count)
+	entries, err := os.ReadDir(filepath.Join(root, dataHostTestLine, "charlie"))
+	require.NoError(t, err)
+	require.Empty(t, entries, "mid-upload erasure must leave no orphaned file on disk")
 }

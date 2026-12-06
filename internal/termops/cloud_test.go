@@ -8,6 +8,8 @@ import (
 	"github.com/HexTTX/HexLM/sdk/go/termv1"
 	"hexlm/config"
 	"hexlm/database/models"
+	"hexlm/internal/funcsts/funcststest"
+	"hexlm/internal/services"
 
 	"github.com/stretchr/testify/require"
 )
@@ -16,6 +18,43 @@ func newCloudHarness(t *testing.T) *harness {
 	h := newHarness(t)
 	require.NoError(t, h.db.AutoMigrate(&models.CloudVarEntry{}, &models.LinkHostEntry{}, &models.CredHostEntry{}, &models.DataHostObject{}, &models.AppFileCleanupTask{}, &models.TelemetryEvent{}))
 	return h
+}
+
+func (h *harness) grantTime(identity *services.Identity, d time.Duration) {
+	h.t.Helper()
+	expires := h.now.Add(d)
+	require.NoError(h.t, h.db.Model(&models.Entitlement{}).
+		Where("app_id = ? AND end_user_id = ?", lineID, identity.EndUser.EndUserID).
+		Updates(map[string]any{"active_tier": models.TimeTierMonth, "expires_at": expires, "freeze_until": nil}).Error)
+}
+
+func (h *harness) grantCoins(identity *services.Identity, coins int64) {
+	h.t.Helper()
+	require.NoError(h.t, h.db.Model(&models.Entitlement{}).
+		Where("app_id = ? AND end_user_id = ?", lineID, identity.EndUser.EndUserID).
+		Update("coin_balance", coins).Error)
+}
+
+func (h *harness) grantFeat(identity *services.Identity, feats string) {
+	h.t.Helper()
+	require.NoError(h.t, h.db.Model(&models.Entitlement{}).
+		Where("app_id = ? AND end_user_id = ?", lineID, identity.EndUser.EndUserID).
+		Update("feat_codes", feats).Error)
+}
+
+func (h *harness) freezeFor(identity *services.Identity, d time.Duration) {
+	h.t.Helper()
+	until := h.now.Add(d)
+	require.NoError(h.t, h.db.Model(&models.Entitlement{}).
+		Where("app_id = ? AND end_user_id = ?", lineID, identity.EndUser.EndUserID).
+		Update("freeze_until", until).Error)
+}
+
+func (h *harness) createActiveAccount(name string) *services.Identity {
+	h.t.Helper()
+	identity := h.createAccount(name, "")
+	h.grantTime(identity, time.Hour)
+	return identity
 }
 
 func (h *harness) lineVar(key, value, feature string) {
@@ -58,8 +97,8 @@ func TestCloudVariablesPutTheLineKeyFirstAndKeepUserKeysToTheirOwner(t *testing.
 	h := newCloudHarness(t)
 	h.lineVar("banner", "line banner", "")
 	h.lineVar("beta.switch", "on", "pro")
-	alice := h.signIn(h.createAccount("alice", ""))
-	bob := h.signIn(h.createAccount("bob", ""))
+	alice := h.signIn(h.createActiveAccount("alice"))
+	bob := h.signIn(h.createActiveAccount("bob"))
 
 	result, _ := h.act(alice, varStore("op-1", "theme", "dark"))
 	require.Equal(t, termv1.Status_STATUS_SUCCESS, result.Status)
@@ -90,7 +129,7 @@ func TestCloudVariablesHoldTheirBounds(t *testing.T) {
 	saved := config.ConfigData.CloudVar
 	t.Cleanup(func() { config.ConfigData.CloudVar = saved })
 	config.ConfigData.CloudVar.MaxUserKeys, config.ConfigData.CloudVar.MaxUserValueBytes, config.ConfigData.CloudVar.MaxFetchKeys = 2, 8, 3
-	alice := h.signIn(h.createAccount("alice", ""))
+	alice := h.signIn(h.createActiveAccount("alice"))
 
 	for i, key := range []string{"a", "b"} {
 		result, _ := h.act(alice, varStore("op-fill-"+key, key, "x"))
@@ -117,7 +156,7 @@ func TestHostedLinksAnswerEmptyWhenMissingAndNameTheLock(t *testing.T) {
 		{EntryID: "l-1", AppID: lineID, Key: "tutorial", TargetURL: "https://cdn.example.com/intro.mp4", CreatedAt: h.now, UpdatedAt: h.now},
 		{EntryID: "l-2", AppID: lineID, Key: "pro.pack", TargetURL: "https://cdn.example.com/pro.zip", RequiredFeat: "pro", CreatedAt: h.now, UpdatedAt: h.now},
 	}).Error)
-	alice := h.signIn(h.createAccount("alice", ""))
+	alice := h.signIn(h.createActiveAccount("alice"))
 
 	_, body := h.act(alice, linkFetch("tutorial"))
 	require.Equal(t, "https://cdn.example.com/intro.mp4", body.GetLinkFetch().GetUrl())
@@ -130,8 +169,8 @@ func TestHostedLinksAnswerEmptyWhenMissingAndNameTheLock(t *testing.T) {
 
 func TestTheVaultKeepsEachEntryToItsIdentityAndSealed(t *testing.T) {
 	h := newCloudHarness(t)
-	alice := h.signIn(h.createAccount("alice", ""))
-	bob := h.signIn(h.createAccount("bob", ""))
+	alice := h.signIn(h.createActiveAccount("alice"))
+	bob := h.signIn(h.createActiveAccount("bob"))
 	webdav := map[string]string{"user": "alice@dav", "password": "s3cret-dav"}
 
 	result, _ := h.act(alice, credStore("op-1", "webdav", webdav))
@@ -161,7 +200,7 @@ func TestTheVaultKeepsEachEntryToItsIdentityAndSealed(t *testing.T) {
 
 func TestTelemetryNeedsNoOpIDAndTakesWhatFits(t *testing.T) {
 	h := newCloudHarness(t)
-	alice := h.signIn(h.createAccount("alice", ""))
+	alice := h.signIn(h.createActiveAccount("alice"))
 	early := uint64(h.now.Add(-time.Hour).UnixMilli())    // #nosec G115 -- a test time
 	recent := uint64(h.now.Add(-time.Minute).UnixMilli()) // #nosec G115 -- a test time
 
@@ -209,4 +248,131 @@ func TestThePausedCloudSwitchStopsEveryPrimitive(t *testing.T) {
 	var kept int64
 	require.NoError(t, h.db.Model(&models.CloudVarEntry{}).Count(&kept).Error)
 	require.EqualValues(t, 1, kept, "pausing keeps the configuration")
+}
+
+func TestCloudPrimitivesRequireActiveEntitlement(t *testing.T) {
+	h := newCloudHarness(t)
+	require.NoError(t, h.db.AutoMigrate(&models.DataHostCfg{}, &models.FuncAccount{}, &models.FuncCredential{}))
+	sts := funcststest.New(t, "s3cret-value")
+	t.Cleanup(services.UseFuncSTS(sts.Client()))
+	require.NoError(t, h.db.Create(&models.EditionBase{AppID: lineID, FeatCodes: "basic"}).Error)
+	h.lineVar("banner", "line banner", "")
+	require.NoError(t, h.db.Create(&models.LinkHostEntry{
+		EntryID: "l-1", AppID: lineID, Key: "tutorial", TargetURL: "https://cdn.example.com/intro.mp4", CreatedAt: h.now, UpdatedAt: h.now,
+	}).Error)
+	require.NoError(t, h.db.Create(&models.DataHostCfg{AppID: lineID, PerUserBytes: 1 << 20, UpdatedAt: h.now}).Error)
+	_, err := services.NewFuncService(h.db).SaveAccount(lineID, services.FuncAccountInput{
+		KeyID: "LTAI5tAbCdEfGh8Q2", Secret: "s3cret-value", RoleArn: "acs:ram::1234567890:role/hexlm-fc",
+	}, "owner", h.now)
+	require.NoError(t, err)
+	require.NoError(t, h.db.Create(&models.FuncCredential{
+		ID: "f-1", AppID: lineID, FunctionID: "render", Region: "cn-hangzhou", FunctionName: "render_pdf", CreatedAt: h.now, UpdatedAt: h.now,
+	}).Error)
+
+	allCloudActions := func(prefix string) map[string]*termv1.DailyPlain {
+		return map[string]*termv1.DailyPlain{
+			"var fetch":    varFetch("banner"),
+			"var store":    varStore(prefix+"-vs", "theme", "dark"),
+			"var delete":   varDelete(prefix+"-vd", "theme"),
+			"link fetch":   linkFetch("tutorial"),
+			"cred store":   credStore(prefix+"-cs", "webdav", map[string]string{"user": "a"}),
+			"cred fetch":   credFetch("webdav"),
+			"telemetry":    telemetryBatch(&termv1.TelemetryEvent{EventType: "start"}),
+			"data presign": dataPresign("saves/one.dat", true, 5),
+			"data list":    dataList(),
+			"data delete":  dataDelete(prefix+"-dd", "saves/one.dat"),
+			"func ticket":  funcTicket("render"),
+		}
+	}
+
+	// Unpaid personal time-billed account is rejected on every cloud primitive.
+	unpaid := h.signIn(h.createAccount("unpaid", ""))
+	for name, plain := range allCloudActions("unpaid") {
+		result, _ := h.act(unpaid, plain)
+		require.Equal(t, termv1.Status_STATUS_FEATURE_LOCKED, result.Status, "unpaid: %s", name)
+	}
+
+	// Expired personal time-billed account is rejected on every cloud primitive.
+	expiredID := h.createAccount("expired", "")
+	h.grantTime(expiredID, -time.Minute)
+	expired := h.signIn(expiredID)
+	for name, plain := range allCloudActions("expired") {
+		result, _ := h.act(expired, plain)
+		require.Equal(t, termv1.Status_STATUS_FEATURE_LOCKED, result.Status, "expired: %s", name)
+	}
+
+	// Self-frozen personal time-billed account is rejected on every cloud primitive.
+	frozenID := h.createActiveAccount("frozen")
+	h.freezeFor(frozenID, time.Hour)
+	frozen := h.signIn(frozenID)
+	for name, plain := range allCloudActions("frozen") {
+		result, _ := h.act(frozen, plain)
+		require.Equal(t, termv1.Status_STATUS_FEATURE_LOCKED, result.Status, "frozen: %s", name)
+	}
+
+	// Expired and disabled enterprise organizations are rejected; active organizations are admitted.
+	expiredAt := h.now.Add(-time.Minute)
+	require.NoError(t, h.db.Create(&models.Organization{
+		OrganizationID: "org-exp", AppID: lineID, Name: "ExpiredOrg", SeatCap: 1, MemberMode: models.OrgMemberShared,
+		Status: models.OrgStatusActive, ExpiresAt: &expiredAt, CreatedAt: h.now, UpdatedAt: h.now,
+	}).Error)
+	orgExpired := h.signIn(h.createAccount("org_expired_user", "org-exp"))
+	for name, plain := range allCloudActions("org-exp") {
+		result, _ := h.act(orgExpired, plain)
+		require.Equal(t, termv1.Status_STATUS_FEATURE_LOCKED, result.Status, "expired org: %s", name)
+	}
+
+	require.NoError(t, h.db.Create(&models.Organization{
+		OrganizationID: "org-dis", AppID: lineID, Name: "DisabledOrg", SeatCap: 1, MemberMode: models.OrgMemberShared,
+		Status: models.OrgStatusDisabled, CreatedAt: h.now, UpdatedAt: h.now,
+	}).Error)
+	orgDisabled := h.signIn(h.createAccount("org_disabled_user", "org-dis"))
+	for name, plain := range allCloudActions("org-dis") {
+		result, _ := h.act(orgDisabled, plain)
+		require.Equal(t, termv1.Status_STATUS_FEATURE_LOCKED, result.Status, "disabled org: %s", name)
+	}
+
+	future := h.now.Add(time.Hour)
+	require.NoError(t, h.db.Create(&models.Organization{
+		OrganizationID: "org-ok", AppID: lineID, Name: "ActiveOrg", SeatCap: 1, MemberMode: models.OrgMemberShared,
+		Status: models.OrgStatusActive, ExpiresAt: &future, CreatedAt: h.now, UpdatedAt: h.now,
+	}).Error)
+	orgActive := h.signIn(h.createAccount("org_active_user", "org-ok"))
+	result, _ := h.act(orgActive, varFetch("banner"))
+	require.Equal(t, termv1.Status_STATUS_SUCCESS, result.Status)
+	result, _ = h.act(orgActive, funcTicket("render"))
+	require.Equal(t, termv1.Status_STATUS_SUCCESS, result.Status)
+
+	// Switch the line to coin billing: zero-coin accounts without bought features are rejected;
+	// accounts with positive coins or standalone purchased features are admitted.
+	require.NoError(t, h.db.Model(&models.App{}).Where("app_id = ?", lineID).Update("billing_mode", models.BillingModePoints).Error)
+	zeroCoin := h.signIn(h.createAccount("zero_coin", ""))
+	for name, plain := range allCloudActions("zero-coin") {
+		result, _ := h.act(zeroCoin, plain)
+		require.Equal(t, termv1.Status_STATUS_FEATURE_LOCKED, result.Status, "zero-coin: %s", name)
+	}
+
+	paidCoinID := h.createAccount("paid_coin", "")
+	h.grantCoins(paidCoinID, 10)
+	paidCoin := h.signIn(paidCoinID)
+	result, _ = h.act(paidCoin, varFetch("banner"))
+	require.Equal(t, termv1.Status_STATUS_SUCCESS, result.Status)
+	result, _ = h.act(paidCoin, dataList())
+	require.Equal(t, termv1.Status_STATUS_SUCCESS, result.Status)
+
+	boughtFeatID := h.createAccount("bought_feat", "")
+	h.grantFeat(boughtFeatID, "vip")
+	boughtFeat := h.signIn(boughtFeatID)
+	result, _ = h.act(boughtFeat, linkFetch("tutorial"))
+	require.Equal(t, termv1.Status_STATUS_SUCCESS, result.Status)
+	result, _ = h.act(boughtFeat, funcTicket("render"))
+	require.Equal(t, termv1.Status_STATUS_SUCCESS, result.Status)
+
+	// A deleted end user whose session is still live in memory is rejected with FEATURE_LOCKED.
+	goneID := h.createAccount("gone_user", "")
+	h.grantCoins(goneID, 5)
+	gone := h.signIn(goneID)
+	require.NoError(t, h.db.Where("end_user_id = ?", goneID.EndUser.EndUserID).Delete(&models.EndUser{}).Error)
+	result, _ = h.act(gone, varFetch("banner"))
+	require.Equal(t, termv1.Status_STATUS_FEATURE_LOCKED, result.Status)
 }

@@ -3,6 +3,7 @@ package services
 import (
 	"context"
 	"crypto/hmac"
+	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -18,6 +19,7 @@ import (
 	"hexlm/config"
 	"hexlm/database/models"
 	"hexlm/internal/kit"
+	"hexlm/internal/termsession"
 
 	"github.com/google/uuid"
 	"go.uber.org/zap"
@@ -38,8 +40,10 @@ var (
 	ErrDataHostBusy = errors.New("too many transfers running")
 	// ErrDataHostPaused means the line's cloud switch is off.
 	ErrDataHostPaused = errors.New("cloud services of the line are paused")
-	// ErrDataHostLinkInvalid means a transfer address is malformed, forged or expired.
+	// ErrDataHostLinkInvalid means a transfer address is malformed, forged, expired, replayed, or revoked.
 	ErrDataHostLinkInvalid = errors.New("transfer address is invalid or expired")
+	// ErrDataHostTokenInvalid aliases ErrDataHostLinkInvalid for callers checking transfer token failures.
+	ErrDataHostTokenInvalid = ErrDataHostLinkInvalid
 	// ErrDataHostSizeMismatch means an upload is not exactly the size it was signed for.
 	ErrDataHostSizeMismatch = errors.New("upload size differs from the signed size")
 	// ErrDataHostQuotaInvalid means a quota is not positive or exceeds the platform's bound.
@@ -53,6 +57,11 @@ const (
 	DataHostTransferPath = "/api/xfer/"
 	// DataHostConsoleUsers bounds the people one console page lists.
 	DataHostConsoleUsers = 200
+	// dataHostMaxTransfersPerUser caps one identity to a single in-flight transfer so it cannot
+	// starve its own line or other tenants.
+	dataHostMaxTransfersPerUser = 1
+	transferTokenCachePrefix    = "data_host:xfer_used:"
+	transferTokenMaxEntries     = 100_000
 )
 
 var dataHostKeyPattern = regexp.MustCompile(`^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$`)
@@ -71,41 +80,165 @@ func validDataHostKey(key string) bool {
 	return true
 }
 
-// transferGate counts the transfers this instance runs; the limit is read on every call so a
-// changed configuration applies at once.
+func transferLimits() (maxGlobal, maxLine int) {
+	maxGlobal = max(config.GetPresignMaxTransfers(), 1)
+	if maxGlobal <= 3 {
+		maxLine = min(max(maxGlobal/2, 1), maxGlobal)
+	} else {
+		maxLine = min(max(maxGlobal/4, 2), maxGlobal)
+	}
+	return maxGlobal, maxLine
+}
+
+func transferUserKey(appID, endUserID string) string {
+	return appID + "\x00" + endUserID
+}
+
+// transferGate enforces global, per-line, and per-user transfer concurrency caps so one tenant or
+// identity cannot starve other lines; limits are read on every call so config updates apply at once.
 type transferGate struct {
 	mu      sync.Mutex
 	running int
+	byLine  map[string]int
+	byUser  map[string]int
 }
 
-var dataHostTransfers = &transferGate{}
-
-func (g *transferGate) full() bool {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	return g.running >= config.GetPresignMaxTransfers()
+func newTransferGate() *transferGate {
+	return &transferGate{
+		byLine: make(map[string]int),
+		byUser: make(map[string]int),
+	}
 }
 
-func (g *transferGate) acquire() (release func(), ok bool) {
+var dataHostTransfers = newTransferGate()
+
+func (g *transferGate) canAcquireLocked(appID, endUserID string) bool {
+	maxGlobal, maxLine := transferLimits()
+	if g.running >= maxGlobal {
+		return false
+	}
+	if appID != "" && g.byLine[appID] >= maxLine {
+		return false
+	}
+	if appID != "" || endUserID != "" {
+		if g.byUser[transferUserKey(appID, endUserID)] >= dataHostMaxTransfersPerUser {
+			return false
+		}
+	}
+	return true
+}
+
+func (g *transferGate) full(appID, endUserID string) bool {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	if g.running >= config.GetPresignMaxTransfers() {
+	return !g.canAcquireLocked(appID, endUserID)
+}
+
+func (g *transferGate) acquire(appID, endUserID string) (release func(), ok bool) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if !g.canAcquireLocked(appID, endUserID) {
 		return nil, false
 	}
+	if g.byLine == nil {
+		g.byLine = make(map[string]int)
+	}
+	if g.byUser == nil {
+		g.byUser = make(map[string]int)
+	}
+	userKey := transferUserKey(appID, endUserID)
 	g.running++
+	if appID != "" {
+		g.byLine[appID]++
+	}
+	if appID != "" || endUserID != "" {
+		g.byUser[userKey]++
+	}
 	var once sync.Once
 	return func() {
 		once.Do(func() {
 			g.mu.Lock()
 			g.running--
+			if appID != "" {
+				if g.byLine[appID] <= 1 {
+					delete(g.byLine, appID)
+				} else {
+					g.byLine[appID]--
+				}
+			}
+			if appID != "" || endUserID != "" {
+				if g.byUser[userKey] <= 1 {
+					delete(g.byUser, userKey)
+				} else {
+					g.byUser[userKey]--
+				}
+			}
 			g.mu.Unlock()
 		})
 	}, true
 }
 
+// transferTokenStore tracks consumed single-use upload token IDs in process memory when no shared
+// cache manager is initialized.
+type transferTokenStore struct {
+	mu        sync.Mutex
+	used      map[string]time.Time
+	lastSweep time.Time
+}
+
+var dataHostUsedTokens = &transferTokenStore{
+	used: make(map[string]time.Time),
+}
+
+func (s *transferTokenStore) claimOnce(tokenID string, expiresAt, now time.Time) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.used == nil {
+		s.used = make(map[string]time.Time)
+	}
+	if s.lastSweep.IsZero() || now.Sub(s.lastSweep) >= time.Minute || len(s.used) >= transferTokenMaxEntries {
+		for id, exp := range s.used {
+			if !now.Before(exp) {
+				delete(s.used, id)
+			}
+		}
+		s.lastSweep = now
+	}
+	if exp, exists := s.used[tokenID]; exists && now.Before(exp) {
+		return false
+	}
+	s.used[tokenID] = expiresAt
+	return true
+}
+
+func claimTransferTokenOnce(ctx context.Context, tokenID string, expiresAt, now time.Time) (bool, error) {
+	if tokenID == "" {
+		return true, nil
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	ttl := expiresAt.Sub(now)
+	if ttl < time.Second {
+		ttl = time.Second
+	}
+	ttl += 5 * time.Second
+	if cache := kit.GlobalCacheManager(); cache != nil {
+		claimed, err := cache.SetNX(ctx, transferTokenCachePrefix+tokenID, "1", ttl)
+		if err == nil {
+			return claimed, nil
+		}
+		if errors.Is(err, kit.ErrSharedUnavailable) {
+			return false, err
+		}
+	}
+	return dataHostUsedTokens.claimOnce(tokenID, now.Add(ttl), now), nil
+}
+
 // DataHostService runs data hosting for terminals, the transfer endpoint and the console.
 type DataHostService struct {
 	db      *gorm.DB
+	ctx     context.Context
 	root    func() string
 	cleanup *AppFileCleanupService
 }
@@ -121,10 +254,21 @@ func (s *DataHostService) WithContext(ctx context.Context) *DataHostService {
 		return s
 	}
 	copied := *s
+	copied.ctx = ctx
 	copied.db = s.db.WithContext(ctx)
 	copied.cleanup = NewAppFileCleanupService(copied.db)
 	copied.cleanup.dataHostRoot = s.root
 	return &copied
+}
+
+func (s *DataHostService) context() context.Context {
+	if s.ctx != nil {
+		return s.ctx
+	}
+	if s.db != nil && s.db.Statement != nil && s.db.Statement.Context != nil {
+		return s.db.Statement.Context
+	}
+	return context.Background()
 }
 
 // UseDataHostRoot points the service at another directory, for tests.
@@ -195,7 +339,17 @@ type transferClaim struct {
 	Key       string `json:"k"`
 	Size      int64  `json:"s,omitempty"`
 	ObjectID  string `json:"o,omitempty"`
+	SessionID string `json:"sid,omitempty"`
+	TokenID   string `json:"j,omitempty"`
 	Expires   int64  `json:"e"`
+}
+
+func newTransferTokenID() (string, error) {
+	var raw [16]byte
+	if _, err := rand.Read(raw[:]); err != nil {
+		return "", fmt.Errorf("generate transfer token id: %w", err)
+	}
+	return base64.RawURLEncoding.EncodeToString(raw[:]), nil
 }
 
 func signTransfer(claim transferClaim) (string, error) {
@@ -246,14 +400,31 @@ func transferURL(token string) string {
 // Room is checked here and again when the upload lands; a full transfer gate refuses rather than
 // queues, so the authentication path is never starved.
 func (s *DataHostService) Presign(appID, endUserID, key string, upload bool, size int64, now time.Time) (*DataHostAddress, error) {
+	return s.PresignForSession(appID, endUserID, "", key, upload, size, now)
+}
+
+// PresignForSession signs a transfer address bound to sessionID (when non-empty) so revoking or
+// holding the terminal session immediately invalidates any outstanding transfer link.
+func (s *DataHostService) PresignForSession(appID, endUserID, sessionID, key string, upload bool, size int64, now time.Time) (*DataHostAddress, error) {
 	if !validDataHostKey(key) {
 		return nil, ErrCloudKeyInvalid
 	}
 	if err := dataHostStopped(); err != nil {
 		return nil, err
 	}
+	tokenID, err := newTransferTokenID()
+	if err != nil {
+		return nil, err
+	}
 	expires := now.Add(config.GetPresignTTL())
-	claim := transferClaim{AppID: appID, EndUserID: endUserID, Key: key, Expires: expires.Unix()}
+	claim := transferClaim{
+		AppID:     appID,
+		EndUserID: endUserID,
+		Key:       key,
+		SessionID: sessionID,
+		TokenID:   tokenID,
+		Expires:   expires.Unix(),
+	}
 	if upload {
 		cfg, err := s.quota(appID)
 		if err != nil {
@@ -281,7 +452,7 @@ func (s *DataHostService) Presign(appID, endUserID, key string, upload bool, siz
 		}
 		claim.Method, claim.ObjectID = "GET", object.ObjectID
 	}
-	if dataHostTransfers.full() {
+	if dataHostTransfers.full(appID, endUserID) {
 		return nil, ErrDataHostBusy
 	}
 	token, err := signTransfer(claim)
@@ -391,6 +562,55 @@ func (s *DataHostService) objectPath(appID, endUserID, objectID string) (string,
 	return appFileCleanupDataHostFile(s.root(), appID, endUserID, objectID)
 }
 
+func endUserExists(tx *gorm.DB, appID, endUserID string) (bool, error) {
+	var existing models.EndUser
+	err := tx.Select("end_user_id").Where("app_id = ? AND end_user_id = ?", appID, endUserID).Take(&existing).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+// verifyTransferAuthorization rejects transfer links whose bound session has ended or expired,
+// whose identity is under an active manual hold, or (for uploads) whose identity was erased.
+func (s *DataHostService) verifyTransferAuthorization(claim *transferClaim, now time.Time, requireUser bool) error {
+	if claim.SessionID != "" {
+		if store := termsession.Default(); store != nil {
+			session, err := store.Get(claim.SessionID, now)
+			if err != nil {
+				var ended *termsession.EndedError
+				if errors.Is(err, termsession.ErrNotFound) || errors.As(err, &ended) {
+					return ErrDataHostLinkInvalid
+				}
+				return err
+			}
+			if session.AppID != claim.AppID || session.EndUserID != claim.EndUserID {
+				return ErrDataHostLinkInvalid
+			}
+		}
+	}
+	hold, err := NewEnforcementService(s.db).WithContext(s.context()).ActiveHold(claim.AppID, claim.EndUserID)
+	if err != nil {
+		return err
+	}
+	if hold != nil {
+		return ErrDataHostLinkInvalid
+	}
+	if requireUser {
+		exists, err := endUserExists(s.db, claim.AppID, claim.EndUserID)
+		if err != nil {
+			return err
+		}
+		if !exists {
+			return ErrDataHostLinkInvalid
+		}
+	}
+	return nil
+}
+
 // Upload takes the bytes for a signed upload address: exactly the signed size, sealed, written
 // beside the final name and moved into place once the row is in. Room is checked again in the same
 // transaction, since other uploads may have landed since the address was signed.
@@ -408,11 +628,25 @@ func (s *DataHostService) Upload(token string, contentLength int64, body io.Read
 	if err := s.paused(claim.AppID); err != nil {
 		return nil, err
 	}
-	release, ok := dataHostTransfers.acquire()
+	if err := s.verifyTransferAuthorization(claim, now, true); err != nil {
+		return nil, err
+	}
+	// Acquire the transfer slot before burning the single-use token so a transient 503 Retry-After
+	// refusal does not invalidate a legitimate client's retry.
+	release, ok := dataHostTransfers.acquire(claim.AppID, claim.EndUserID)
 	if !ok {
 		return nil, ErrDataHostBusy
 	}
 	defer release()
+	if claim.TokenID != "" {
+		claimed, err := claimTransferTokenOnce(s.context(), claim.TokenID, time.Unix(claim.Expires, 0), now)
+		if err != nil {
+			return nil, err
+		}
+		if !claimed {
+			return nil, ErrDataHostLinkInvalid
+		}
+	}
 	data, err := io.ReadAll(io.LimitReader(body, claim.Size+1))
 	if err != nil {
 		return nil, fmt.Errorf("read upload: %w", err)
@@ -455,6 +689,22 @@ func (s *DataHostService) Upload(token string, contentLength int64, body io.Read
 		if err != nil {
 			return err
 		}
+		// Re-check identity existence and active hold inside the transaction so erasure or a hold
+		// applied while the body was streaming cannot leave an orphaned object row or file.
+		exists, err := endUserExists(tx, object.AppID, object.EndUserID)
+		if err != nil {
+			return err
+		}
+		if !exists {
+			return ErrDataHostLinkInvalid
+		}
+		hold, err := activeHoldInTx(tx, object.AppID, object.EndUserID)
+		if err != nil {
+			return err
+		}
+		if hold != nil {
+			return ErrDataHostLinkInvalid
+		}
 		if err := checkRoom(tx, object.AppID, object.EndUserID, object.Key, object.SizeBytes, cfg.PerUserBytes, config.GetDataHostLimits()); err != nil {
 			return err
 		}
@@ -492,7 +742,13 @@ func (s *DataHostService) Download(token string, now time.Time) (data []byte, na
 	if err != nil {
 		return nil, "", nil, err
 	}
+	if err := dataHostStopped(); err != nil {
+		return nil, "", nil, err
+	}
 	if err := s.paused(claim.AppID); err != nil {
+		return nil, "", nil, err
+	}
+	if err := s.verifyTransferAuthorization(claim, now, false); err != nil {
 		return nil, "", nil, err
 	}
 	var object models.DataHostObject
@@ -503,30 +759,33 @@ func (s *DataHostService) Download(token string, now time.Time) (data []byte, na
 	if err != nil {
 		return nil, "", nil, err
 	}
-	release, ok := dataHostTransfers.acquire()
+	release, ok := dataHostTransfers.acquire(claim.AppID, claim.EndUserID)
 	if !ok {
 		return nil, "", nil, ErrDataHostBusy
 	}
+	keepSlot := false
+	defer func() {
+		if !keepSlot {
+			release()
+		}
+	}()
 	path, err := s.objectPath(object.AppID, object.EndUserID, object.ObjectID)
 	if err != nil {
-		release()
 		return nil, "", nil, err
 	}
 	sealed, err := os.ReadFile(path) // #nosec G304 -- the path is built from validated identifiers under the hosting root
 	if errors.Is(err, os.ErrNotExist) {
-		release()
 		return nil, "", nil, ErrDataHostNotFound
 	}
 	if err != nil {
-		release()
 		return nil, "", nil, fmt.Errorf("read hosted file: %w", err)
 	}
 	data, err = kit.OpenBoundBytes(sealed, dataHostAAD(object.AppID, object.EndUserID, object.ObjectID))
 	if err != nil {
-		release()
 		return nil, "", nil, fmt.Errorf("open hosted file: %w", err)
 	}
 	segments := strings.Split(object.Key, "/")
+	keepSlot = true
 	return data, segments[len(segments)-1], release, nil
 }
 

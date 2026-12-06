@@ -337,6 +337,71 @@ func TestSeatedSessionsCountByChainAndNeverPastTheCap(t *testing.T) {
 	}
 }
 
+func perUserSeated(id, user, chain string, created time.Time) Session {
+	session := testSession(id, user, chain, created)
+	session.OrganizationID = "org-1"
+	session.SeatKey = user
+	return session
+}
+
+func TestPerUserSeatedSessionsCapConcurrentSessionsPerSeat(t *testing.T) {
+	store := NewMemoryStore()
+	if _, err := store.CreateSeated(perUserSeated("s1", "u1", "c1", t0), 1, t0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.CreateSeated(perUserSeated("s2", "u1", "c2", t0.Add(time.Minute)), 1, t0.Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if len(store.List(Match{OrganizationID: "org-1"}, t0.Add(time.Minute))) != PerUserSessionCap {
+		t.Fatalf("want %d live sessions under one seat", PerUserSessionCap)
+	}
+
+	// Another member still sees the single seat pool full and kicks nobody.
+	if _, err := store.CreateSeated(perUserSeated("b1", "u2", "cb1", t0.Add(time.Minute)), 1, t0.Add(time.Minute)); !errors.Is(err, ErrSeatPoolFull) {
+		t.Fatalf("second member: got %v, want ErrSeatPoolFull", err)
+	}
+	if _, err := store.Get("s1", t0.Add(time.Minute)); err != nil {
+		t.Fatalf("failed seat admission touched s1: %v", err)
+	}
+
+	// A third concurrent device for the same member kicks the oldest session.
+	displaced, err := store.CreateSeated(perUserSeated("s3", "u1", "c3", t0.Add(2*time.Minute)), 1, t0.Add(2*time.Minute))
+	if err != nil || len(displaced) != 1 || displaced[0].SessionID != "s1" {
+		t.Fatalf("third device: displaced %+v, err %v", displaced, err)
+	}
+	requireEnded(t, store, "s1", t0.Add(3*time.Minute), EndKicked)
+	if _, err := store.Get("s2", t0.Add(3*time.Minute)); err != nil {
+		t.Fatalf("s2 should stay live: %v", err)
+	}
+	if _, err := store.Get("s3", t0.Add(3*time.Minute)); err != nil {
+		t.Fatalf("s3 should stay live: %v", err)
+	}
+
+	// Rebuilding an existing chain replaces its own session without kicking the sibling device.
+	displaced, err = store.CreateSeated(perUserSeated("s2b", "u1", "c2", t0.Add(3*time.Minute)), 1, t0.Add(3*time.Minute))
+	if err != nil || len(displaced) != 1 || displaced[0].SessionID != "s2" {
+		t.Fatalf("rebuild: displaced %+v, err %v", displaced, err)
+	}
+	if _, err := store.Get("s2", t0.Add(3*time.Minute)); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("replaced chain session must be gone, not kicked: %v", err)
+	}
+	if _, err := store.Get("s3", t0.Add(3*time.Minute)); err != nil {
+		t.Fatalf("rebuild kicked sibling session s3: %v", err)
+	}
+
+	// An expired sibling session does not count toward the per-seat cap.
+	if _, err := store.Touch("s2b", t0.Add(8*time.Minute), 10*time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	displaced, err = store.CreateSeated(perUserSeated("s4", "u1", "c4", t0.Add(9*time.Minute)), 1, t0.Add(9*time.Minute))
+	if err != nil || len(displaced) != 0 {
+		t.Fatalf("expired s3 should not trigger a kick: displaced %+v, err %v", displaced, err)
+	}
+	if _, err := store.Get("s2b", t0.Add(9*time.Minute)); err != nil {
+		t.Fatalf("s2b should remain live: %v", err)
+	}
+}
+
 func TestSetDefaultRestores(t *testing.T) {
 	first := Default()
 	replacement := NewMemoryStore()

@@ -293,6 +293,10 @@ func TestEnterpriseRightsComeFromTheOrganization(t *testing.T) {
 	app.BillingMode = models.BillingModePoints
 	policies := NewLinePolicyService(db)
 
+	require.True(t, lab.ActiveAt(identityTestNow))
+	require.False(t, lab.ActiveAt(ends))
+	require.False(t, lab.ActiveAt(ends.Add(time.Second)))
+
 	rights, err := policies.TerminalRightsFor(app, shared, identityTestNow)
 	require.NoError(t, err)
 	require.True(t, rights.TimeBilled, "an enterprise identity counts time even on a coin line")
@@ -302,9 +306,15 @@ func TestEnterpriseRightsComeFromTheOrganization(t *testing.T) {
 	require.False(t, rights.Personal)
 	require.Equal(t, []string{"basic", "print"}, rights.FeatCodes)
 
+	rights, err = policies.TerminalRightsFor(app, shared, ends)
+	require.NoError(t, err)
+	require.False(t, rights.TimeValid, "at the exact end time the organization is expired")
+	require.Empty(t, rights.FeatCodes, "an expired organization keeps no base features")
+
 	rights, err = policies.TerminalRightsFor(app, shared, ends.Add(time.Second))
 	require.NoError(t, err)
 	require.False(t, rights.TimeValid, "the organization's end is the credential's end")
+	require.Empty(t, rights.FeatCodes)
 
 	require.NoError(t, db.Model(&models.Organization{}).Where("organization_id = ?", lab.OrganizationID).Update("expires_at", nil).Error)
 	rights, err = policies.TerminalRightsFor(app, shared, ends.Add(time.Hour))
@@ -312,6 +322,16 @@ func TestEnterpriseRightsComeFromTheOrganization(t *testing.T) {
 	require.True(t, rights.TimeValid)
 	require.Nil(t, rights.ExpiresAt)
 	require.Equal(t, models.TimeTierLife, rights.ActiveTier)
+	require.Equal(t, []string{"basic", "print"}, rights.FeatCodes)
+
+	disabled, _, err := orgs.SetStatus(orgTestLine, lab.OrganizationID, models.OrgStatusDisabled, identityTestNow)
+	require.NoError(t, err)
+	require.False(t, disabled.Active())
+	require.False(t, disabled.ActiveAt(identityTestNow))
+	rights, err = policies.TerminalRightsFor(app, shared, identityTestNow)
+	require.NoError(t, err)
+	require.False(t, rights.TimeValid, "a disabled organization holds no valid time")
+	require.Empty(t, rights.FeatCodes, "a disabled organization keeps no base features")
 }
 
 func TestAFailStreakOnAnEnterpriseMachineOnlyTakesThatMachine(t *testing.T) {

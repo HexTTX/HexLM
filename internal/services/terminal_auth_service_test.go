@@ -167,16 +167,37 @@ func TestTerminalRightsJoinFeaturesOfTheEditionInEffect(t *testing.T) {
 
 	rights, err = policies.TerminalRightsFor(timeLine, identity, identityTestNow.Add(2*time.Hour))
 	require.NoError(t, err)
-	require.Equal(t, []string{"basic", "bought"}, rights.FeatCodes, "on a time-billed line the edition ends with the time")
+	require.Equal(t, []string{"bought"}, rights.FeatCodes, "on a time-billed line base and edition features end with the time")
 	require.Zero(t, rights.DeviceBonus)
 	require.Empty(t, rights.EditionCode)
+
+	frozenUntil := identityTestNow.Add(30 * time.Minute)
+	frozen := *identity
+	frozen.Entitlement.FreezeUntil = &frozenUntil
+	rights, err = policies.TerminalRightsFor(timeLine, &frozen, identityTestNow)
+	require.NoError(t, err)
+	require.False(t, rights.TimeValid)
+	require.Equal(t, []string{"bought"}, rights.FeatCodes, "a self-frozen subscription drops base and edition features too")
 
 	coinLine := &models.App{AppID: "line-1", BillingMode: models.BillingModePoints}
 	rights, err = policies.TerminalRightsFor(coinLine, identity, identityTestNow.Add(2*time.Hour))
 	require.NoError(t, err)
 	require.Contains(t, rights.FeatCodes, "cloud", "a coin line's edition is bought outright")
+	require.Contains(t, rights.FeatCodes, "basic")
 	require.False(t, rights.TimeBilled)
 	require.EqualValues(t, 9, rights.CoinBalance)
+
+	zeroCoin := *identity
+	zeroCoin.Entitlement.CoinBalance = 0
+	rights, err = policies.TerminalRightsFor(coinLine, &zeroCoin, identityTestNow)
+	require.NoError(t, err)
+	require.Equal(t, []string{"bought"}, rights.FeatCodes, "a zero-coin account keeps only standalone bought features")
+
+	unpaidCoin := zeroCoin
+	unpaidCoin.Entitlement.FeatCodes = ""
+	rights, err = policies.TerminalRightsFor(coinLine, &unpaidCoin, identityTestNow)
+	require.NoError(t, err)
+	require.Empty(t, rights.FeatCodes, "an unpaid zero-coin account gets no base or edition features")
 
 	gone := "ed-deleted"
 	identity.Entitlement.ActiveEditionID = &gone

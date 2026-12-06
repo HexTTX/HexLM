@@ -305,3 +305,31 @@ func TestReissueDoesNotRotateChainWhenSessionCreateFails(t *testing.T) {
 	require.EqualValues(t, 2, h.chainOf(second.Session.ID).Generation)
 	require.Equal(t, termv1.Status_STATUS_SUCCESS, h.heartbeat(second.Session))
 }
+
+func TestReissueRefusesExpiredOrganizationWithoutRotatingKey(t *testing.T) {
+	h, org, orgs := enterpriseHarness(t, 2, nil)
+	ends := h.now.Add(time.Hour)
+	require.NoError(t, h.db.Model(&models.Organization{}).Where("organization_id = ?", org.OrganizationID).Update("expires_at", ends).Error)
+	h.register(orgs, org, "pc-1")
+	h.now = h.now.Add(time.Millisecond)
+	boot := h.mustSignIn(accountIdentity("lab", password, "pc-1"))
+	chainID := h.sessionChain(boot.Session.ID)
+
+	// At exact expiration, reissue is rejected and keeps the reissue key intact.
+	h.now = ends
+	before := len(h.seatLog())
+	result, _ := h.rebuild(boot)
+	require.Equal(t, termv1.Status_STATUS_SEAT_UNASSIGNED, result.Status)
+	trail := h.seatLog()
+	require.Len(t, trail, before+1)
+	require.Equal(t, models.SeatUnassigned, trail[len(trail)-1].Outcome)
+	require.Equal(t, chainID, *trail[len(trail)-1].ChainID)
+
+	// Once extended, the unrotated key rebuilds the session cleanly.
+	extended := ends.Add(2 * time.Hour)
+	require.NoError(t, h.db.Model(&models.Organization{}).Where("organization_id = ?", org.OrganizationID).Update("expires_at", extended).Error)
+	h.now = ends.Add(time.Second)
+	rebuilt, fresh := h.rebuild(boot)
+	require.Equal(t, termv1.Status_STATUS_SUCCESS, rebuilt.Status)
+	require.NotEqual(t, boot.ReissueKeyID, fresh.ReissueKeyID)
+}

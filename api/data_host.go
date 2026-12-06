@@ -1,13 +1,17 @@
 package api
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"mime"
+	"net"
 	"net/http"
+	"os"
 	"strconv"
 	"time"
 
+	"hexlm/config"
 	"hexlm/internal/kit"
 	"hexlm/internal/services"
 
@@ -142,6 +146,69 @@ func writeDataHostError(c *gin.Context, err error) {
 	}
 }
 
+// dataHostTransferTimeout bounds one upload or download request so stalled clients cannot hold
+// transfer slots indefinitely; tests can shorten it.
+var dataHostTransferTimeout = config.GetPresignTransferTimeout
+
+func isDeadlineUnsupported(err error) bool {
+	return errors.Is(err, http.ErrNotSupported) || errors.Is(err, errors.ErrUnsupported)
+}
+
+func isTransferTimeoutError(err error) bool {
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, os.ErrDeadlineExceeded) {
+		return true
+	}
+	var netErr net.Error
+	return errors.As(err, &netErr) && netErr.Timeout()
+}
+
+// applyTransferDeadline sets bounded read/write deadlines on the underlying HTTP connection via
+// ResponseController and returns a cleanup callback that flushes buffered output under the active
+// deadline before clearing connection deadlines for keep-alive reuse.
+func applyTransferDeadline(w gin.ResponseWriter, read, write bool) func() {
+	timeout := dataHostTransferTimeout()
+	if timeout <= 0 {
+		timeout = config.DefaultPresignTransferTimeoutSeconds * time.Second
+	}
+	rc := http.NewResponseController(w)
+	now := time.Now()
+	readApplied, writeApplied := false, false
+	if read {
+		if err := rc.SetReadDeadline(now.Add(timeout)); err == nil {
+			readApplied = true
+		} else if !isDeadlineUnsupported(err) && kit.Logger != nil {
+			kit.Logger.Warn("failed to set transfer read deadline", zap.Error(err))
+		}
+	}
+	if write {
+		// Leave a short bounded write grace past the read deadline so a 408 timeout response can
+		// still be flushed cleanly after a stalled upload read expires.
+		writeTimeout := timeout
+		if read {
+			writeTimeout += min(timeout, 5*time.Second)
+		}
+		if err := rc.SetWriteDeadline(now.Add(writeTimeout)); err == nil {
+			writeApplied = true
+		} else if !isDeadlineUnsupported(err) && kit.Logger != nil {
+			kit.Logger.Warn("failed to set transfer write deadline", zap.Error(err))
+		}
+	}
+	if !readApplied && !writeApplied {
+		return func() {}
+	}
+	return func() {
+		if w.Written() {
+			w.Flush()
+		}
+		if readApplied {
+			_ = rc.SetReadDeadline(time.Time{})
+		}
+		if writeApplied {
+			_ = rc.SetWriteDeadline(time.Time{})
+		}
+	}
+}
+
 // writeTransferError answers a transfer: an address that does not verify is forbidden, a file that is
 // gone is not found, and a full instance, or one that stopped data hosting, asks the client to
 // come back.
@@ -156,11 +223,13 @@ func writeTransferError(c *gin.Context, err error) {
 	case errors.Is(err, services.ErrDataHostBusy):
 		c.Header("Retry-After", strconv.Itoa(dataHostRetrySeconds))
 		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "传输太多，请稍后再试"})
-	case errors.Is(err, services.ErrDataHostStopped):
+	case errors.Is(err, services.ErrDataHostStopped), errors.Is(err, kit.ErrSharedUnavailable):
 		c.Header("Retry-After", strconv.Itoa(dataHostRetrySeconds))
 		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "暂时不可用，请稍后重试"})
 	case errors.Is(err, services.ErrCloudQuotaFull), errors.Is(err, services.ErrDataHostOff):
 		c.JSON(http.StatusConflict, gin.H{"error": "额度已满或已不收新文件"})
+	case isTransferTimeoutError(err):
+		c.JSON(http.StatusRequestTimeout, gin.H{"error": "传输超时，请重试"})
 	default:
 		kit.Logger.Error("hosted file transfer failed", zap.Error(err))
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "暂时不可用，请稍后重试"})
@@ -174,6 +243,8 @@ func PutDataHostTransfer(c *gin.Context) {
 		c.JSON(http.StatusLengthRequired, gin.H{"error": "需要 Content-Length"})
 		return
 	}
+	cleanupDeadline := applyTransferDeadline(c.Writer, true, true)
+	defer cleanupDeadline()
 	object, err := dataHostService(c).Upload(c.Param("token"), c.Request.ContentLength, c.Request.Body, time.Now())
 	if err != nil {
 		writeTransferError(c, err)
@@ -184,12 +255,15 @@ func PutDataHostTransfer(c *gin.Context) {
 
 // GetDataHostTransfer serves a signed download as an attachment.
 func GetDataHostTransfer(c *gin.Context) {
+	cleanupDeadline := applyTransferDeadline(c.Writer, false, true)
 	data, name, release, err := dataHostService(c).Download(c.Param("token"), time.Now())
 	if err != nil {
 		writeTransferError(c, err)
+		cleanupDeadline()
 		return
 	}
 	defer release()
+	defer cleanupDeadline()
 	c.Header("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": name}))
 	c.Header("X-Content-Type-Options", "nosniff")
 	c.Header("Cache-Control", "no-store")
