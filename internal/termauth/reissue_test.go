@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/HexTTX/HexLM/sdk/go/termclient"
+	"github.com/HexTTX/HexLM/sdk/go/termcrypto"
 	"github.com/HexTTX/HexLM/sdk/go/termv1"
 	"hexlm/config"
 	"hexlm/database/models"
@@ -16,6 +17,7 @@ import (
 	"hexlm/internal/termsession"
 
 	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/proto"
 )
 
 func (h *harness) sendReissue(req *termclient.Reissue) (*termclient.Result, *termclient.Bootstrap) {
@@ -201,6 +203,10 @@ func TestReissueIsRefusedLikeASignIn(t *testing.T) {
 }
 
 func TestReissueRejectsOutOfWindowTimestampsAndPreservesChainOnDelayedReplay(t *testing.T) {
+	prevReplay := config.ConfigData.TerminalSession.ReissueReplaySeconds
+	config.ConfigData.TerminalSession.ReissueReplaySeconds = 60
+	t.Cleanup(func() { config.ConfigData.TerminalSession.ReissueReplaySeconds = prevReplay })
+
 	h := newHarness(t, nil)
 	h.createAccount("alice")
 	first := h.mustSignIn(accountIdentity("alice", password, "pc-1"))
@@ -332,4 +338,59 @@ func TestReissueRefusesExpiredOrganizationWithoutRotatingKey(t *testing.T) {
 	rebuilt, fresh := h.rebuild(boot)
 	require.Equal(t, termv1.Status_STATUS_SUCCESS, rebuilt.Status)
 	require.NotEqual(t, boot.ReissueKeyID, fresh.ReissueKeyID)
+}
+
+func TestReissueDeviceBindingAndTenMinutePendingNonceRetry(t *testing.T) {
+	h := newHarness(t, nil)
+	h.createAccount("alice")
+	first := h.mustSignIn(accountIdentity("alice", password, "pc-1"))
+	chainID := h.sessionChain(first.Session.ID)
+
+	// Mismatched device_id is refused with STATUS_REISSUE_KEY_INVALID without rotating the chain.
+	wrongDev, err := termclient.NewReissueWithDevice(h.wireVersion(), first.ReissueKeyID, "pc-2", first.ReissueKey, h.now)
+	require.NoError(t, err)
+	result, _ := h.sendReissue(wrongDev)
+	require.Equal(t, termv1.Status_STATUS_REISSUE_KEY_INVALID, result.Status)
+	require.True(t, result.Authenticated)
+	require.EqualValues(t, 1, h.chainOf(first.Session.ID).Generation)
+
+	// Whitespace-only device_id is also refused cleanly.
+	blankDev, err := termclient.NewReissueWithDevice(h.wireVersion(), first.ReissueKeyID, "   ", first.ReissueKey, h.now)
+	require.NoError(t, err)
+	result, _ = h.sendReissue(blankDev)
+	require.Equal(t, termv1.Status_STATUS_REISSUE_KEY_INVALID, result.Status)
+
+	// Matching device_id succeeds with a chosen pending_nonce and returns a signed EntitlementLease.
+	pendingNonce := termclient.NewNonce()
+	req, err := termclient.NewReissueWithDeviceAndNonce(h.wireVersion(), first.ReissueKeyID, "pc-1", first.ReissueKey, h.now, pendingNonce)
+	require.NoError(t, err)
+	firstRes, second := h.sendReissue(req)
+	require.Equal(t, termv1.Status_STATUS_SUCCESS, firstRes.Status)
+	signPub, _, err := termcrypto.ParsePublicKey(h.version.PublicKey)
+	require.NoError(t, err)
+	require.True(t, termcrypto.VerifyLease(signPub, second.Lease, second.LeaseSig))
+	var lease termv1.EntitlementLease
+	require.NoError(t, proto.Unmarshal(second.Lease, &lease))
+	require.Equal(t, second.Session.ID, lease.GetSessionId())
+
+	// Simulate a lost response: 7 minutes later (past the old 60s window, inside the 10-minute default
+	// replay window), rebuilding a fresh frame with the persisted pending_nonce gets the exact first
+	// answer back without revoking the chain.
+	require.Equal(t, 10*time.Minute, config.GetTerminalReissueReplayWindow())
+	h.now = h.now.Add(7 * time.Minute)
+	retryWrongDev, err := termclient.NewReissueWithDeviceAndNonce(h.wireVersion(), first.ReissueKeyID, "pc-2", first.ReissueKey, h.now, pendingNonce)
+	require.NoError(t, err)
+	wrongRes, _ := h.sendReissue(retryWrongDev)
+	require.Equal(t, termv1.Status_STATUS_REISSUE_KEY_INVALID, wrongRes.Status)
+
+	retryReq, err := termclient.NewReissueWithDeviceAndNonce(h.wireVersion(), first.ReissueKeyID, "pc-1", first.ReissueKey, h.now, pendingNonce)
+	require.NoError(t, err)
+	retryRes, retryBoot := h.sendReissue(retryReq)
+	require.Equal(t, termv1.Status_STATUS_SUCCESS, retryRes.Status)
+	require.Equal(t, second.Session.ID, retryBoot.Session.ID)
+	require.Equal(t, second.ReissueKeyID, retryBoot.ReissueKeyID)
+	require.Equal(t, firstRes.SrvTime, retryRes.SrvTime)
+	var chain models.ReissueCredential
+	require.NoError(t, h.db.Take(&chain, "chain_id = ?", chainID).Error)
+	require.Nil(t, chain.RevokedAt)
 }

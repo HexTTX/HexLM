@@ -154,7 +154,7 @@ func GetAuthWindow() time.Duration {
 
 // Session rebuild replay window bounds, in seconds.
 const (
-	DefaultTerminalReissueReplaySeconds = 60
+	DefaultTerminalReissueReplaySeconds = 600
 	minTerminalReissueReplaySeconds     = 5
 	maxTerminalReissueReplaySeconds     = 3600
 )

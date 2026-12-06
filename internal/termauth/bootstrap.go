@@ -12,8 +12,10 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/HexTTX/HexLM/sdk/go/termcrypto"
 	"github.com/HexTTX/HexLM/sdk/go/termv1"
 	"hexlm/config"
+	"hexlm/database/core"
 	"hexlm/database/models"
 	"hexlm/internal/kit"
 	"hexlm/internal/oauthlogin"
@@ -161,6 +163,86 @@ func (b *Bootstrap) FirstAuth() termserver.BootHandler {
 // Reissue returns the handler of session rebuild frames.
 func (b *Bootstrap) Reissue() termserver.BootHandler {
 	return reissue{b}
+}
+
+// SignReject signs a rejection frame's signed header and payload bytes (without field 17) using
+// the Ed25519 signing key of (appID, versionID). Accepts either wire or hyphenated IDs and signs
+// even revoked versions so terminals can authenticate STATUS_VERSION_REVOKED notices.
+func (b *Bootstrap) SignReject(ctx context.Context, appID, versionID string, headerSigned, bodyWithoutSig []byte) ([]byte, bool) {
+	if appID == "" || versionID == "" {
+		return nil, false
+	}
+	storedAppID, storedVersionID := storedID(appID), storedID(versionID)
+	version, err := services.NewVersionService(b.opts.DB).WithContext(ctx).GetVersion(storedVersionID)
+	if err != nil || version.AppID != storedAppID {
+		return nil, false
+	}
+	keys, err := services.OpenVersionKeys(version)
+	if err != nil {
+		return nil, false
+	}
+	return termcrypto.SignReject(keys.Sign, headerSigned, bodyWithoutSig), true
+}
+
+// RefreshGraceGrant builds a freshly anchored signed GraceGrant for a personal hardware-key
+// session whose line allows offline grace, so heartbeats keep the offline anchor moving forward.
+func (b *Bootstrap) RefreshGraceGrant(ctx context.Context, session termsession.Session, now time.Time) ([]byte, []byte) {
+	if session.AppID == "" || session.VersionID == "" || session.EndUserID == "" || session.ChainID == "" {
+		return nil, nil
+	}
+	app, err := services.LoadTerminalApp(b.opts.DB, session.AppID)
+	if err != nil || app.GraceWindowSeconds <= 0 {
+		return nil, nil
+	}
+	identity, err := services.NewIdentityService(b.opts.DB).WithContext(ctx).Get(session.AppID, session.EndUserID)
+	if err != nil {
+		return nil, nil
+	}
+	graceMs := graceWindowMs(app, identity)
+	if graceMs == 0 || identity.Credential.DogID == nil || *identity.Credential.DogID == "" {
+		return nil, nil
+	}
+	version, err := services.NewVersionService(b.opts.DB).WithContext(ctx).GetVersion(session.VersionID)
+	if err != nil || version.AppID != app.AppID {
+		return nil, nil
+	}
+	keys, err := services.OpenVersionKeys(version)
+	if err != nil {
+		return nil, nil
+	}
+	rights, err := services.NewLinePolicyService(b.opts.DB).TerminalRightsFor(app, identity, now)
+	if err != nil {
+		return nil, nil
+	}
+	grant, sig, err := SignGraceGrantFor(keys.Sign, app.AppID, version.VersionID, session.ChainID, *identity.Credential.DogID, now, graceMs, rights)
+	if err != nil {
+		return nil, nil
+	}
+	return grant, sig
+}
+
+// SignLeaseForSession loads the session's version signing key and returns a signed
+// EntitlementLease bound to session and hostNonce.
+func (b *Bootstrap) SignLeaseForSession(ctx context.Context, session termsession.Session, hostNonce []byte, rights *services.TerminalRights, now time.Time) ([]byte, []byte, error) {
+	version, err := services.NewVersionService(b.opts.DB).WithContext(ctx).GetVersion(session.VersionID)
+	if err != nil {
+		return nil, nil, err
+	}
+	if version.AppID != session.AppID {
+		return nil, nil, services.ErrVersionNotFound
+	}
+	keys, err := services.OpenVersionKeys(version)
+	if err != nil {
+		return nil, nil, err
+	}
+	return SignLeaseFor(keys.Sign, session.AppID, version.VersionID, session.EndUserID, session.SessionID, hostNonce, rights, now, config.GetTerminalSessionTTL())
+}
+
+func (b *Bootstrap) db() *gorm.DB {
+	if b.opts.DB != nil {
+		return b.opts.DB
+	}
+	return core.ActiveDB()
 }
 
 func sleep(ctx context.Context, d time.Duration) {

@@ -2,7 +2,9 @@ package termauth
 
 import (
 	"context"
+	"crypto/ed25519"
 	"crypto/rand"
+	"strings"
 	"time"
 
 	"github.com/HexTTX/HexLM/sdk/go/termcrypto"
@@ -94,17 +96,98 @@ func responseHeader(req *termserver.BootRequest, now time.Time) []byte {
 	return header.SignedBytes()
 }
 
+// minLeaseTTL keeps leases valid across transient jitter even when SessionTTL is configured lower.
+const minLeaseTTL = 5 * time.Minute
+
+func wireID(stored string) string {
+	return strings.ReplaceAll(stored, "-", "")
+}
+
+// SignLeaseFor marshals and signs a short-lived EntitlementLease under the version signing key.
+// The lease expires at max(sessionTTL, 5m) from now, clamped to rights.ExpiresAt for time-billed
+// or enterprise identities so a lease never outlives the underlying entitlement.
+func SignLeaseFor(versionPriv ed25519.PrivateKey, softwareID, versionID, endUserID, sessionID string, hostNonce []byte, rights *services.TerminalRights, now time.Time, sessionTTL time.Duration) ([]byte, []byte, error) {
+	leaseTTL := max(sessionTTL, minLeaseTTL)
+	exp := now.Add(leaseTTL)
+	var snapshot *termv1.RightsSnapshot
+	if rights != nil {
+		snapshot = Snapshot(rights)
+		if (!rights.Personal || rights.TimeBilled) && rights.ExpiresAt != nil && rights.ExpiresAt.Before(exp) {
+			exp = *rights.ExpiresAt
+			if exp.Before(now) {
+				exp = now
+			}
+		}
+	}
+	leaseBytes, err := proto.Marshal(&termv1.EntitlementLease{
+		SoftwareId:  wireID(softwareID),
+		VersionId:   wireID(versionID),
+		EndUserId:   endUserID,
+		SessionId:   sessionID,
+		HostNonce:   hostNonce,
+		IssuedAtMs:  termserver.UnixMilli(now),
+		ExpiresAtMs: termserver.UnixMilli(exp),
+		Rights:      snapshot,
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	return leaseBytes, termcrypto.SignLease(versionPriv, leaseBytes), nil
+}
+
+// SignGraceGrantFor marshals and signs an offline GraceGrant for a personal hardware-key chain.
+// Returns nil slices without error when graceMs is zero.
+func SignGraceGrantFor(versionPriv ed25519.PrivateKey, softwareID, versionID, chainID, dogID string, now time.Time, graceMs uint64, rights *services.TerminalRights) ([]byte, []byte, error) {
+	if graceMs == 0 {
+		return nil, nil, nil
+	}
+	var snapshot *termv1.RightsSnapshot
+	if rights != nil {
+		snapshot = Snapshot(rights)
+	}
+	grantBytes, err := proto.Marshal(&termv1.GraceGrant{
+		SoftwareId:    wireID(softwareID),
+		VersionId:     wireID(versionID),
+		ChainId:       chainID,
+		DogId:         dogID,
+		AnchorMs:      termserver.UnixMilli(now),
+		GraceWindowMs: graceMs,
+		Rights:        snapshot,
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	return grantBytes, termcrypto.SignGraceGrant(versionPriv, grantBytes), nil
+}
+
 // envelopePlain is the session material both bootstrap responses seal.
-func envelopePlain(app *models.App, session termsession.Session, issued *services.IssuedChain, rights *services.TerminalRights, identity *services.Identity) ([]byte, error) {
+func envelopePlain(keys *termkeys.VersionKeys, app *models.App, session termsession.Session, issued *services.IssuedChain, rights *services.TerminalRights, identity *services.Identity, now time.Time) ([]byte, error) {
+	sessionTTL := config.GetTerminalSessionTTL()
+	lease, leaseSig, err := SignLeaseFor(keys.Sign, app.AppID, session.VersionID, session.EndUserID, session.SessionID, nil, rights, now, sessionTTL)
+	if err != nil {
+		return nil, err
+	}
+	graceMs := graceWindowMs(app, identity)
+	var graceGrant, graceGrantSig []byte
+	if graceMs > 0 && identity.Credential.DogID != nil && *identity.Credential.DogID != "" {
+		graceGrant, graceGrantSig, err = SignGraceGrantFor(keys.Sign, app.AppID, session.VersionID, session.ChainID, *identity.Credential.DogID, now, graceMs, rights)
+		if err != nil {
+			return nil, err
+		}
+	}
 	return proto.Marshal(&termv1.KeyEnvelopePlain{
 		SignKey: session.SignKey, SessionKey: session.SessionKey, SessionId: session.SessionID,
 		NewReissueKeyId: issued.Chain.ReissueKeyID, NewReissueKey: issued.ReissueKey,
 		RightsSnapshot: Snapshot(rights), PromoOptOut: identity.EndUser.PromoOptOut,
-		GraceWindowMs: graceWindowMs(app, identity),
+		GraceWindowMs: graceMs,
 		// The terminal paces its heartbeats by these, so a changed configuration reaches terminals
 		// already out there on their next bootstrap.
 		HeartbeatIntervalMs: uint64(config.GetTerminalHeartbeatInterval().Milliseconds()),
-		SessionTtlMs:        uint64(config.GetTerminalSessionTTL().Milliseconds()),
+		SessionTtlMs:        uint64(sessionTTL.Milliseconds()),
+		Lease:               lease,
+		LeaseSig:            leaseSig,
+		GraceGrant:          graceGrant,
+		GraceGrantSig:       graceGrantSig,
 	})
 }
 

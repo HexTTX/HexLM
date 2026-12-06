@@ -141,6 +141,7 @@ class Action(enum.IntEnum):
     DATA_PRESIGN = 25
     DATA_LIST = 26
     DATA_DELETE = 27
+    ATTEST = 28
 
 
 class OrderStatus(enum.IntEnum):
@@ -237,12 +238,14 @@ class HardKeyIdentity:
     dog_id: str = ""
     dog_sig: bytes = b""
     dog_key_ver: str = ""
+    sig_version: int = 0
 
     def to_json(self) -> dict[str, Any]:
         v: dict[str, Any] = {}
         v["dog_id"] = self.dog_id
         v["dog_sig"] = write_bytes(self.dog_sig)
         v["dog_key_ver"] = self.dog_key_ver
+        v["sig_version"] = self.sig_version
         return v
 
     @classmethod
@@ -255,6 +258,8 @@ class HardKeyIdentity:
             r.dog_sig = read_bytes(x)
         if (x := o.get("dog_key_ver")) is not None:
             r.dog_key_ver = read_str(x)
+        if (x := o.get("sig_version")) is not None:
+            r.sig_version = read_int(x, UINT32)
         return r
 
 
@@ -386,6 +391,7 @@ class ReissueReq:
     version_id: str = ""
     reissue_key_id: str = ""
     nonce_cipher: bytes = b""
+    device_id: str = ""
 
     def to_json(self) -> dict[str, Any]:
         v: dict[str, Any] = {}
@@ -393,6 +399,7 @@ class ReissueReq:
         v["version_id"] = self.version_id
         v["reissue_key_id"] = self.reissue_key_id
         v["nonce_cipher"] = write_bytes(self.nonce_cipher)
+        v["device_id"] = self.device_id
         return v
 
     @classmethod
@@ -407,6 +414,8 @@ class ReissueReq:
             r.reissue_key_id = read_str(x)
         if (x := o.get("nonce_cipher")) is not None:
             r.nonce_cipher = read_bytes(x)
+        if (x := o.get("device_id")) is not None:
+            r.device_id = read_str(x)
         return r
 
 
@@ -516,6 +525,10 @@ class KeyEnvelopePlain:
     grace_window_ms: int = 0
     heartbeat_interval_ms: int = 0
     session_ttl_ms: int = 0
+    lease: bytes = b""
+    lease_sig: bytes = b""
+    grace_grant: bytes = b""
+    grace_grant_sig: bytes = b""
 
     def to_json(self) -> dict[str, Any]:
         v: dict[str, Any] = {}
@@ -530,6 +543,10 @@ class KeyEnvelopePlain:
         v["grace_window_ms"] = self.grace_window_ms
         v["heartbeat_interval_ms"] = self.heartbeat_interval_ms
         v["session_ttl_ms"] = self.session_ttl_ms
+        v["lease"] = write_bytes(self.lease)
+        v["lease_sig"] = write_bytes(self.lease_sig)
+        v["grace_grant"] = write_bytes(self.grace_grant)
+        v["grace_grant_sig"] = write_bytes(self.grace_grant_sig)
         return v
 
     @classmethod
@@ -556,6 +573,108 @@ class KeyEnvelopePlain:
             r.heartbeat_interval_ms = read_int(x, UINT64)
         if (x := o.get("session_ttl_ms")) is not None:
             r.session_ttl_ms = read_int(x, UINT64)
+        if (x := o.get("lease")) is not None:
+            r.lease = read_bytes(x)
+        if (x := o.get("lease_sig")) is not None:
+            r.lease_sig = read_bytes(x)
+        if (x := o.get("grace_grant")) is not None:
+            r.grace_grant = read_bytes(x)
+        if (x := o.get("grace_grant_sig")) is not None:
+            r.grace_grant_sig = read_bytes(x)
+        return r
+
+
+@dataclass
+class EntitlementLease:
+    """Message ``hexlm.term.v1.EntitlementLease``."""
+
+    software_id: str = ""
+    version_id: str = ""
+    end_user_id: str = ""
+    session_id: str = ""
+    host_nonce: bytes = b""
+    issued_at_ms: int = 0
+    expires_at_ms: int = 0
+    rights: RightsSnapshot | None = None
+
+    def to_json(self) -> dict[str, Any]:
+        v: dict[str, Any] = {}
+        v["software_id"] = self.software_id
+        v["version_id"] = self.version_id
+        v["end_user_id"] = self.end_user_id
+        v["session_id"] = self.session_id
+        v["host_nonce"] = write_bytes(self.host_nonce)
+        v["issued_at_ms"] = self.issued_at_ms
+        v["expires_at_ms"] = self.expires_at_ms
+        if self.rights is not None:
+            v["rights"] = self.rights.to_json()
+        return v
+
+    @classmethod
+    def from_json(cls, v: Any) -> EntitlementLease:
+        o = read_object(v)
+        r = cls()
+        if (x := o.get("software_id")) is not None:
+            r.software_id = read_str(x)
+        if (x := o.get("version_id")) is not None:
+            r.version_id = read_str(x)
+        if (x := o.get("end_user_id")) is not None:
+            r.end_user_id = read_str(x)
+        if (x := o.get("session_id")) is not None:
+            r.session_id = read_str(x)
+        if (x := o.get("host_nonce")) is not None:
+            r.host_nonce = read_bytes(x)
+        if (x := o.get("issued_at_ms")) is not None:
+            r.issued_at_ms = read_int(x, UINT64)
+        if (x := o.get("expires_at_ms")) is not None:
+            r.expires_at_ms = read_int(x, UINT64)
+        if (x := o.get("rights")) is not None:
+            r.rights = RightsSnapshot.from_json(x)
+        return r
+
+
+@dataclass
+class GraceGrant:
+    """Message ``hexlm.term.v1.GraceGrant``."""
+
+    software_id: str = ""
+    version_id: str = ""
+    chain_id: str = ""
+    dog_id: str = ""
+    anchor_ms: int = 0
+    grace_window_ms: int = 0
+    rights: RightsSnapshot | None = None
+
+    def to_json(self) -> dict[str, Any]:
+        v: dict[str, Any] = {}
+        v["software_id"] = self.software_id
+        v["version_id"] = self.version_id
+        v["chain_id"] = self.chain_id
+        v["dog_id"] = self.dog_id
+        v["anchor_ms"] = self.anchor_ms
+        v["grace_window_ms"] = self.grace_window_ms
+        if self.rights is not None:
+            v["rights"] = self.rights.to_json()
+        return v
+
+    @classmethod
+    def from_json(cls, v: Any) -> GraceGrant:
+        o = read_object(v)
+        r = cls()
+        if (x := o.get("software_id")) is not None:
+            r.software_id = read_str(x)
+        if (x := o.get("version_id")) is not None:
+            r.version_id = read_str(x)
+        if (x := o.get("chain_id")) is not None:
+            r.chain_id = read_str(x)
+        if (x := o.get("dog_id")) is not None:
+            r.dog_id = read_str(x)
+        if (x := o.get("anchor_ms")) is not None:
+            r.anchor_ms = read_int(x, UINT64)
+        if (x := o.get("grace_window_ms")) is not None:
+            r.grace_window_ms = read_int(x, UINT64)
+        if (x := o.get("rights")) is not None:
+            r.rights = RightsSnapshot.from_json(x)
         return r
 
 
@@ -634,10 +753,14 @@ class HeartbeatResp:
     """Message ``hexlm.term.v1.HeartbeatResp``."""
 
     hint_flag: int = 0
+    grace_grant: bytes = b""
+    grace_grant_sig: bytes = b""
 
     def to_json(self) -> dict[str, Any]:
         v: dict[str, Any] = {}
         v["hint_flag"] = self.hint_flag
+        v["grace_grant"] = write_bytes(self.grace_grant)
+        v["grace_grant_sig"] = write_bytes(self.grace_grant_sig)
         return v
 
     @classmethod
@@ -646,6 +769,10 @@ class HeartbeatResp:
         r = cls()
         if (x := o.get("hint_flag")) is not None:
             r.hint_flag = read_int(x, UINT32)
+        if (x := o.get("grace_grant")) is not None:
+            r.grace_grant = read_bytes(x)
+        if (x := o.get("grace_grant_sig")) is not None:
+            r.grace_grant_sig = read_bytes(x)
         return r
 
 
@@ -703,6 +830,7 @@ class DailyPlain:
     data_presign: DataPresignReq | None = None
     data_list: DataListReq | None = None
     data_delete: DataDeleteReq | None = None
+    attest: AttestReq | None = None
 
     def to_json(self) -> dict[str, Any]:
         v: dict[str, Any] = {}
@@ -763,6 +891,8 @@ class DailyPlain:
             v["data_list"] = self.data_list.to_json()
         if self.data_delete is not None:
             v["data_delete"] = self.data_delete.to_json()
+        if self.attest is not None:
+            v["attest"] = self.attest.to_json()
         return v
 
     @classmethod
@@ -829,6 +959,8 @@ class DailyPlain:
             r.data_list = DataListReq.from_json(x)
         if (x := o.get("data_delete")) is not None:
             r.data_delete = DataDeleteReq.from_json(x)
+        if (x := o.get("attest")) is not None:
+            r.attest = AttestReq.from_json(x)
         return r
 
 
@@ -1397,6 +1529,26 @@ class DataDeleteReq:
 
 
 @dataclass
+class AttestReq:
+    """Message ``hexlm.term.v1.AttestReq``."""
+
+    host_nonce: bytes = b""
+
+    def to_json(self) -> dict[str, Any]:
+        v: dict[str, Any] = {}
+        v["host_nonce"] = write_bytes(self.host_nonce)
+        return v
+
+    @classmethod
+    def from_json(cls, v: Any) -> AttestReq:
+        o = read_object(v)
+        r = cls()
+        if (x := o.get("host_nonce")) is not None:
+            r.host_nonce = read_bytes(x)
+        return r
+
+
+@dataclass
 class DailyResult:
     """Message ``hexlm.term.v1.DailyResult``."""
 
@@ -1420,6 +1572,7 @@ class DailyResult:
     func_ticket: FuncTicketResp | None = None
     data_presign: DataPresignResp | None = None
     data_list: DataListResp | None = None
+    attest: AttestResp | None = None
 
     def to_json(self) -> dict[str, Any]:
         v: dict[str, Any] = {}
@@ -1463,6 +1616,8 @@ class DailyResult:
             v["data_presign"] = self.data_presign.to_json()
         if self.data_list is not None:
             v["data_list"] = self.data_list.to_json()
+        if self.attest is not None:
+            v["attest"] = self.attest.to_json()
         return v
 
     @classmethod
@@ -1509,6 +1664,8 @@ class DailyResult:
             r.data_presign = DataPresignResp.from_json(x)
         if (x := o.get("data_list")) is not None:
             r.data_list = DataListResp.from_json(x)
+        if (x := o.get("attest")) is not None:
+            r.attest = AttestResp.from_json(x)
         return r
 
 
@@ -1759,6 +1916,8 @@ class FuncTicketResp:
     function_name: str = ""
     credential: dict[str, str] = field(default_factory=dict)
     expires_at: int = 0
+    caller_token: bytes = b""
+    caller_token_sig: bytes = b""
 
     def to_json(self) -> dict[str, Any]:
         v: dict[str, Any] = {}
@@ -1768,6 +1927,8 @@ class FuncTicketResp:
         v["function_name"] = self.function_name
         v["credential"] = dict(self.credential)
         v["expires_at"] = self.expires_at
+        v["caller_token"] = write_bytes(self.caller_token)
+        v["caller_token_sig"] = write_bytes(self.caller_token_sig)
         return v
 
     @classmethod
@@ -1786,6 +1947,82 @@ class FuncTicketResp:
             r.credential = {k: read_str(e) for k, e in read_object(x).items()}
         if (x := o.get("expires_at")) is not None:
             r.expires_at = read_int(x, UINT64)
+        if (x := o.get("caller_token")) is not None:
+            r.caller_token = read_bytes(x)
+        if (x := o.get("caller_token_sig")) is not None:
+            r.caller_token_sig = read_bytes(x)
+        return r
+
+
+@dataclass
+class FuncCallerClaims:
+    """Message ``hexlm.term.v1.FuncCallerClaims``."""
+
+    software_id: str = ""
+    version_id: str = ""
+    function_id: str = ""
+    end_user_id: str = ""
+    session_id: str = ""
+    feat_codes: list[str] = field(default_factory=list)
+    issued_at_ms: int = 0
+    expires_at_ms: int = 0
+
+    def to_json(self) -> dict[str, Any]:
+        v: dict[str, Any] = {}
+        v["software_id"] = self.software_id
+        v["version_id"] = self.version_id
+        v["function_id"] = self.function_id
+        v["end_user_id"] = self.end_user_id
+        v["session_id"] = self.session_id
+        v["feat_codes"] = list(self.feat_codes)
+        v["issued_at_ms"] = self.issued_at_ms
+        v["expires_at_ms"] = self.expires_at_ms
+        return v
+
+    @classmethod
+    def from_json(cls, v: Any) -> FuncCallerClaims:
+        o = read_object(v)
+        r = cls()
+        if (x := o.get("software_id")) is not None:
+            r.software_id = read_str(x)
+        if (x := o.get("version_id")) is not None:
+            r.version_id = read_str(x)
+        if (x := o.get("function_id")) is not None:
+            r.function_id = read_str(x)
+        if (x := o.get("end_user_id")) is not None:
+            r.end_user_id = read_str(x)
+        if (x := o.get("session_id")) is not None:
+            r.session_id = read_str(x)
+        if (x := o.get("feat_codes")) is not None:
+            r.feat_codes = [read_str(e) for e in read_array(x)]
+        if (x := o.get("issued_at_ms")) is not None:
+            r.issued_at_ms = read_int(x, UINT64)
+        if (x := o.get("expires_at_ms")) is not None:
+            r.expires_at_ms = read_int(x, UINT64)
+        return r
+
+
+@dataclass
+class AttestResp:
+    """Message ``hexlm.term.v1.AttestResp``."""
+
+    lease: bytes = b""
+    lease_sig: bytes = b""
+
+    def to_json(self) -> dict[str, Any]:
+        v: dict[str, Any] = {}
+        v["lease"] = write_bytes(self.lease)
+        v["lease_sig"] = write_bytes(self.lease_sig)
+        return v
+
+    @classmethod
+    def from_json(cls, v: Any) -> AttestResp:
+        o = read_object(v)
+        r = cls()
+        if (x := o.get("lease")) is not None:
+            r.lease = read_bytes(x)
+        if (x := o.get("lease_sig")) is not None:
+            r.lease_sig = read_bytes(x)
         return r
 
 
@@ -2177,6 +2414,7 @@ class RejectPayload:
     account_kinds: list[str] = field(default_factory=list)
     redirect_uri: str = ""
     manifest_sig: bytes = b""
+    sig: bytes = b""
 
     def to_json(self) -> dict[str, Any]:
         v: dict[str, Any] = {}
@@ -2196,6 +2434,7 @@ class RejectPayload:
         v["account_kinds"] = list(self.account_kinds)
         v["redirect_uri"] = self.redirect_uri
         v["manifest_sig"] = write_bytes(self.manifest_sig)
+        v["sig"] = write_bytes(self.sig)
         return v
 
     @classmethod
@@ -2234,4 +2473,6 @@ class RejectPayload:
             r.redirect_uri = read_str(x)
         if (x := o.get("manifest_sig")) is not None:
             r.manifest_sig = read_bytes(x)
+        if (x := o.get("sig")) is not None:
+            r.sig = read_bytes(x)
         return r

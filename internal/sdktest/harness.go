@@ -245,6 +245,7 @@ func (s *Server) build(opts Options) error {
 	frames := termserver.New(termserver.Options{
 		Store: s.Store, Cache: cache, Limiter: allowAll{},
 		FirstAuth: bootstrap.FirstAuth(), Reissue: bootstrap.Reissue(), Releases: bootstrap,
+		RejectSigner: bootstrap.SignReject, GraceRefresher: bootstrap.RefreshGraceGrant,
 		Daily: termops.New(termops.Options{DB: s.DB, Cache: cache, Passwords: bootstrap, Tickets: s.Tickets}),
 	})
 	s.Mux = http.NewServeMux()

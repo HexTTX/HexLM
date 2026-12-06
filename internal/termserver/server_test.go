@@ -3,6 +3,7 @@ package termserver_test
 import (
 	"bytes"
 	"context"
+	"crypto/ed25519"
 	"crypto/rand"
 	"errors"
 	"net/http"
@@ -211,8 +212,23 @@ func requireReject(t *testing.T, h *harness, req *termclient.Request, want termv
 	require.Equal(t, want, result.Status)
 	response, err := termwire.ParseResponse(frame)
 	require.NoError(t, err)
-	require.Equal(t, [termwire.SignatureSize]byte{}, response.Header.Signature, "rejections are zero-signed")
+	require.Equal(t, [termwire.SignatureSize]byte{}, response.Header.Signature, "unauthenticated rejections are zero-signed")
 	require.Zero(t, response.Header.Seq)
+	return result
+}
+
+func requireAuthedReject(t *testing.T, h *harness, client *termclient.Session, req *termclient.Request, want termv1.Status) *termclient.Result {
+	t.Helper()
+	status, frame := h.serve(req.Frame)
+	require.Equal(t, http.StatusOK, status)
+	response, err := termwire.ParseResponse(frame)
+	require.NoError(t, err)
+	require.NotEqual(t, [termwire.SignatureSize]byte{}, response.Header.Signature, "in-session rejections carry a session ResponseMAC")
+	require.Zero(t, response.Header.Seq)
+	result, err := client.ReadDaily(req, frame)
+	require.NoError(t, err)
+	require.Equal(t, want, result.Status)
+	require.True(t, result.Authenticated)
 	return result
 }
 
@@ -394,11 +410,11 @@ func TestDailyRequestsRoundTripSealedResults(t *testing.T) {
 
 	failed, err := client.Daily(h.now, []byte("fail"), false)
 	require.NoError(t, err)
-	requireReject(t, h, failed, termv1.Status_STATUS_COIN_NOT_ENOUGH)
+	requireAuthedReject(t, h, client, failed, termv1.Status_STATUS_COIN_NOT_ENOUGH)
 
 	bomb, err := client.Daily(h.now, bytes.Repeat([]byte{0}, h.limits.UnzipCap+1), true)
 	require.NoError(t, err)
-	requireReject(t, h, bomb, termv1.Status_STATUS_SIZE_EXCEEDED)
+	requireAuthedReject(t, h, client, bomb, termv1.Status_STATUS_SIZE_EXCEEDED)
 }
 
 func TestDailyReplaysAndReusedSequenceNumbers(t *testing.T) {
@@ -409,12 +425,12 @@ func TestDailyReplaysAndReusedSequenceNumbers(t *testing.T) {
 	req, err := client.DailyAt(h.now, 7, nonce, []byte("once"), false)
 	require.NoError(t, err)
 	require.Equal(t, "echo:once", string(h.send(client, req).Plaintext))
-	requireReject(t, h, req, termv1.Status_STATUS_REPLAYED)
+	requireAuthedReject(t, h, client, req, termv1.Status_STATUS_REPLAYED)
 
 	// The same sequence number under another nonce reuses an IV: the session is ended.
 	reused, err := client.DailyAt(h.now, 7, termclient.NewNonce(), []byte("again"), false)
 	require.NoError(t, err)
-	requireReject(t, h, reused, termv1.Status_STATUS_SESSION_EXPIRED)
+	requireAuthedReject(t, h, client, reused, termv1.Status_STATUS_SESSION_EXPIRED)
 	_, err = h.store.Get("s1", h.now)
 	var ended *termsession.EndedError
 	require.ErrorAs(t, err, &ended)
@@ -428,7 +444,7 @@ func TestDailyReplaysAndReusedSequenceNumbers(t *testing.T) {
 	session, err := h.store.Get("s2", h.now)
 	require.NoError(t, err)
 	exhausted := rawFrame(0, termcrypto.SeqLimit, mustMarshal(t, &termv1.DailyReq{SessionId: "s2", Cipher: []byte{1}}))
-	requireReject(t, h, resign(t, exhausted, session.SignKey), termv1.Status_STATUS_SESSION_EXPIRED)
+	requireAuthedReject(t, h, other, resign(t, exhausted, session.SignKey), termv1.Status_STATUS_SESSION_EXPIRED)
 	_, err = h.store.Get("s2", h.now)
 	require.ErrorAs(t, err, &ended)
 	require.Equal(t, termsession.EndInvalidated, ended.Reason)
@@ -448,7 +464,7 @@ func TestDailyRequestsNeedAnAuthenticCiphertext(t *testing.T) {
 	session, err := h.store.Get("s1", h.now)
 	require.NoError(t, err)
 	resigned := resign(t, req, session.SignKey)
-	requireReject(t, h, resigned, termv1.Status_STATUS_VERIFY_FAILED)
+	requireAuthedReject(t, h, client, resigned, termv1.Status_STATUS_VERIFY_FAILED)
 
 	empty := rawFrame(0, 1, mustMarshal(t, &termv1.DailyReq{SessionId: "s1"}))
 	requireReject(t, h, empty, termv1.Status_STATUS_FRAME_MALFORMED)
@@ -464,7 +480,7 @@ func TestSessionRateFollowsTheLineWithinThePlatformCap(t *testing.T) {
 	}
 	req, err := own.Daily(h.now, []byte("x"), false)
 	require.NoError(t, err)
-	result := requireReject(t, h, req, termv1.Status_STATUS_RATE_LIMITED)
+	result := requireAuthedReject(t, h, own, req, termv1.Status_STATUS_RATE_LIMITED)
 	require.EqualValues(t, h.now.Add(30*time.Second).UnixMilli(), result.Reject.GetRetryAfter())
 	require.Equal(t, 2, h.limiter.rates["term:session:own"])
 
@@ -481,7 +497,7 @@ func TestThrottledSessionsDrawOnADiscountedBucket(t *testing.T) {
 	}
 	req, err := throttled.Daily(h.now, []byte("x"), false)
 	require.NoError(t, err)
-	requireReject(t, h, req, termv1.Status_STATUS_RATE_LIMITED)
+	requireAuthedReject(t, h, throttled, req, termv1.Status_STATUS_RATE_LIMITED)
 	require.Equal(t, 2, h.limiter.rates["term:session:slow"], "five a minute halved, rounded down")
 
 	// A session that is already live takes the discount on its next request.
@@ -516,7 +532,7 @@ func TestAFailStreakOfOneSessionReachesTheRiskEngine(t *testing.T) {
 		forgeSeq++
 		req, err := forged.DailyAt(h.now, forgeSeq, termclient.NewNonce(), []byte("x"), false)
 		require.NoError(t, err)
-		requireReject(t, h, req, termv1.Status_STATUS_VERIFY_FAILED)
+		requireAuthedReject(t, h, client, req, termv1.Status_STATUS_VERIFY_FAILED)
 	}
 
 	// Two failures, then a heartbeat that goes through: the streak starts over.
@@ -612,7 +628,7 @@ func TestUnauthenticatedBadMACFramesNeverAdvanceVictimFailStreak(t *testing.T) {
 	for range 2 {
 		req, err := badAEAD.Daily(h.now, []byte("bad-cipher"), false)
 		require.NoError(t, err)
-		requireReject(t, h, req, termv1.Status_STATUS_VERIFY_FAILED)
+		requireAuthedReject(t, h, victim, req, termv1.Status_STATUS_VERIFY_FAILED)
 	}
 	require.Empty(t, risk.judged())
 	require.Equal(t, termv1.Status_STATUS_SUCCESS, h.heartbeat(victim).Status)
@@ -661,7 +677,7 @@ func TestDailyRequestsWaitWhenTheReplayCacheIsDown(t *testing.T) {
 	h.cache.err = errors.New("cache down")
 	req, err := client.Daily(h.now, []byte("x"), false)
 	require.NoError(t, err)
-	result := requireReject(t, h, req, termv1.Status_STATUS_TEMPORARILY_UNAVAILABLE)
+	result := requireAuthedReject(t, h, client, req, termv1.Status_STATUS_TEMPORARILY_UNAVAILABLE)
 	require.EqualValues(t, h.now.Add(2*time.Second).UnixMilli(), result.Reject.GetRetryAfter())
 }
 
@@ -670,7 +686,7 @@ func TestWithoutADispatcherNoActionIsKnown(t *testing.T) {
 	client := h.open("s1", nil)
 	req, err := client.Daily(h.now, []byte("x"), false)
 	require.NoError(t, err)
-	requireReject(t, h, req, termv1.Status_STATUS_FRAME_MALFORMED)
+	requireAuthedReject(t, h, client, req, termv1.Status_STATUS_FRAME_MALFORMED)
 }
 
 func TestBootstrapFramesReachTheirHandler(t *testing.T) {
@@ -732,6 +748,102 @@ func TestFramesTravelOverHTTP(t *testing.T) {
 	require.Equal(t, http.StatusBadRequest, status)
 	require.Empty(t, body)
 }
+
+func TestAuthenticatedRejectionsAndHeartbeatGraceRefresh(t *testing.T) {
+	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	require.NoError(t, err)
+	signer := func(_ context.Context, appID, versionID string, headerSigned, bodyWithoutSig []byte) ([]byte, bool) {
+		if appID != "line-a" || versionID != "vr-1" {
+			return nil, false
+		}
+		return termcrypto.SignReject(priv, headerSigned, bodyWithoutSig), true
+	}
+	wantGrant := []byte("signed-grace-grant")
+	wantGrantSig := termcrypto.SignGraceGrant(priv, wantGrant)
+
+	h := newHarness(t, func(opts *termserver.Options) {
+		opts.RejectSigner = signer
+		opts.GraceRefresher = func(_ context.Context, _ termsession.Session, _ time.Time) ([]byte, []byte) {
+			return wantGrant, wantGrantSig
+		}
+		opts.FirstAuth = bootFunc(func(context.Context, *termserver.BootRequest) termserver.Outcome {
+			return termserver.Outcome{
+				Status: termv1.Status_STATUS_AUTH_THROTTLED,
+				Reject: &termv1.RejectPayload{RetryAfter: termserver.UnixMilli(hNow(1_790_000_030_000))},
+			}
+		})
+		opts.Reissue = bootFunc(func(context.Context, *termserver.BootRequest) termserver.Outcome {
+			return termserver.Outcome{Status: termv1.Status_STATUS_REISSUE_KEY_INVALID}
+		})
+	})
+
+	// Heartbeat refreshes GraceGrant under the session ResponseMAC.
+	client := h.open("s1", nil)
+	client.SetVersionSignPub(pub)
+	hbRes := h.heartbeat(client)
+	require.Equal(t, termv1.Status_STATUS_SUCCESS, hbRes.Status)
+	require.True(t, hbRes.Authenticated)
+	require.Equal(t, wantGrant, hbRes.GraceGrant)
+	require.Equal(t, wantGrantSig, hbRes.GraceGrantSig)
+	require.True(t, termcrypto.VerifyGraceGrant(pub, hbRes.GraceGrant, hbRes.GraceGrantSig))
+
+	// In-session rejection carries a verified ResponseMAC and fails on tampering.
+	dailyFailReq, err := client.Daily(h.now, []byte("fail"), false)
+	require.NoError(t, err)
+	status, frame := h.serve(dailyFailReq.Frame)
+	require.Equal(t, http.StatusOK, status)
+	res, err := client.ReadDaily(dailyFailReq, frame)
+	require.NoError(t, err)
+	require.Equal(t, termv1.Status_STATUS_COIN_NOT_ENOUGH, res.Status)
+	require.True(t, res.Authenticated)
+	tampered := bytes.Clone(frame)
+	tampered[5] ^= 1
+	_, err = client.ReadDaily(dailyFailReq, tampered)
+	require.ErrorIs(t, err, termclient.ErrResponseMAC)
+
+	// Ended-session rejection carries RejectPayload.sig signed by RejectSigner and fails on tampering.
+	require.True(t, h.store.EndOne("s1", termsession.EndKicked, h.now))
+	hbReq, err := client.Heartbeat(h.now)
+	require.NoError(t, err)
+	_, endedFrame := h.serve(hbReq.Frame)
+	res, err = client.ReadHeartbeat(hbReq, endedFrame)
+	require.NoError(t, err)
+	require.Equal(t, termv1.Status_STATUS_SESSION_KICKED, res.Status)
+	require.True(t, res.Authenticated)
+	tamperedEnded := bytes.Clone(endedFrame)
+	tamperedEnded[len(tamperedEnded)-1] ^= 1
+	_, err = client.ReadHeartbeat(hbReq, tamperedEnded)
+	require.ErrorIs(t, err, termclient.ErrVerify)
+
+	// Bootstrap rejections (FirstAuth and Reissue) carry RejectPayload.sig when line/version match.
+	faReq := rawFrame(termwire.FlagBoot, 0, mustMarshal(t, &termv1.FirstAuthReq{SoftwareId: "line-a", VersionId: "vr-1", IdentityCipher: []byte{1}}))
+	_, faFrame := h.serve(faReq.Frame)
+	faRes, err := termclient.ReadRejectWithKey(pub, faReq, faFrame)
+	require.NoError(t, err)
+	require.Equal(t, termv1.Status_STATUS_AUTH_THROTTLED, faRes.Status)
+	require.True(t, faRes.Authenticated)
+	require.EqualValues(t, 1_790_000_030_000, faRes.Reject.GetRetryAfter())
+	tamperedFA := bytes.Clone(faFrame)
+	tamperedFA[len(tamperedFA)-1] ^= 1
+	_, err = termclient.ReadRejectWithKey(pub, faReq, tamperedFA)
+	require.ErrorIs(t, err, termclient.ErrVerify)
+
+	reReq := rawFrame(termwire.FlagBoot|termwire.FlagReis, 0, mustMarshal(t, &termv1.ReissueReq{SoftwareId: "line-a", VersionId: "vr-1", ReissueKeyId: "rk", NonceCipher: []byte{1}}))
+	_, reFrame := h.serve(reReq.Frame)
+	reRes, err := termclient.ReadRejectWithKey(pub, reReq, reFrame)
+	require.NoError(t, err)
+	require.Equal(t, termv1.Status_STATUS_REISSUE_KEY_INVALID, reRes.Status)
+	require.True(t, reRes.Authenticated)
+
+	// Unknown version stays unsigned cleanly.
+	unkReq := rawFrame(termwire.FlagBoot, 0, mustMarshal(t, &termv1.FirstAuthReq{SoftwareId: "line-a", VersionId: "vr-unknown", IdentityCipher: []byte{1}}))
+	_, unkFrame := h.serve(unkReq.Frame)
+	unkRes, err := termclient.ReadRejectWithKey(pub, unkReq, unkFrame)
+	require.NoError(t, err)
+	require.False(t, unkRes.Authenticated)
+}
+
+func hNow(ms int64) time.Time { return time.UnixMilli(ms) }
 
 func mustMarshal(t *testing.T, message proto.Message) []byte {
 	t.Helper()

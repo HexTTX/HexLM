@@ -130,9 +130,13 @@ message OneCardIdentity {
 message HardKeyIdentity {
   string dog_id = 1;
   // dog_sig signs inner_nonce (16 bytes), reply_pub (32 bytes) and the frame
-  // timestamp (8 bytes, big-endian) concatenated in that order.
+  // timestamp (8 bytes, big-endian) concatenated in that order when sig_version <= 1,
+  // or the domain-separated v2 transcript binding software_id and version_id when sig_version == 2.
   bytes dog_sig = 2;
   string dog_key_ver = 3;
+  // sig_version selects the hardware-key authentication transcript: 0 or 1 is legacy v1,
+  // 2 is domain-separated v2 bound to software_id and version_id.
+  uint32 sig_version = 4;
 }
 
 // OAuthIdentity signs in through a third-party provider. auth_ticket is empty
@@ -193,6 +197,9 @@ message ReissueReq {
   string reissue_key_id = 3;
   // nonce_cipher seals the 16-byte frame nonce under the reissue request key.
   bytes nonce_cipher = 4;
+  // device_id binds the reissue request to the device that opened the chain; verified
+  // against the chain's stored device fingerprint when non-empty.
+  string device_id = 5;
 }
 
 // HeartbeatReq is the payload of a heartbeat frame (BOOT=0 PING=1).
@@ -243,6 +250,39 @@ message KeyEnvelopePlain {
   // the session lives without one. A terminal that finds them zero uses 120 and 360 seconds.
   uint64 heartbeat_interval_ms = 9;
   uint64 session_ttl_ms = 10;
+  // lease is a serialized EntitlementLease and lease_sig is its 64-byte Ed25519 signature by the
+  // version key over ("hexlm/lease/v1\0" || lease), letting packed hosts verify entitlements directly.
+  bytes lease = 11;
+  bytes lease_sig = 12;
+  // grace_grant is a serialized GraceGrant and grace_grant_sig is its 64-byte Ed25519 signature by
+  // the version key over ("hexlm/grace/v1\0" || grace_grant) for hardware-key offline grace.
+  bytes grace_grant = 13;
+  bytes grace_grant_sig = 14;
+}
+
+// EntitlementLease is a short-lived server-signed snapshot of an active session's rights. Hosts
+// verify lease_sig over ("hexlm/lease/v1\0" || lease_bytes) using the embedded version public key.
+message EntitlementLease {
+  string software_id = 1;
+  string version_id = 2;
+  string end_user_id = 3;
+  string session_id = 4;
+  bytes host_nonce = 5;
+  uint64 issued_at_ms = 6;
+  uint64 expires_at_ms = 7;
+  RightsSnapshot rights = 8;
+}
+
+// GraceGrant is a server-signed offline grace token for a hardware-key chain, preventing local
+// tampering of chain.bin from forging grace_window_ms, anchor_ms, dog_id, or rights.
+message GraceGrant {
+  string software_id = 1;
+  string version_id = 2;
+  string chain_id = 3;
+  string dog_id = 4;
+  uint64 anchor_ms = 5;
+  uint64 grace_window_ms = 6;
+  RightsSnapshot rights = 7;
 }
 
 // TimeTier is a TIME entitlement tier, numbered from lowest to highest.
@@ -282,6 +322,10 @@ message RightsSnapshot {
 message HeartbeatResp {
   // hint_flag is nonzero while the identity has pending messages not yet acknowledged.
   uint32 hint_flag = 1;
+  // grace_grant and grace_grant_sig refresh the server-signed offline grace anchor on hardware-key
+  // chains with a nonzero grace window.
+  bytes grace_grant = 2;
+  bytes grace_grant_sig = 3;
 }
 
 // DailyResp is the payload of a successful daily response.
@@ -345,6 +389,9 @@ enum Action {
   ACTION_DATA_LIST = 26;
   // ACTION_DATA_DELETE removes one hosted file of the identity.
   ACTION_DATA_DELETE = 27;
+  // ACTION_ATTEST issues a fresh server-signed EntitlementLease binding an optional host nonce;
+  // it only reads, so it carries no op_id.
+  ACTION_ATTEST = 28;
 }
 
 // DailyPlain is the plaintext sealed into DailyReq.cipher.
@@ -387,6 +434,7 @@ message DailyPlain {
     DataPresignReq data_presign = 40;
     DataListReq data_list = 41;
     DataDeleteReq data_delete = 42;
+    AttestReq attest = 43;
   }
 }
 
@@ -543,6 +591,11 @@ message DataDeleteReq {
   string key = 1;
 }
 
+// AttestReq requests a fresh server-signed EntitlementLease bound to an optional host challenge.
+message AttestReq {
+  bytes host_nonce = 1;
+}
+
 // DailyResult is the plaintext sealed into DailyResp.cipher.
 message DailyResult {
   // pending_msg carries the one message due to be shown: mandatory before promotional, older
@@ -571,6 +624,7 @@ message DailyResult {
     FuncTicketResp func_ticket = 39;
     DataPresignResp data_presign = 40;
     DataListResp data_list = 41;
+    AttestResp attest = 43;
   }
 }
 
@@ -671,6 +725,29 @@ message FuncTicketResp {
   string function_name = 4;
   map<string, string> credential = 5;
   uint64 expires_at = 6;
+  // caller_token is a serialized FuncCallerClaims and caller_token_sig is its 64-byte Ed25519
+  // signature by the version key over ("hexlm/func-caller/v1\0" || caller_token).
+  bytes caller_token = 7;
+  bytes caller_token_sig = 8;
+}
+
+// FuncCallerClaims is a short-lived server-signed invocation token handed out alongside a shared
+// STS credential so vendor cloud functions can attribute, rate-limit, and revoke calls per user.
+message FuncCallerClaims {
+  string software_id = 1;
+  string version_id = 2;
+  string function_id = 3;
+  string end_user_id = 4;
+  string session_id = 5;
+  repeated string feat_codes = 6;
+  uint64 issued_at_ms = 7;
+  uint64 expires_at_ms = 8;
+}
+
+// AttestResp carries a server-signed EntitlementLease and its Ed25519 signature.
+message AttestResp {
+  bytes lease = 1;
+  bytes lease_sig = 2;
 }
 
 // DataPresignResp is the address to PUT the file to or GET it from, absolute when the server knows
@@ -820,4 +897,8 @@ message RejectPayload {
   // redirect_uri is the callback the client puts into the authorization request it builds.
   string redirect_uri = 15;
   bytes manifest_sig = 16;
+  // sig is an optional 64-byte Ed25519 signature by the version key over
+  // ("hexlm/reject/v1\0" || header.SignedBytes() || raw_payload_without_field_17).
+  // Set on high-impact bootstrap and ended-session rejections so SDKs can verify authenticity.
+  bytes sig = 17;
 }

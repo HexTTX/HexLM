@@ -65,34 +65,56 @@ func VerifyBootResp(pub ed25519.PublicKey, signedHeader, payload []byte) error {
 // sig value. It fails on malformed wire data, on a sig field that is not
 // length-delimited, on a second sig field, and with ErrNoSig when there is none.
 func CutSig(payload []byte) (rest, sig []byte, err error) {
-	rest = make([]byte, 0, len(payload))
-	found := false
-	for b := payload; len(b) > 0; {
-		num, typ, n := protowire.ConsumeTag(b)
-		if n < 0 {
-			return nil, nil, protowire.ParseError(n)
-		}
-		m := protowire.ConsumeFieldValue(num, typ, b[n:])
-		if m < 0 {
-			return nil, nil, protowire.ParseError(m)
-		}
-		field := b[:n+m]
-		b = b[n+m:]
-		if num != SigField {
-			rest = append(rest, field...)
-			continue
-		}
-		if found || typ != protowire.BytesType {
-			return nil, nil, ErrBadSignature
-		}
-		value, k := protowire.ConsumeBytes(field[n:])
-		if k < 0 {
-			return nil, nil, protowire.ParseError(k)
-		}
-		sig, found = value, true
+	rest, sig, found, err := cutBytesField(payload, SigField)
+	if err != nil {
+		return nil, nil, err
 	}
 	if !found {
 		return rest, nil, ErrNoSig
 	}
 	return rest, sig, nil
+}
+
+// CutField splits a protobuf wire payload into all fields other than fieldNum (concatenated in
+// their original wire order) and the raw bytes value of fieldNum. If fieldNum is absent, value is
+// nil and err is nil. It fails on malformed wire data, on a non-length-delimited fieldNum, or on
+// a duplicated fieldNum.
+func CutField(payload []byte, fieldNum protowire.Number) (rest, value []byte, err error) {
+	rest, value, found, err := cutBytesField(payload, fieldNum)
+	if err != nil {
+		return nil, nil, err
+	}
+	if !found {
+		return rest, nil, nil
+	}
+	return rest, value, nil
+}
+
+func cutBytesField(payload []byte, fieldNum protowire.Number) (rest, value []byte, found bool, err error) {
+	rest = make([]byte, 0, len(payload))
+	for b := payload; len(b) > 0; {
+		num, typ, n := protowire.ConsumeTag(b)
+		if n < 0 {
+			return nil, nil, false, protowire.ParseError(n)
+		}
+		m := protowire.ConsumeFieldValue(num, typ, b[n:])
+		if m < 0 {
+			return nil, nil, false, protowire.ParseError(m)
+		}
+		field := b[:n+m]
+		b = b[n+m:]
+		if num != fieldNum {
+			rest = append(rest, field...)
+			continue
+		}
+		if found || typ != protowire.BytesType {
+			return nil, nil, false, ErrBadSignature
+		}
+		v, k := protowire.ConsumeBytes(field[n:])
+		if k < 0 {
+			return nil, nil, false, protowire.ParseError(k)
+		}
+		value, found = v, true
+	}
+	return rest, value, found, nil
 }

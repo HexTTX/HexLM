@@ -6,6 +6,7 @@ package termclient
 import (
 	"bytes"
 	"context"
+	"crypto/ed25519"
 	"crypto/rand"
 	"errors"
 	"fmt"
@@ -33,8 +34,10 @@ var (
 	// ErrNonceEcho is a response that does not echo the nonce of the request it answers: an old
 	// response or one meant for another request.
 	ErrNonceEcho = errors.New("termclient: response does not echo the request nonce")
-	// ErrResponseMAC is a successful response whose MAC does not verify.
+	// ErrResponseMAC is a response whose session MAC does not verify.
 	ErrResponseMAC = errors.New("termclient: response MAC does not verify")
+	// ErrVerify is a response whose Ed25519 signature does not verify.
+	ErrVerify = errors.New("termclient: response signature does not verify")
 	// ErrResponseTooLarge is returned when POST /term sends more than maxFrameRespBytes.
 	ErrResponseTooLarge = errors.New("termclient: response frame exceeds maximum size")
 )
@@ -43,11 +46,12 @@ var (
 //
 // Concurrency: Safe for concurrent use; sequence numbers are allocated atomically.
 type Session struct {
-	ID      string
-	mu      sync.RWMutex
-	signKey []byte
-	keys    *termcrypto.Session
-	seq     atomic.Uint64 // last client-to-server sequence number handed out
+	ID             string
+	mu             sync.RWMutex
+	signKey        []byte
+	versionSignPub ed25519.PublicKey
+	keys           *termcrypto.Session
+	seq            atomic.Uint64 // last client-to-server sequence number handed out
 }
 
 // NewSession wraps the session material a bootstrap response delivers.
@@ -57,6 +61,21 @@ func NewSession(id string, sessionKey, signKey []byte) (*Session, error) {
 		return nil, err
 	}
 	return &Session{ID: id, signKey: bytes.Clone(signKey), keys: keys}, nil
+}
+
+// SetVersionSignPub attaches the version Ed25519 public key so ReadHeartbeat and ReadDaily can
+// verify RejectPayload.sig on ended-session rejections.
+func (s *Session) SetVersionSignPub(pub ed25519.PublicKey) {
+	s.mu.Lock()
+	s.versionSignPub = bytes.Clone(pub)
+	s.mu.Unlock()
+}
+
+func (s *Session) versionPub() ed25519.PublicKey {
+	s.mu.RLock()
+	pub := s.versionSignPub
+	s.mu.RUnlock()
+	return pub
 }
 
 // Wipe zeroes the signing key this session holds. The direction keys live inside the AES-GCM
@@ -78,10 +97,16 @@ type Result struct {
 	Status  termv1.Status
 	SrvTime time.Time
 	Seq     uint64
+	// Authenticated is true when the response passed cryptographic verification: a valid session
+	// ResponseMAC, a valid bootstrap response signature, or a valid RejectPayload.sig.
+	Authenticated bool
 	// Reject is the plaintext payload of a response with a non-zero status.
 	Reject *termv1.RejectPayload
 	// HintFlag is the hint of a successful heartbeat response.
 	HintFlag uint32
+	// GraceGrant and GraceGrantSig carry the refreshed offline grace token from a heartbeat.
+	GraceGrant    []byte
+	GraceGrantSig []byte
 	// Plaintext is the opened result of a successful daily response.
 	Plaintext []byte
 }
@@ -199,11 +224,80 @@ func (s *Session) verify(resp *termwire.Response) error {
 	return nil
 }
 
-// ReadHeartbeat checks the response to a heartbeat and returns its hint on success.
+// verifyRejectSig checks RejectPayload.sig when pub is present. Absent signatures leave
+// result.Authenticated false; present or malformed signatures fail closed with ErrVerify.
+func verifyRejectSig(pub ed25519.PublicKey, resp *termwire.Response, result *Result) error {
+	if len(pub) == 0 {
+		return nil
+	}
+	present, valid, err := termcrypto.VerifyReject(pub, resp.Header.SignedBytes(), resp.Payload)
+	if err != nil {
+		return ErrVerify
+	}
+	if present {
+		if !valid {
+			return ErrVerify
+		}
+		result.Authenticated = true
+	}
+	return nil
+}
+
+func (s *Session) verifyReject(resp *termwire.Response, result *Result) error {
+	if resp.Header.Signature != [termwire.SignatureSize]byte{} {
+		if err := s.verify(resp); err != nil {
+			return err
+		}
+		result.Authenticated = true
+		return nil
+	}
+	return verifyRejectSig(s.versionPub(), resp, result)
+}
+
+// VerifyReject checks a rejection frame using the session's ResponseMAC when header.Signature is
+// non-zero, or RejectPayload.sig against versionSignPub (falling back to the session's attached
+// version public key) when header.Signature is zero.
+func (s *Session) VerifyReject(versionSignPub ed25519.PublicKey, req *Request, frame []byte) (*Result, error) {
+	resp, result, err := read(req, frame)
+	if err != nil {
+		return nil, err
+	}
+	if result.Status == termv1.Status_STATUS_SUCCESS {
+		if err := s.verify(resp); err != nil {
+			return nil, err
+		}
+		result.Authenticated = true
+		return result, nil
+	}
+	if resp.Header.Signature != [termwire.SignatureSize]byte{} {
+		if err := s.verify(resp); err != nil {
+			return nil, err
+		}
+		result.Authenticated = true
+		return result, nil
+	}
+	pub := versionSignPub
+	if len(pub) == 0 {
+		pub = s.versionPub()
+	}
+	if err := verifyRejectSig(pub, resp, result); err != nil {
+		return nil, err
+	}
+	return result, nil
+}
+
+// ReadHeartbeat checks the response to a heartbeat and returns its hint and any refreshed offline
+// grace grant on success. Non-zero statuses are authenticated via ResponseMAC or RejectPayload.sig.
 func (s *Session) ReadHeartbeat(req *Request, frame []byte) (*Result, error) {
 	resp, result, err := read(req, frame)
-	if err != nil || result.Status != termv1.Status_STATUS_SUCCESS {
-		return result, err
+	if err != nil {
+		return nil, err
+	}
+	if result.Status != termv1.Status_STATUS_SUCCESS {
+		if err := s.verifyReject(resp, result); err != nil {
+			return nil, err
+		}
+		return result, nil
 	}
 	if err := s.verify(resp); err != nil {
 		return nil, err
@@ -212,15 +306,25 @@ func (s *Session) ReadHeartbeat(req *Request, frame []byte) (*Result, error) {
 	if err := proto.Unmarshal(resp.Payload, &body); err != nil {
 		return nil, err
 	}
+	result.Authenticated = true
 	result.HintFlag = body.GetHintFlag()
+	result.GraceGrant = body.GetGraceGrant()
+	result.GraceGrantSig = body.GetGraceGrantSig()
 	return result, nil
 }
 
-// ReadDaily checks the response to a daily request and opens its result on success.
+// ReadDaily checks the response to a daily request and opens its result on success. Non-zero
+// statuses are authenticated via ResponseMAC or RejectPayload.sig.
 func (s *Session) ReadDaily(req *Request, frame []byte) (*Result, error) {
 	resp, result, err := read(req, frame)
-	if err != nil || result.Status != termv1.Status_STATUS_SUCCESS {
-		return result, err
+	if err != nil {
+		return nil, err
+	}
+	if result.Status != termv1.Status_STATUS_SUCCESS {
+		if err := s.verifyReject(resp, result); err != nil {
+			return nil, err
+		}
+		return result, nil
 	}
 	if err := s.verify(resp); err != nil {
 		return nil, err
@@ -233,6 +337,7 @@ func (s *Session) ReadDaily(req *Request, frame []byte) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
+	result.Authenticated = true
 	result.Plaintext = plaintext
 	return result, nil
 }
@@ -242,6 +347,21 @@ func (s *Session) ReadDaily(req *Request, frame []byte) (*Result, error) {
 func ReadReject(req *Request, frame []byte) (*Result, error) {
 	_, result, err := read(req, frame)
 	return result, err
+}
+
+// ReadRejectWithKey reads a rejection response and verifies RejectPayload.sig against pub when
+// present, failing closed with ErrVerify on an invalid or malformed signature.
+func ReadRejectWithKey(pub ed25519.PublicKey, req *Request, frame []byte) (*Result, error) {
+	resp, result, err := read(req, frame)
+	if err != nil {
+		return nil, err
+	}
+	if result.Status != termv1.Status_STATUS_SUCCESS {
+		if err := verifyRejectSig(pub, resp, result); err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
 }
 
 // Post sends a frame to POST /term under baseURL and returns the HTTP status and body.

@@ -21,13 +21,15 @@ import (
 var termFrameServer = sync.OnceValue(func() *termserver.Server {
 	bootstrap := termauth.New(termauth.Options{})
 	return termserver.New(termserver.Options{
-		FirstAuth: bootstrap.FirstAuth(),
-		Reissue:   bootstrap.Reissue(),
-		Daily:     termops.New(termops.Options{Passwords: bootstrap, Tickets: bootstrap.Tickets()}),
-		Risk:      riskSink{},
-		Releases:  bootstrap,
-		Presence:  presenceSink{},
-		Requests:  requestSink{},
+		FirstAuth:      bootstrap.FirstAuth(),
+		Reissue:        bootstrap.Reissue(),
+		Daily:          termops.New(termops.Options{Passwords: bootstrap, Tickets: bootstrap.Tickets()}),
+		Risk:           riskSink{},
+		Releases:       bootstrap,
+		Presence:       presenceSink{},
+		Requests:       requestSink{},
+		RejectSigner:   bootstrap.SignReject,
+		GraceRefresher: bootstrap.RefreshGraceGrant,
 	})
 })
 

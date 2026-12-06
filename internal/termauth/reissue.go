@@ -3,6 +3,7 @@ package termauth
 import (
 	"bytes"
 	"context"
+	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -21,6 +22,7 @@ import (
 
 	"go.uber.org/zap"
 	"google.golang.org/protobuf/proto"
+	"gorm.io/gorm"
 )
 
 const (
@@ -36,6 +38,9 @@ type reissueAnswer struct {
 	// SrvTime is the response time in Unix milliseconds; the signature covers it.
 	SrvTime int64  `json:"srv_time"`
 	Payload []byte `json:"payload"`
+	// DeviceFingerprint keeps the chain's bound device fingerprint for non-hardkey chains so
+	// idempotent retries also enforce device binding when device_id is supplied.
+	DeviceFingerprint string `json:"device_fingerprint,omitempty"`
 }
 
 // reissue answers session rebuild frames. The frame proves the chain's current reissue key by
@@ -115,6 +120,29 @@ func (r reissue) Boot(ctx context.Context, req *termserver.BootRequest) termserv
 	if err != nil {
 		return internalError("session rebuild could not load the identity", err)
 	}
+	var deviceFP string
+	// Non-hardware-key chains are bound to the machine that opened them; verify device_id when
+	// supplied so a copied chain file cannot silently rebuild from another device.
+	if identity.EndUser.Mode != models.EndUserModeHardKey {
+		var device models.Device
+		err := r.db().WithContext(ctx).Where("device_id = ?", chain.DeviceID).Take(&device).Error
+		switch {
+		case err == nil:
+			deviceFP = device.FingerprintHash
+		case errors.Is(err, gorm.ErrRecordNotFound):
+			if body.GetDeviceId() != "" {
+				return reject(termv1.Status_STATUS_REISSUE_KEY_INVALID)
+			}
+		default:
+			return internalError("session rebuild could not read the device", err)
+		}
+		if reported := body.GetDeviceId(); reported != "" {
+			fp, err := kit.DeviceFingerprint(reported)
+			if err != nil || subtle.ConstantTimeCompare([]byte(fp), []byte(deviceFP)) != 1 {
+				return reject(termv1.Status_STATUS_REISSUE_KEY_INVALID)
+			}
+		}
+	}
 	if identity.Entitlement.TrialGrant {
 		releaseTrial, ok := r.admission.enterTrial(app.AppID)
 		if !ok {
@@ -144,7 +172,7 @@ func (r reissue) Boot(ctx context.Context, req *termserver.BootRequest) termserv
 	if err != nil {
 		return internalError("session rebuild could not work out the rights", err)
 	}
-	rb := &rebuild{ctx: ctx, cache: cache, req: req, body: &body, app: app, version: version, keys: keys, chain: chain, key: key, identity: identity, rights: rights}
+	rb := &rebuild{ctx: ctx, cache: cache, req: req, body: &body, app: app, version: version, keys: keys, chain: chain, key: key, identity: identity, rights: rights, deviceFingerprint: deviceFP}
 	if identity.Credential.OrganizationID != nil {
 		return r.seated(rb)
 	}
@@ -178,17 +206,18 @@ func (r reissue) Boot(ctx context.Context, req *termserver.BootRequest) termserv
 
 // rebuild is one session rebuild that passed the checks every identity goes through.
 type rebuild struct {
-	ctx      context.Context
-	cache    Cache
-	req      *termserver.BootRequest
-	body     *termv1.ReissueReq
-	app      *models.App
-	version  *models.Version
-	keys     *termkeys.VersionKeys
-	chain    *models.ReissueCredential
-	key      []byte
-	identity *services.Identity
-	rights   *services.TerminalRights
+	ctx               context.Context
+	cache             Cache
+	req               *termserver.BootRequest
+	body              *termv1.ReissueReq
+	app               *models.App
+	version           *models.Version
+	keys              *termkeys.VersionKeys
+	chain             *models.ReissueCredential
+	key               []byte
+	identity          *services.Identity
+	rights            *services.TerminalRights
+	deviceFingerprint string
 }
 
 // seated rebuilds the session of an enterprise machine. The seat gate runs before the key turns
@@ -262,7 +291,7 @@ func (r reissue) seated(rb *rebuild) termserver.Outcome {
 // answer seals the new chain material under the old key, signs it, and keeps it for resends.
 func (r reissue) answer(rb *rebuild, session termsession.Session, issued *services.IssuedChain) termserver.Outcome {
 	signedHeader := responseHeader(rb.req, rb.req.Now)
-	plain, err := envelopePlain(rb.app, session, issued, rb.rights, rb.identity)
+	plain, err := envelopePlain(rb.keys, rb.app, session, issued, rb.rights, rb.identity, rb.req.Now)
 	if err != nil {
 		return internalError("session rebuild could not build its envelope", err)
 	}
@@ -275,7 +304,7 @@ func (r reissue) answer(rb *rebuild, session termsession.Session, issued *servic
 	if err != nil {
 		return internalError("session rebuild could not sign its response", err)
 	}
-	r.remember(rb.ctx, rb.cache, rb.body.GetReissueKeyId(), rb.req, payload)
+	r.remember(rb.ctx, rb.cache, rb.body.GetReissueKeyId(), rb.deviceFingerprint, rb.req, payload)
 	if err := services.RecordTerminalPresence(rb.ctx, r.opts.DB, rb.app.AppID, rb.chain.EndUserID, rb.req.Now); err != nil && kit.Logger != nil {
 		kit.Logger.Warn("session rebuild could not record presence", zap.Error(err))
 	}
@@ -299,9 +328,14 @@ func holdsKey(key, aad []byte, body *termv1.ReissueReq, req *termserver.BootRequ
 // remember keeps the answer for at least the configured replay window and twice the request
 // timestamp window, so an exact duplicate frame still within the timestamp window never triggers
 // chain revocation.
-func (r reissue) remember(ctx context.Context, cache Cache, keyID string, req *termserver.BootRequest, payload []byte) {
+func (r reissue) remember(ctx context.Context, cache Cache, keyID, deviceFP string, req *termserver.BootRequest, payload []byte) {
 	nonce := req.Request.Header.Nonce
-	answer, err := json.Marshal(reissueAnswer{Nonce: hex.EncodeToString(nonce[:]), SrvTime: req.Now.UnixMilli(), Payload: payload})
+	answer, err := json.Marshal(reissueAnswer{
+		Nonce:             hex.EncodeToString(nonce[:]),
+		SrvTime:           req.Now.UnixMilli(),
+		Payload:           payload,
+		DeviceFingerprint: deviceFP,
+	})
 	if err == nil {
 		ttl := max(config.GetTerminalReissueReplayWindow(), 2*config.GetTerminalTimeWindow())
 		err = cache.Set(ctx, reissueAnswerPrefix+keyID, string(answer), ttl)
@@ -327,6 +361,12 @@ func (r reissue) usedKey(ctx context.Context, cache Cache, req *termserver.BootR
 			return reject(termv1.Status_STATUS_REISSUE_KEY_INVALID)
 		}
 		if answer.Nonce == hex.EncodeToString(nonce[:]) {
+			if reported := body.GetDeviceId(); reported != "" && answer.DeviceFingerprint != "" {
+				fp, fpErr := kit.DeviceFingerprint(reported)
+				if fpErr != nil || subtle.ConstantTimeCompare([]byte(fp), []byte(answer.DeviceFingerprint)) != 1 {
+					return reject(termv1.Status_STATUS_REISSUE_KEY_INVALID)
+				}
+			}
 			return termserver.Outcome{Result: answer.Payload, SrvTime: time.UnixMilli(answer.SrvTime)}
 		}
 		// Another frame with a key used moments ago: inside the replay window that is no proof of

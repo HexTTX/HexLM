@@ -27,6 +27,7 @@ import (
 
 	"github.com/glebarez/sqlite"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/proto"
 	"gorm.io/gorm"
 )
 
@@ -192,9 +193,11 @@ func newHarness(t *testing.T, configure func(*harness)) *harness {
 			limits.SrcGateThreshold = 1000
 			return limits
 		},
-		FirstAuth: bootstrap.FirstAuth(),
-		Reissue:   bootstrap.Reissue(),
-		Releases:  bootstrap,
+		FirstAuth:      bootstrap.FirstAuth(),
+		Reissue:        bootstrap.Reissue(),
+		Releases:       bootstrap,
+		RejectSigner:   bootstrap.SignReject,
+		GraceRefresher: bootstrap.RefreshGraceGrant,
 	})
 	return h
 }
@@ -311,6 +314,20 @@ func TestAccountSignInOpensAChainAndASession(t *testing.T) {
 	require.Nil(t, boot.Rights.ActiveTier, "nothing bought yet")
 	require.Nil(t, boot.Rights.CoinBalance, "a time-billed line shows no coins")
 	require.Nil(t, boot.Rights.Level, "a line without user levels carries no level")
+
+	// FirstAuth delivers a server-signed EntitlementLease verifiable with the version public key.
+	signPub, _, err := termcrypto.ParsePublicKey(h.version.PublicKey)
+	require.NoError(t, err)
+	require.True(t, termcrypto.VerifyLease(signPub, boot.Lease, boot.LeaseSig))
+	var lease termv1.EntitlementLease
+	require.NoError(t, proto.Unmarshal(boot.Lease, &lease))
+	require.Equal(t, termclient.WireID(lineID), lease.GetSoftwareId())
+	require.Equal(t, termclient.WireID(h.version.VersionID), lease.GetVersionId())
+	require.Equal(t, alice.EndUser.EndUserID, lease.GetEndUserId())
+	require.Equal(t, boot.Session.ID, lease.GetSessionId())
+	require.EqualValues(t, h.now.UnixMilli(), lease.GetIssuedAtMs())
+	require.GreaterOrEqual(t, lease.GetExpiresAtMs(), uint64(h.now.Add(5*time.Minute).UnixMilli()))
+	require.Empty(t, boot.GraceGrant, "non-hardkey accounts receive no offline grace grant")
 
 	var nonces int64
 	require.NoError(t, h.db.Model(&models.BootNonce{}).Count(&nonces).Error)
@@ -780,4 +797,83 @@ func TestPerUserAccountCapsConcurrentSessionsAndMemberChains(t *testing.T) {
 	}
 	h.now = h.now.Add(time.Second)
 	require.Equal(t, termv1.Status_STATUS_CHAIN_CAP_REACHED, h.status(accountIdentity("bob", password, "bob-6")))
+}
+
+func TestBootstrapAndEndedSessionRejectionsCarryVersionSignature(t *testing.T) {
+	h := newHarness(t, func(h *harness) {
+		h.app.DeviceQuota = 2
+		one := 1
+		h.app.SessionQuota = &one
+	})
+	t.Cleanup(termsession.SetDefault(h.store))
+	alice := h.createAccount("alice")
+
+	// Wrong password bootstrap rejection is signed with the version key.
+	req, err := termclient.NewFirstAuth(h.wireVersion(), accountIdentity("alice", "Wrong-Horse-1", "pc-1"), h.now)
+	require.NoError(t, err)
+	_, rawFrame := h.server.Serve(context.Background(), source, bytes.NewReader(req.Frame))
+	result, _, err := req.Read(rawFrame)
+	require.NoError(t, err)
+	require.Equal(t, termv1.Status_STATUS_AUTH_FAILED, result.Status)
+	require.True(t, result.Authenticated)
+	tampered := bytes.Clone(rawFrame)
+	tampered[len(tampered)-1] ^= 1
+	_, _, err = req.Read(tampered)
+	require.ErrorIs(t, err, termclient.ErrVerify)
+
+	// Unknown version stays unsigned cleanly.
+	unknownVer := h.wireVersion()
+	unknownVer.VersionID = "vr00000000"
+	unkRes, _ := h.signIn(unknownVer, accountIdentity("alice", password, "pc-1"))
+	require.Equal(t, termv1.Status_STATUS_VERSION_UNKNOWN, unkRes.Status)
+	require.False(t, unkRes.Authenticated)
+
+	// Ended-session rejection (kicked) carries RejectPayload.sig verified by Session.ReadHeartbeat.
+	first := h.mustSignIn(accountIdentity("alice", password, "pc-1"))
+	h.now = h.now.Add(time.Second)
+	second := h.mustSignIn(accountIdentity("alice", password, "pc-2"))
+	hbReq, err := first.Session.Heartbeat(h.now)
+	require.NoError(t, err)
+	_, kickedFrame := h.server.Serve(context.Background(), source, bytes.NewReader(hbReq.Frame))
+	kickedRes, err := first.Session.ReadHeartbeat(hbReq, kickedFrame)
+	require.NoError(t, err)
+	require.Equal(t, termv1.Status_STATUS_SESSION_KICKED, kickedRes.Status)
+	require.True(t, kickedRes.Authenticated)
+	tamperedKick := bytes.Clone(kickedFrame)
+	tamperedKick[len(tamperedKick)-1] ^= 1
+	_, err = first.Session.ReadHeartbeat(hbReq, tamperedKick)
+	require.ErrorIs(t, err, termclient.ErrVerify)
+
+	// Revoked version still signs STATUS_VERSION_REVOKED on both ended sessions and new bootstraps.
+	_, _, err = services.NewVersionService(h.db).RevokeVersion(h.version.VersionID, h.now)
+	require.NoError(t, err)
+	hbReq2, err := second.Session.Heartbeat(h.now)
+	require.NoError(t, err)
+	_, revokedFrame := h.server.Serve(context.Background(), source, bytes.NewReader(hbReq2.Frame))
+	revRes, err := second.Session.ReadHeartbeat(hbReq2, revokedFrame)
+	require.NoError(t, err)
+	require.Equal(t, termv1.Status_STATUS_VERSION_REVOKED, revRes.Status)
+	require.True(t, revRes.Authenticated)
+
+	bootRevRes, _ := h.signIn(h.wireVersion(), accountIdentity("alice", password, "pc-2"))
+	require.Equal(t, termv1.Status_STATUS_VERSION_REVOKED, bootRevRes.Status)
+	require.True(t, bootRevRes.Authenticated)
+	_ = alice
+}
+
+func TestLeaseExpiryClampsToShortTimeEntitlement(t *testing.T) {
+	h := newHarness(t, nil)
+	alice := h.createAccount("alice")
+	shortExp := h.now.Add(2 * time.Minute)
+	require.NoError(t, h.db.Model(&models.Entitlement{}).Where("end_user_id = ?", alice.EndUser.EndUserID).
+		Updates(map[string]any{"active_tier": models.TimeTierDays, "expires_at": shortExp}).Error)
+
+	boot := h.mustSignIn(accountIdentity("alice", password, "pc-1"))
+	signPub, _, err := termcrypto.ParsePublicKey(h.version.PublicKey)
+	require.NoError(t, err)
+	require.True(t, termcrypto.VerifyLease(signPub, boot.Lease, boot.LeaseSig))
+	var lease termv1.EntitlementLease
+	require.NoError(t, proto.Unmarshal(boot.Lease, &lease))
+	require.EqualValues(t, shortExp.UnixMilli(), lease.GetExpiresAtMs(), "lease must not outlive a shorter time entitlement")
+	require.True(t, lease.GetRights().GetTimeValid())
 }

@@ -149,6 +149,7 @@ var actions = map[termv1.Action]action{
 	termv1.Action_ACTION_DATA_PRESIGN: {matches: func(p *termv1.DailyPlain) bool { return p.GetDataPresign() != nil }, run: (*Dispatcher).dataPresign, readOnly: true},
 	termv1.Action_ACTION_DATA_LIST:    {matches: func(p *termv1.DailyPlain) bool { return p.GetDataList() != nil }, run: (*Dispatcher).dataList, readOnly: true},
 	termv1.Action_ACTION_DATA_DELETE:  {matches: func(p *termv1.DailyPlain) bool { return p.GetDataDelete() != nil }, run: (*Dispatcher).dataDelete},
+	termv1.Action_ACTION_ATTEST:       {matches: func(p *termv1.DailyPlain) bool { return p.GetAttest() != nil }, run: (*Dispatcher).attest, readOnly: true},
 }
 
 func reject(status termv1.Status) termserver.Outcome {

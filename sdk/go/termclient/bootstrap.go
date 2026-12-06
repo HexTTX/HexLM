@@ -56,6 +56,13 @@ type Bootstrap struct {
 	// Release is the newest build the terminal can install over its own, as the version key signed
 	// it; nil when there is none.
 	Release *termv1.ReleaseOffer
+	// Lease and LeaseSig carry the server-signed EntitlementLease delivered with the bootstrap.
+	Lease    []byte
+	LeaseSig []byte
+	// GraceGrant and GraceGrantSig carry the server-signed offline grace token on hardware-key
+	// chains with a nonzero grace window.
+	GraceGrant    []byte
+	GraceGrantSig []byte
 }
 
 // The pace a terminal keeps when the server does not send one.
@@ -95,7 +102,16 @@ func NewHardKeyAuth(version Version, identity *termv1.IdentityPlain, now time.Ti
 	plain.InnerNonce = header.Nonce[:]
 	plain.ReplyPub = replyKey.PublicKey().Bytes()
 	if dog := plain.GetHardKey(); dog != nil && signDog != nil {
-		signature, err := signDog(termcrypto.DogSignedMessage(plain.InnerNonce, plain.ReplyPub, header.Timestamp))
+		var message []byte
+		if dog.GetSigVersion() == 1 {
+			message = termcrypto.DogSignedMessage(plain.InnerNonce, plain.ReplyPub, header.Timestamp)
+		} else {
+			if dog.GetSigVersion() == 0 {
+				dog.SigVersion = 2
+			}
+			message = termcrypto.DogSignedMessageV2(version.SoftwareID, version.VersionID, plain.InnerNonce, plain.ReplyPub, header.Timestamp)
+		}
+		signature, err := signDog(message)
 		if err != nil {
 			return nil, err
 		}
@@ -136,11 +152,23 @@ type Reissue struct {
 // NewReissue builds a session rebuild frame stamped with now that proves the reissue key: it
 // seals the frame nonce under the key's request sub-key.
 func NewReissue(version Version, keyID string, key []byte, now time.Time) (*Reissue, error) {
-	return NewReissueWithNonce(version, keyID, key, now, NewNonce())
+	return NewReissueWithDeviceAndNonce(version, keyID, "", key, now, NewNonce())
+}
+
+// NewReissueWithDevice builds a session rebuild frame bound to deviceID so the server can reject
+// chains copied onto another machine.
+func NewReissueWithDevice(version Version, keyID, deviceID string, key []byte, now time.Time) (*Reissue, error) {
+	return NewReissueWithDeviceAndNonce(version, keyID, deviceID, key, now, NewNonce())
 }
 
 // NewReissueWithNonce builds a session rebuild frame with a chosen nonce, which replay tests need.
 func NewReissueWithNonce(version Version, keyID string, key []byte, now time.Time, nonce [termwire.NonceSize]byte) (*Reissue, error) {
+	return NewReissueWithDeviceAndNonce(version, keyID, "", key, now, nonce)
+}
+
+// NewReissueWithDeviceAndNonce builds a session rebuild frame bound to deviceID with a caller-chosen
+// nonce, allowing a client to retry a lost response idempotently using its persisted pending nonce.
+func NewReissueWithDeviceAndNonce(version Version, keyID, deviceID string, key []byte, now time.Time, nonce [termwire.NonceSize]byte) (*Reissue, error) {
 	signPub, _, err := termcrypto.ParsePublicKey(version.PublicKey)
 	if err != nil {
 		return nil, err
@@ -154,7 +182,13 @@ func NewReissueWithNonce(version Version, keyID string, key []byte, now time.Tim
 	if err != nil {
 		return nil, err
 	}
-	payload, err := proto.Marshal(&termv1.ReissueReq{SoftwareId: version.SoftwareID, VersionId: version.VersionID, ReissueKeyId: keyID, NonceCipher: cipher})
+	payload, err := proto.Marshal(&termv1.ReissueReq{
+		SoftwareId:   version.SoftwareID,
+		VersionId:    version.VersionID,
+		ReissueKeyId: keyID,
+		NonceCipher:  cipher,
+		DeviceId:     deviceID,
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -185,13 +219,20 @@ func (f *FirstAuth) Read(frame []byte) (*Result, *Bootstrap, error) {
 // signature before open unseals the key envelope.
 func readBoot(req *Request, signPub ed25519.PublicKey, frame []byte, open func(signedHeader, envelope []byte) ([]byte, error)) (*Result, *Bootstrap, error) {
 	resp, result, err := read(req, frame)
-	if err != nil || result.Status != termv1.Status_STATUS_SUCCESS {
-		return result, nil, err
+	if err != nil {
+		return nil, nil, err
+	}
+	if result.Status != termv1.Status_STATUS_SUCCESS {
+		if err := verifyRejectSig(signPub, resp, result); err != nil {
+			return nil, nil, err
+		}
+		return result, nil, nil
 	}
 	signedHeader := resp.Header.SignedBytes()
 	if err := termcrypto.VerifyBootResp(signPub, signedHeader, resp.Payload); err != nil {
 		return nil, nil, err
 	}
+	result.Authenticated = true
 	var body termv1.FirstAuthResp
 	if err := proto.Unmarshal(resp.Payload, &body); err != nil {
 		return nil, nil, err
@@ -209,6 +250,7 @@ func readBoot(req *Request, signPub ed25519.PublicKey, frame []byte, open func(s
 	if err != nil {
 		return nil, nil, err
 	}
+	session.SetVersionSignPub(signPub)
 	return result, &Bootstrap{
 		Session:           session,
 		SessionKey:        plain.GetSessionKey(),
@@ -221,6 +263,10 @@ func readBoot(req *Request, signPub ed25519.PublicKey, frame []byte, open func(s
 		HeartbeatInterval: orDefault(plain.GetHeartbeatIntervalMs(), DefaultHeartbeatInterval),
 		SessionTTL:        orDefault(plain.GetSessionTtlMs(), DefaultSessionTTL),
 		Release:           releaseOf(&body),
+		Lease:             plain.GetLease(),
+		LeaseSig:          plain.GetLeaseSig(),
+		GraceGrant:        plain.GetGraceGrant(),
+		GraceGrantSig:     plain.GetGraceGrantSig(),
 	}, nil
 }
 

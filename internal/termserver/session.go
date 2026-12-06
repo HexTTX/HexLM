@@ -62,6 +62,17 @@ func (s *Server) endPayload(x *exchange, err error) *termv1.RejectPayload {
 	return RevokedPayload(s.opts.Releases.ReleaseOffer(x.ctx, ended.AppID, ended.VersionID))
 }
 
+// endReject builds the rejection for a missing or ended session, signing RejectPayload.sig when
+// the ended record identifies a known software line and version.
+func (s *Server) endReject(x *exchange, err error) []byte {
+	status, payload := endStatus(err), s.endPayload(x, err)
+	var ended *termsession.EndedError
+	if errors.As(err, &ended) {
+		return s.rejectSigned(x, ended.AppID, ended.VersionID, status, payload)
+	}
+	return x.reject(status, payload)
+}
+
 // session runs the steps both session paths share, in pipeline order: time window, session
 // lookup, signature. It returns the session, or the rejection to send.
 func (s *Server) session(x *exchange, sessionID string) (termsession.Session, []byte) {
@@ -73,7 +84,7 @@ func (s *Server) session(x *exchange, sessionID string) (termsession.Session, []
 	}
 	session, err := s.store().Get(sessionID, x.now)
 	if err != nil {
-		return termsession.Session{}, x.reject(endStatus(err), s.endPayload(x, err))
+		return termsession.Session{}, s.endReject(x, err)
 	}
 	if !signedBy(session.SignKey, x.req) {
 		// Do not charge the session's fail streak on an unauthenticated MAC: session_id travels
@@ -112,7 +123,7 @@ func (s *Server) heartbeat(x *exchange) []byte {
 	}
 	touched, err := s.store().Touch(session.SessionID, x.now, x.limits.SessionTTL)
 	if err != nil {
-		return x.reject(endStatus(err), s.endPayload(x, err))
+		return s.rejectSession(x, session, nil, endStatus(err), s.endPayload(x, err))
 	}
 	s.streaks.clear(session.SessionID)
 	if s.opts.Presence != nil {
@@ -123,9 +134,15 @@ func (s *Server) heartbeat(x *exchange) []byte {
 	if touched.Hint {
 		hint = 1
 	}
-	payload, err := proto.Marshal(&termv1.HeartbeatResp{HintFlag: hint})
+	respBody := &termv1.HeartbeatResp{HintFlag: hint}
+	if s.opts.GraceRefresher != nil {
+		if grant, sig := s.opts.GraceRefresher(x.ctx, touched, x.now); len(grant) > 0 && len(sig) > 0 {
+			respBody.GraceGrant, respBody.GraceGrantSig = grant, sig
+		}
+	}
+	payload, err := proto.Marshal(respBody)
 	if err != nil {
-		return x.reject(termv1.Status_STATUS_INTERNAL_ERROR, nil)
+		return s.rejectSession(x, session, nil, termv1.Status_STATUS_INTERNAL_ERROR, nil)
 	}
 	header := termwire.ResponseHeader{NonceEcho: x.req.Header.Nonce, SrvTime: UnixMilli(x.now)}
 	if cached := s.cachedCryptoSession(session.SessionID); cached != nil {
@@ -177,10 +194,10 @@ func (s *Server) daily(x *exchange) []byte {
 	perMinute, burst := sessionRate(session, x.limits)
 	allowed, err := s.allow(x.ctx, "term:session:"+session.SessionID, perMinute, burst)
 	if err != nil {
-		return x.reject(termv1.Status_STATUS_TEMPORARILY_UNAVAILABLE, retryAt(x.now.Add(unavailableRetry)))
+		return s.rejectSession(x, session, nil, termv1.Status_STATUS_TEMPORARILY_UNAVAILABLE, retryAt(x.now.Add(unavailableRetry)))
 	}
 	if !allowed {
-		return x.reject(termv1.Status_STATUS_RATE_LIMITED, retryAt(x.now.Add(refillTime(perMinute))))
+		return s.rejectSession(x, session, nil, termv1.Status_STATUS_RATE_LIMITED, retryAt(x.now.Add(refillTime(perMinute))))
 	}
 
 	if rejection := s.dedupe(x, session); rejection != nil {
@@ -194,16 +211,18 @@ func (s *Server) daily(x *exchange) []byte {
 	plaintext, err := keys.OpenRequest(x.req.Header.Seq, x.req.Header.SignedBytes(), body.GetCipher())
 	if err != nil {
 		s.sessionFailed(x, session)
-		return s.unverified(x)
+		s.gate.fail(x.source, x.now, x.limits.SrcGateThreshold)
+		return s.rejectSession(x, session, keys, termv1.Status_STATUS_VERIFY_FAILED, nil)
 	}
 	if x.req.Header.Flag.Compressed() {
 		plaintext, err = termwire.Inflate(plaintext, x.limits.UnzipCap)
 		if errors.Is(err, termwire.ErrTooLarge) {
-			return x.reject(termv1.Status_STATUS_SIZE_EXCEEDED, nil)
+			return s.rejectSession(x, session, keys, termv1.Status_STATUS_SIZE_EXCEEDED, nil)
 		}
 		if err != nil {
 			s.sessionFailed(x, session)
-			return s.malformed(x)
+			s.gate.fail(x.source, x.now, x.limits.SrcGateThreshold)
+			return s.rejectSession(x, session, keys, termv1.Status_STATUS_FRAME_MALFORMED, nil)
 		}
 	}
 
@@ -216,26 +235,26 @@ func (s *Server) daily(x *exchange) []byte {
 		s.streaks.clear(session.SessionID)
 	}
 	if outcome.Status != termv1.Status_STATUS_SUCCESS {
-		return x.reject(outcome.Status, outcome.Reject)
+		return s.rejectSession(x, session, keys, outcome.Status, outcome.Reject)
 	}
 	seq, err := s.store().NextSeq(session.SessionID)
 	if errors.Is(err, termcrypto.ErrSeqExhausted) {
 		// The server side ran out of sequence numbers under this key: the terminal rebuilds the
 		// session, just as it does when its own side runs out.
 		s.store().EndOne(session.SessionID, termsession.EndInvalidated, x.now)
-		return x.reject(termv1.Status_STATUS_SESSION_EXPIRED, nil)
+		return s.rejectSession(x, session, keys, termv1.Status_STATUS_SESSION_EXPIRED, nil)
 	}
 	if err != nil {
-		return x.reject(endStatus(err), s.endPayload(x, err))
+		return s.rejectSession(x, session, keys, endStatus(err), s.endPayload(x, err))
 	}
 	header := termwire.ResponseHeader{NonceEcho: x.req.Header.Nonce, SrvTime: UnixMilli(x.now), Seq: seq}
 	cipher, err := keys.SealResponse(seq, header.SignedBytes(), outcome.Result)
 	if err != nil {
-		return x.reject(termv1.Status_STATUS_INTERNAL_ERROR, nil)
+		return s.rejectSession(x, session, keys, termv1.Status_STATUS_INTERNAL_ERROR, nil)
 	}
 	payload, err := proto.Marshal(&termv1.DailyResp{Cipher: cipher})
 	if err != nil {
-		return x.reject(termv1.Status_STATUS_INTERNAL_ERROR, nil)
+		return s.rejectSession(x, session, keys, termv1.Status_STATUS_INTERNAL_ERROR, nil)
 	}
 	header.Signature = keys.ResponseMAC(header.SignedBytes(), payload)
 	if outcome.RightsDigest != "" && outcome.RightsDigest != session.RightsDigest {
@@ -258,17 +277,17 @@ func (s *Server) dedupe(x *exchange, session termsession.Session) []byte {
 	seq := x.req.Header.Seq
 	if seq >= termcrypto.SeqLimit {
 		s.store().EndOne(session.SessionID, termsession.EndInvalidated, x.now)
-		return x.reject(termv1.Status_STATUS_SESSION_EXPIRED, nil)
+		return s.rejectSession(x, session, nil, termv1.Status_STATUS_SESSION_EXPIRED, nil)
 	}
 	cache := s.cache()
 	if cache == nil {
-		return x.reject(termv1.Status_STATUS_TEMPORARILY_UNAVAILABLE, retryAt(x.now.Add(unavailableRetry)))
+		return s.rejectSession(x, session, nil, termv1.Status_STATUS_TEMPORARILY_UNAVAILABLE, retryAt(x.now.Add(unavailableRetry)))
 	}
 	key := "term:seq:" + session.SessionID + ":" + strconv.FormatUint(seq, 10)
 	nonce := hex.EncodeToString(x.req.Header.Nonce[:])
 	stored, err := cache.SetNX(x.ctx, key, nonce, x.limits.DedupeTTL)
 	if err != nil {
-		return x.reject(termv1.Status_STATUS_TEMPORARILY_UNAVAILABLE, retryAt(x.now.Add(unavailableRetry)))
+		return s.rejectSession(x, session, nil, termv1.Status_STATUS_TEMPORARILY_UNAVAILABLE, retryAt(x.now.Add(unavailableRetry)))
 	}
 	if stored {
 		return nil
@@ -278,11 +297,11 @@ func (s *Server) dedupe(x *exchange, session termsession.Session) []byte {
 		s.store().EndOne(session.SessionID, termsession.EndInvalidated, x.now)
 		logWarn("terminal sequence number reused with another nonce; session ended",
 			zap.String("session_id", session.SessionID), zap.String("app_id", session.AppID), zap.Uint64("seq", seq))
-		return x.reject(termv1.Status_STATUS_SESSION_EXPIRED, nil)
+		return s.rejectSession(x, session, nil, termv1.Status_STATUS_SESSION_EXPIRED, nil)
 	} else if err != nil && !kit.IsCacheMiss(err) {
-		return x.reject(termv1.Status_STATUS_TEMPORARILY_UNAVAILABLE, retryAt(x.now.Add(unavailableRetry)))
+		return s.rejectSession(x, session, nil, termv1.Status_STATUS_TEMPORARILY_UNAVAILABLE, retryAt(x.now.Add(unavailableRetry)))
 	}
-	return x.reject(termv1.Status_STATUS_REPLAYED, nil)
+	return s.rejectSession(x, session, nil, termv1.Status_STATUS_REPLAYED, nil)
 }
 
 func (s *Server) dispatch(x *exchange, req *DailyRequest) Outcome {

@@ -20,6 +20,7 @@ import (
 	"hexlm/internal/termsession"
 
 	"go.uber.org/zap"
+	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -43,7 +44,9 @@ type Limiter interface {
 
 // Outcome is a handler's answer. Status 0 carries the result: a daily handler's plaintext, which
 // the pipeline seals, or a bootstrap handler's finished payload, which it sends as is. Any other
-// status goes out as a zero-signed rejection with Reject, which may be nil, as its payload.
+// status goes out as a rejection with Reject, which may be nil, as its payload; authenticated
+// in-session rejections carry a session ResponseMAC and bootstrap rejections carry RejectPayload.sig
+// when RejectSigner is configured.
 type Outcome struct {
 	Status termv1.Status
 	Result []byte
@@ -172,6 +175,12 @@ type Options struct {
 	Presence PresenceSink
 	// Requests hears of every daily request a session sends; nil hears nothing.
 	Requests RequestSink
+	// RejectSigner signs rejection frames with the version Ed25519 key when a bootstrap or ended
+	// session identifies a known software line and version. Nil sends unsigned rejections.
+	RejectSigner func(ctx context.Context, appID, versionID string, headerSigned, bodyWithoutSig []byte) ([]byte, bool)
+	// GraceRefresher builds a fresh signed offline grace token on heartbeats for hardware-key
+	// chains with a nonzero grace window. Nil leaves HeartbeatResp without a grace grant.
+	GraceRefresher func(ctx context.Context, session termsession.Session, now time.Time) ([]byte, []byte)
 }
 
 // RequestSink hears of a daily request a verified session sent, for the timing the risk engine
@@ -317,7 +326,7 @@ func (s *Server) route(x *exchange) []byte {
 
 func (s *Server) boot(x *exchange, handler BootHandler) []byte {
 	if handler == nil {
-		return x.reject(termv1.Status_STATUS_INTERNAL_ERROR, nil)
+		return s.bootReject(x, termv1.Status_STATUS_INTERNAL_ERROR, nil)
 	}
 	outcome := handler.Boot(x.ctx, &BootRequest{Request: x.req, Source: x.source, Now: x.now})
 	switch outcome.Status {
@@ -326,9 +335,9 @@ func (s *Server) boot(x *exchange, handler BootHandler) []byte {
 		// The bootstrap paths decrypt inside their handlers, so what they cannot read or open
 		// counts against the source like any other malformed or unverifiable frame.
 		s.gate.fail(x.source, x.now, x.limits.SrcGateThreshold)
-		return x.reject(outcome.Status, outcome.Reject)
+		return s.bootReject(x, outcome.Status, outcome.Reject)
 	default:
-		return x.reject(outcome.Status, outcome.Reject)
+		return s.bootReject(x, outcome.Status, outcome.Reject)
 	}
 	srvTime := x.now
 	if !outcome.SrvTime.IsZero() {
@@ -336,6 +345,27 @@ func (s *Server) boot(x *exchange, handler BootHandler) []byte {
 	}
 	header := termwire.ResponseHeader{NonceEcho: x.req.Header.Nonce, SrvTime: UnixMilli(srvTime)}
 	return termwire.EncodeResponse(&header, outcome.Result)
+}
+
+func (s *Server) bootReject(x *exchange, status termv1.Status, payload *termv1.RejectPayload) []byte {
+	appID, versionID := bootTarget(x.req)
+	return s.rejectSigned(x, appID, versionID, status, payload)
+}
+
+func bootTarget(req *termwire.Request) (softwareID, versionID string) {
+	switch req.Kind {
+	case termwire.KindFirstAuth:
+		var body termv1.FirstAuthReq
+		if proto.Unmarshal(req.Payload, &body) == nil {
+			return body.GetSoftwareId(), body.GetVersionId()
+		}
+	case termwire.KindReissue:
+		var body termv1.ReissueReq
+		if proto.Unmarshal(req.Payload, &body) == nil {
+			return body.GetSoftwareId(), body.GetVersionId()
+		}
+	}
+	return "", ""
 }
 
 // malformed answers a frame the pipeline cannot read and counts it against its source.
@@ -363,8 +393,8 @@ func (x *exchange) reject(status termv1.Status, payload *termv1.RejectPayload) [
 	return reject(x.req.Header.Nonce, x.now, status, payload)
 }
 
-// reject builds a rejection: zero Signature, Seq 0, and a plaintext payload. It carries no MAC
-// on purpose; a forged one can at most make a client reconnect.
+// reject builds an unsigned rejection: zero Signature, Seq 0, and a plaintext payload, used
+// before a session or software version has been authenticated.
 func reject(nonce [termwire.NonceSize]byte, now time.Time, status termv1.Status, payload *termv1.RejectPayload) []byte {
 	var body []byte
 	if payload != nil {
@@ -372,6 +402,50 @@ func reject(nonce [termwire.NonceSize]byte, now time.Time, status termv1.Status,
 		body, _ = proto.Marshal(payload)
 	}
 	header := termwire.ResponseHeader{Status: status, NonceEcho: nonce, SrvTime: UnixMilli(now)}
+	return termwire.EncodeResponse(&header, body)
+}
+
+// rejectSession builds a rejection authenticated by the live session's ResponseMAC.
+func (s *Server) rejectSession(x *exchange, session termsession.Session, keys *termcrypto.Session, status termv1.Status, payload *termv1.RejectPayload) []byte {
+	var body []byte
+	if payload != nil {
+		body, _ = proto.Marshal(payload)
+	}
+	header := termwire.ResponseHeader{Status: status, NonceEcho: x.req.Header.Nonce, SrvTime: UnixMilli(x.now)}
+	switch {
+	case keys != nil:
+		header.Signature = keys.ResponseMAC(header.SignedBytes(), body)
+	default:
+		if cached := s.cachedCryptoSession(session.SessionID); cached != nil {
+			header.Signature = cached.ResponseMAC(header.SignedBytes(), body)
+		} else if sig, err := termcrypto.ResponseMACForKey(session.SessionKey, header.SignedBytes(), body); err == nil {
+			header.Signature = sig
+		}
+	}
+	return termwire.EncodeResponse(&header, body)
+}
+
+// rejectSigned builds a rejection signed in RejectPayload.sig by the version Ed25519 key when
+// RejectSigner is configured and recognizes (appID, versionID). Appending field 17 directly onto
+// the marshaled wire bytes guarantees CutField(payload, 17) recovers the exact signed bytes.
+func (s *Server) rejectSigned(x *exchange, appID, versionID string, status termv1.Status, payload *termv1.RejectPayload) []byte {
+	var body []byte
+	if payload != nil {
+		if len(payload.GetSig()) > 0 {
+			cloned := proto.CloneOf(payload)
+			cloned.Sig = nil
+			body, _ = proto.Marshal(cloned)
+		} else {
+			body, _ = proto.Marshal(payload)
+		}
+	}
+	header := termwire.ResponseHeader{Status: status, NonceEcho: x.req.Header.Nonce, SrvTime: UnixMilli(x.now)}
+	if s.opts.RejectSigner != nil && appID != "" && versionID != "" {
+		if sig, ok := s.opts.RejectSigner(x.ctx, appID, versionID, header.SignedBytes(), body); ok && len(sig) > 0 {
+			body = protowire.AppendTag(body, termcrypto.RejectSigField, protowire.BytesType)
+			body = protowire.AppendBytes(body, sig)
+		}
+	}
 	return termwire.EncodeResponse(&header, body)
 }
 

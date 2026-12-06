@@ -125,6 +125,7 @@ bool IsKnown(Action value) {
     case Action::kDataPresign:
     case Action::kDataList:
     case Action::kDataDelete:
+    case Action::kAttest:
       return true;
   }
   return false;
@@ -309,6 +310,7 @@ void HardKeyIdentity::Encode(Writer& pb_w) const {
   if (!dog_id.empty()) pb_w.Bytes(1, dog_id);
   if (!dog_sig.empty()) pb_w.Bytes(2, dog_sig);
   if (!dog_key_ver.empty()) pb_w.Bytes(3, dog_key_ver);
+  if (sig_version) pb_w.Varint(4, static_cast<uint64_t>(static_cast<int64_t>(sig_version)));
 }
 
 bool HardKeyIdentity::Decode(const uint8_t* pb_data, size_t pb_size) {
@@ -331,6 +333,11 @@ bool HardKeyIdentity::Decode(const uint8_t* pb_data, size_t pb_size) {
         dog_key_ver = std::string(reinterpret_cast<const char*>(pb_f.bytes), pb_f.length);
         break;
       }
+      case 4: {
+        if (pb_f.wire != 0) return false;
+        sig_version = static_cast<uint32_t>(pb_f.varint);
+        break;
+      }
       default:
         break;
     }
@@ -343,6 +350,7 @@ json::Value HardKeyIdentity::ToJson() const {
   pb_v.Set("dog_id", json::Value(dog_id));
   pb_v.Set("dog_sig", json::Value(util::Base64Encode(dog_sig)));
   pb_v.Set("dog_key_ver", json::Value(dog_key_ver));
+  pb_v.Set("sig_version", json::Value::FromUint(sig_version));
   return pb_v;
 }
 
@@ -358,6 +366,13 @@ bool HardKeyIdentity::FromJson(const json::Value& pb_v) {
   if (const json::Value* pb_x = pb_v.Get("dog_key_ver"); pb_x && !pb_x->IsNull()) {
     if (!(*pb_x).IsString()) return false;
     dog_key_ver = (*pb_x).AsString();
+  }
+  if (const json::Value* pb_x = pb_v.Get("sig_version"); pb_x && !pb_x->IsNull()) {
+    {
+      uint64_t pb_n = 0;
+      if (!(*pb_x).ToUint(pb_n)) return false;
+      sig_version = static_cast<uint32_t>(pb_n);
+    }
   }
   return true;
 }
@@ -646,6 +661,7 @@ void ReissueReq::Encode(Writer& pb_w) const {
   if (!version_id.empty()) pb_w.Bytes(2, version_id);
   if (!reissue_key_id.empty()) pb_w.Bytes(3, reissue_key_id);
   if (!nonce_cipher.empty()) pb_w.Bytes(4, nonce_cipher);
+  if (!device_id.empty()) pb_w.Bytes(5, device_id);
 }
 
 bool ReissueReq::Decode(const uint8_t* pb_data, size_t pb_size) {
@@ -673,6 +689,11 @@ bool ReissueReq::Decode(const uint8_t* pb_data, size_t pb_size) {
         nonce_cipher = std::string(reinterpret_cast<const char*>(pb_f.bytes), pb_f.length);
         break;
       }
+      case 5: {
+        if (pb_f.wire != 2) return false;
+        device_id = std::string(reinterpret_cast<const char*>(pb_f.bytes), pb_f.length);
+        break;
+      }
       default:
         break;
     }
@@ -686,6 +707,7 @@ json::Value ReissueReq::ToJson() const {
   pb_v.Set("version_id", json::Value(version_id));
   pb_v.Set("reissue_key_id", json::Value(reissue_key_id));
   pb_v.Set("nonce_cipher", json::Value(util::Base64Encode(nonce_cipher)));
+  pb_v.Set("device_id", json::Value(device_id));
   return pb_v;
 }
 
@@ -705,6 +727,10 @@ bool ReissueReq::FromJson(const json::Value& pb_v) {
   }
   if (const json::Value* pb_x = pb_v.Get("nonce_cipher"); pb_x && !pb_x->IsNull()) {
     if (!(*pb_x).IsString() || !util::Base64Decode((*pb_x).AsString(), nonce_cipher)) return false;
+  }
+  if (const json::Value* pb_x = pb_v.Get("device_id"); pb_x && !pb_x->IsNull()) {
+    if (!(*pb_x).IsString()) return false;
+    device_id = (*pb_x).AsString();
   }
   return true;
 }
@@ -1107,6 +1133,10 @@ void KeyEnvelopePlain::Encode(Writer& pb_w) const {
   if (grace_window_ms) pb_w.Varint(8, static_cast<uint64_t>(static_cast<int64_t>(grace_window_ms)));
   if (heartbeat_interval_ms) pb_w.Varint(9, static_cast<uint64_t>(static_cast<int64_t>(heartbeat_interval_ms)));
   if (session_ttl_ms) pb_w.Varint(10, static_cast<uint64_t>(static_cast<int64_t>(session_ttl_ms)));
+  if (!lease.empty()) pb_w.Bytes(11, lease);
+  if (!lease_sig.empty()) pb_w.Bytes(12, lease_sig);
+  if (!grace_grant.empty()) pb_w.Bytes(13, grace_grant);
+  if (!grace_grant_sig.empty()) pb_w.Bytes(14, grace_grant_sig);
 }
 
 bool KeyEnvelopePlain::Decode(const uint8_t* pb_data, size_t pb_size) {
@@ -1165,6 +1195,26 @@ bool KeyEnvelopePlain::Decode(const uint8_t* pb_data, size_t pb_size) {
         session_ttl_ms = static_cast<uint64_t>(pb_f.varint);
         break;
       }
+      case 11: {
+        if (pb_f.wire != 2) return false;
+        lease = std::string(reinterpret_cast<const char*>(pb_f.bytes), pb_f.length);
+        break;
+      }
+      case 12: {
+        if (pb_f.wire != 2) return false;
+        lease_sig = std::string(reinterpret_cast<const char*>(pb_f.bytes), pb_f.length);
+        break;
+      }
+      case 13: {
+        if (pb_f.wire != 2) return false;
+        grace_grant = std::string(reinterpret_cast<const char*>(pb_f.bytes), pb_f.length);
+        break;
+      }
+      case 14: {
+        if (pb_f.wire != 2) return false;
+        grace_grant_sig = std::string(reinterpret_cast<const char*>(pb_f.bytes), pb_f.length);
+        break;
+      }
       default:
         break;
     }
@@ -1184,6 +1234,10 @@ json::Value KeyEnvelopePlain::ToJson() const {
   pb_v.Set("grace_window_ms", json::Value::FromUint(grace_window_ms));
   pb_v.Set("heartbeat_interval_ms", json::Value::FromUint(heartbeat_interval_ms));
   pb_v.Set("session_ttl_ms", json::Value::FromUint(session_ttl_ms));
+  pb_v.Set("lease", json::Value(util::Base64Encode(lease)));
+  pb_v.Set("lease_sig", json::Value(util::Base64Encode(lease_sig)));
+  pb_v.Set("grace_grant", json::Value(util::Base64Encode(grace_grant)));
+  pb_v.Set("grace_grant_sig", json::Value(util::Base64Encode(grace_grant_sig)));
   return pb_v;
 }
 
@@ -1236,11 +1290,255 @@ bool KeyEnvelopePlain::FromJson(const json::Value& pb_v) {
       session_ttl_ms = static_cast<uint64_t>(pb_n);
     }
   }
+  if (const json::Value* pb_x = pb_v.Get("lease"); pb_x && !pb_x->IsNull()) {
+    if (!(*pb_x).IsString() || !util::Base64Decode((*pb_x).AsString(), lease)) return false;
+  }
+  if (const json::Value* pb_x = pb_v.Get("lease_sig"); pb_x && !pb_x->IsNull()) {
+    if (!(*pb_x).IsString() || !util::Base64Decode((*pb_x).AsString(), lease_sig)) return false;
+  }
+  if (const json::Value* pb_x = pb_v.Get("grace_grant"); pb_x && !pb_x->IsNull()) {
+    if (!(*pb_x).IsString() || !util::Base64Decode((*pb_x).AsString(), grace_grant)) return false;
+  }
+  if (const json::Value* pb_x = pb_v.Get("grace_grant_sig"); pb_x && !pb_x->IsNull()) {
+    if (!(*pb_x).IsString() || !util::Base64Decode((*pb_x).AsString(), grace_grant_sig)) return false;
+  }
+  return true;
+}
+
+void EntitlementLease::Encode(Writer& pb_w) const {
+  if (!software_id.empty()) pb_w.Bytes(1, software_id);
+  if (!version_id.empty()) pb_w.Bytes(2, version_id);
+  if (!end_user_id.empty()) pb_w.Bytes(3, end_user_id);
+  if (!session_id.empty()) pb_w.Bytes(4, session_id);
+  if (!host_nonce.empty()) pb_w.Bytes(5, host_nonce);
+  if (issued_at_ms) pb_w.Varint(6, static_cast<uint64_t>(static_cast<int64_t>(issued_at_ms)));
+  if (expires_at_ms) pb_w.Varint(7, static_cast<uint64_t>(static_cast<int64_t>(expires_at_ms)));
+  if (rights) { Writer pb_sub; (*rights).Encode(pb_sub); pb_w.Bytes(8, pb_sub.Data()); }
+}
+
+bool EntitlementLease::Decode(const uint8_t* pb_data, size_t pb_size) {
+  Reader pb_r(pb_data, pb_size);
+  Field pb_f;
+  while (pb_r.Next(pb_f)) {
+    switch (pb_f.number) {
+      case 1: {
+        if (pb_f.wire != 2) return false;
+        software_id = std::string(reinterpret_cast<const char*>(pb_f.bytes), pb_f.length);
+        break;
+      }
+      case 2: {
+        if (pb_f.wire != 2) return false;
+        version_id = std::string(reinterpret_cast<const char*>(pb_f.bytes), pb_f.length);
+        break;
+      }
+      case 3: {
+        if (pb_f.wire != 2) return false;
+        end_user_id = std::string(reinterpret_cast<const char*>(pb_f.bytes), pb_f.length);
+        break;
+      }
+      case 4: {
+        if (pb_f.wire != 2) return false;
+        session_id = std::string(reinterpret_cast<const char*>(pb_f.bytes), pb_f.length);
+        break;
+      }
+      case 5: {
+        if (pb_f.wire != 2) return false;
+        host_nonce = std::string(reinterpret_cast<const char*>(pb_f.bytes), pb_f.length);
+        break;
+      }
+      case 6: {
+        if (pb_f.wire != 0) return false;
+        issued_at_ms = static_cast<uint64_t>(pb_f.varint);
+        break;
+      }
+      case 7: {
+        if (pb_f.wire != 0) return false;
+        expires_at_ms = static_cast<uint64_t>(pb_f.varint);
+        break;
+      }
+      case 8: {
+        RightsSnapshot pb_item;
+        if (pb_f.wire != 2 || !pb_item.Decode(pb_f.bytes, pb_f.length)) return false;
+        rights = std::move(pb_item);
+        break;
+      }
+      default:
+        break;
+    }
+  }
+  return pb_r.Ok();
+}
+
+json::Value EntitlementLease::ToJson() const {
+  json::Value pb_v = json::Value::Object();
+  pb_v.Set("software_id", json::Value(software_id));
+  pb_v.Set("version_id", json::Value(version_id));
+  pb_v.Set("end_user_id", json::Value(end_user_id));
+  pb_v.Set("session_id", json::Value(session_id));
+  pb_v.Set("host_nonce", json::Value(util::Base64Encode(host_nonce)));
+  pb_v.Set("issued_at_ms", json::Value::FromUint(issued_at_ms));
+  pb_v.Set("expires_at_ms", json::Value::FromUint(expires_at_ms));
+  if (rights) pb_v.Set("rights", (*rights).ToJson());
+  return pb_v;
+}
+
+bool EntitlementLease::FromJson(const json::Value& pb_v) {
+  if (!pb_v.IsObject()) return false;
+  if (const json::Value* pb_x = pb_v.Get("software_id"); pb_x && !pb_x->IsNull()) {
+    if (!(*pb_x).IsString()) return false;
+    software_id = (*pb_x).AsString();
+  }
+  if (const json::Value* pb_x = pb_v.Get("version_id"); pb_x && !pb_x->IsNull()) {
+    if (!(*pb_x).IsString()) return false;
+    version_id = (*pb_x).AsString();
+  }
+  if (const json::Value* pb_x = pb_v.Get("end_user_id"); pb_x && !pb_x->IsNull()) {
+    if (!(*pb_x).IsString()) return false;
+    end_user_id = (*pb_x).AsString();
+  }
+  if (const json::Value* pb_x = pb_v.Get("session_id"); pb_x && !pb_x->IsNull()) {
+    if (!(*pb_x).IsString()) return false;
+    session_id = (*pb_x).AsString();
+  }
+  if (const json::Value* pb_x = pb_v.Get("host_nonce"); pb_x && !pb_x->IsNull()) {
+    if (!(*pb_x).IsString() || !util::Base64Decode((*pb_x).AsString(), host_nonce)) return false;
+  }
+  if (const json::Value* pb_x = pb_v.Get("issued_at_ms"); pb_x && !pb_x->IsNull()) {
+    {
+      uint64_t pb_n = 0;
+      if (!(*pb_x).ToUint(pb_n)) return false;
+      issued_at_ms = static_cast<uint64_t>(pb_n);
+    }
+  }
+  if (const json::Value* pb_x = pb_v.Get("expires_at_ms"); pb_x && !pb_x->IsNull()) {
+    {
+      uint64_t pb_n = 0;
+      if (!(*pb_x).ToUint(pb_n)) return false;
+      expires_at_ms = static_cast<uint64_t>(pb_n);
+    }
+  }
+  if (const json::Value* pb_x = pb_v.Get("rights"); pb_x && !pb_x->IsNull()) {
+    RightsSnapshot pb_parsed{};
+    if (!pb_parsed.FromJson((*pb_x))) return false;
+    rights = std::move(pb_parsed);
+  }
+  return true;
+}
+
+void GraceGrant::Encode(Writer& pb_w) const {
+  if (!software_id.empty()) pb_w.Bytes(1, software_id);
+  if (!version_id.empty()) pb_w.Bytes(2, version_id);
+  if (!chain_id.empty()) pb_w.Bytes(3, chain_id);
+  if (!dog_id.empty()) pb_w.Bytes(4, dog_id);
+  if (anchor_ms) pb_w.Varint(5, static_cast<uint64_t>(static_cast<int64_t>(anchor_ms)));
+  if (grace_window_ms) pb_w.Varint(6, static_cast<uint64_t>(static_cast<int64_t>(grace_window_ms)));
+  if (rights) { Writer pb_sub; (*rights).Encode(pb_sub); pb_w.Bytes(7, pb_sub.Data()); }
+}
+
+bool GraceGrant::Decode(const uint8_t* pb_data, size_t pb_size) {
+  Reader pb_r(pb_data, pb_size);
+  Field pb_f;
+  while (pb_r.Next(pb_f)) {
+    switch (pb_f.number) {
+      case 1: {
+        if (pb_f.wire != 2) return false;
+        software_id = std::string(reinterpret_cast<const char*>(pb_f.bytes), pb_f.length);
+        break;
+      }
+      case 2: {
+        if (pb_f.wire != 2) return false;
+        version_id = std::string(reinterpret_cast<const char*>(pb_f.bytes), pb_f.length);
+        break;
+      }
+      case 3: {
+        if (pb_f.wire != 2) return false;
+        chain_id = std::string(reinterpret_cast<const char*>(pb_f.bytes), pb_f.length);
+        break;
+      }
+      case 4: {
+        if (pb_f.wire != 2) return false;
+        dog_id = std::string(reinterpret_cast<const char*>(pb_f.bytes), pb_f.length);
+        break;
+      }
+      case 5: {
+        if (pb_f.wire != 0) return false;
+        anchor_ms = static_cast<uint64_t>(pb_f.varint);
+        break;
+      }
+      case 6: {
+        if (pb_f.wire != 0) return false;
+        grace_window_ms = static_cast<uint64_t>(pb_f.varint);
+        break;
+      }
+      case 7: {
+        RightsSnapshot pb_item;
+        if (pb_f.wire != 2 || !pb_item.Decode(pb_f.bytes, pb_f.length)) return false;
+        rights = std::move(pb_item);
+        break;
+      }
+      default:
+        break;
+    }
+  }
+  return pb_r.Ok();
+}
+
+json::Value GraceGrant::ToJson() const {
+  json::Value pb_v = json::Value::Object();
+  pb_v.Set("software_id", json::Value(software_id));
+  pb_v.Set("version_id", json::Value(version_id));
+  pb_v.Set("chain_id", json::Value(chain_id));
+  pb_v.Set("dog_id", json::Value(dog_id));
+  pb_v.Set("anchor_ms", json::Value::FromUint(anchor_ms));
+  pb_v.Set("grace_window_ms", json::Value::FromUint(grace_window_ms));
+  if (rights) pb_v.Set("rights", (*rights).ToJson());
+  return pb_v;
+}
+
+bool GraceGrant::FromJson(const json::Value& pb_v) {
+  if (!pb_v.IsObject()) return false;
+  if (const json::Value* pb_x = pb_v.Get("software_id"); pb_x && !pb_x->IsNull()) {
+    if (!(*pb_x).IsString()) return false;
+    software_id = (*pb_x).AsString();
+  }
+  if (const json::Value* pb_x = pb_v.Get("version_id"); pb_x && !pb_x->IsNull()) {
+    if (!(*pb_x).IsString()) return false;
+    version_id = (*pb_x).AsString();
+  }
+  if (const json::Value* pb_x = pb_v.Get("chain_id"); pb_x && !pb_x->IsNull()) {
+    if (!(*pb_x).IsString()) return false;
+    chain_id = (*pb_x).AsString();
+  }
+  if (const json::Value* pb_x = pb_v.Get("dog_id"); pb_x && !pb_x->IsNull()) {
+    if (!(*pb_x).IsString()) return false;
+    dog_id = (*pb_x).AsString();
+  }
+  if (const json::Value* pb_x = pb_v.Get("anchor_ms"); pb_x && !pb_x->IsNull()) {
+    {
+      uint64_t pb_n = 0;
+      if (!(*pb_x).ToUint(pb_n)) return false;
+      anchor_ms = static_cast<uint64_t>(pb_n);
+    }
+  }
+  if (const json::Value* pb_x = pb_v.Get("grace_window_ms"); pb_x && !pb_x->IsNull()) {
+    {
+      uint64_t pb_n = 0;
+      if (!(*pb_x).ToUint(pb_n)) return false;
+      grace_window_ms = static_cast<uint64_t>(pb_n);
+    }
+  }
+  if (const json::Value* pb_x = pb_v.Get("rights"); pb_x && !pb_x->IsNull()) {
+    RightsSnapshot pb_parsed{};
+    if (!pb_parsed.FromJson((*pb_x))) return false;
+    rights = std::move(pb_parsed);
+  }
   return true;
 }
 
 void HeartbeatResp::Encode(Writer& pb_w) const {
   if (hint_flag) pb_w.Varint(1, static_cast<uint64_t>(static_cast<int64_t>(hint_flag)));
+  if (!grace_grant.empty()) pb_w.Bytes(2, grace_grant);
+  if (!grace_grant_sig.empty()) pb_w.Bytes(3, grace_grant_sig);
 }
 
 bool HeartbeatResp::Decode(const uint8_t* pb_data, size_t pb_size) {
@@ -1253,6 +1551,16 @@ bool HeartbeatResp::Decode(const uint8_t* pb_data, size_t pb_size) {
         hint_flag = static_cast<uint32_t>(pb_f.varint);
         break;
       }
+      case 2: {
+        if (pb_f.wire != 2) return false;
+        grace_grant = std::string(reinterpret_cast<const char*>(pb_f.bytes), pb_f.length);
+        break;
+      }
+      case 3: {
+        if (pb_f.wire != 2) return false;
+        grace_grant_sig = std::string(reinterpret_cast<const char*>(pb_f.bytes), pb_f.length);
+        break;
+      }
       default:
         break;
     }
@@ -1263,6 +1571,8 @@ bool HeartbeatResp::Decode(const uint8_t* pb_data, size_t pb_size) {
 json::Value HeartbeatResp::ToJson() const {
   json::Value pb_v = json::Value::Object();
   pb_v.Set("hint_flag", json::Value::FromUint(hint_flag));
+  pb_v.Set("grace_grant", json::Value(util::Base64Encode(grace_grant)));
+  pb_v.Set("grace_grant_sig", json::Value(util::Base64Encode(grace_grant_sig)));
   return pb_v;
 }
 
@@ -1274,6 +1584,12 @@ bool HeartbeatResp::FromJson(const json::Value& pb_v) {
       if (!(*pb_x).ToUint(pb_n)) return false;
       hint_flag = static_cast<uint32_t>(pb_n);
     }
+  }
+  if (const json::Value* pb_x = pb_v.Get("grace_grant"); pb_x && !pb_x->IsNull()) {
+    if (!(*pb_x).IsString() || !util::Base64Decode((*pb_x).AsString(), grace_grant)) return false;
+  }
+  if (const json::Value* pb_x = pb_v.Get("grace_grant_sig"); pb_x && !pb_x->IsNull()) {
+    if (!(*pb_x).IsString() || !util::Base64Decode((*pb_x).AsString(), grace_grant_sig)) return false;
   }
   return true;
 }
@@ -2363,6 +2679,41 @@ bool DataDeleteReq::FromJson(const json::Value& pb_v) {
   return true;
 }
 
+void AttestReq::Encode(Writer& pb_w) const {
+  if (!host_nonce.empty()) pb_w.Bytes(1, host_nonce);
+}
+
+bool AttestReq::Decode(const uint8_t* pb_data, size_t pb_size) {
+  Reader pb_r(pb_data, pb_size);
+  Field pb_f;
+  while (pb_r.Next(pb_f)) {
+    switch (pb_f.number) {
+      case 1: {
+        if (pb_f.wire != 2) return false;
+        host_nonce = std::string(reinterpret_cast<const char*>(pb_f.bytes), pb_f.length);
+        break;
+      }
+      default:
+        break;
+    }
+  }
+  return pb_r.Ok();
+}
+
+json::Value AttestReq::ToJson() const {
+  json::Value pb_v = json::Value::Object();
+  pb_v.Set("host_nonce", json::Value(util::Base64Encode(host_nonce)));
+  return pb_v;
+}
+
+bool AttestReq::FromJson(const json::Value& pb_v) {
+  if (!pb_v.IsObject()) return false;
+  if (const json::Value* pb_x = pb_v.Get("host_nonce"); pb_x && !pb_x->IsNull()) {
+    if (!(*pb_x).IsString() || !util::Base64Decode((*pb_x).AsString(), host_nonce)) return false;
+  }
+  return true;
+}
+
 void DailyPlain::Encode(Writer& pb_w) const {
   if (static_cast<int32_t>(action) != 0) pb_w.Varint(1, static_cast<uint64_t>(static_cast<int64_t>(action)));
   if (!op_id.empty()) pb_w.Bytes(2, op_id);
@@ -2394,6 +2745,7 @@ void DailyPlain::Encode(Writer& pb_w) const {
   if (data_presign) { Writer pb_sub; (*data_presign).Encode(pb_sub); pb_w.Bytes(40, pb_sub.Data()); }
   if (data_list) { Writer pb_sub; (*data_list).Encode(pb_sub); pb_w.Bytes(41, pb_sub.Data()); }
   if (data_delete) { Writer pb_sub; (*data_delete).Encode(pb_sub); pb_w.Bytes(42, pb_sub.Data()); }
+  if (attest) { Writer pb_sub; (*attest).Encode(pb_sub); pb_w.Bytes(43, pb_sub.Data()); }
 }
 
 bool DailyPlain::Decode(const uint8_t* pb_data, size_t pb_size) {
@@ -2443,6 +2795,7 @@ bool DailyPlain::Decode(const uint8_t* pb_data, size_t pb_size) {
         data_presign.reset();
         data_list.reset();
         data_delete.reset();
+        attest.reset();
         RedeemReq pb_item;
         if (pb_f.wire != 2 || !pb_item.Decode(pb_f.bytes, pb_f.length)) return false;
         redeem = std::move(pb_item);
@@ -2475,6 +2828,7 @@ bool DailyPlain::Decode(const uint8_t* pb_data, size_t pb_size) {
         data_presign.reset();
         data_list.reset();
         data_delete.reset();
+        attest.reset();
         CoinSpendReq pb_item;
         if (pb_f.wire != 2 || !pb_item.Decode(pb_f.bytes, pb_f.length)) return false;
         coin_spend = std::move(pb_item);
@@ -2507,6 +2861,7 @@ bool DailyPlain::Decode(const uint8_t* pb_data, size_t pb_size) {
         data_presign.reset();
         data_list.reset();
         data_delete.reset();
+        attest.reset();
         ChangePassReq pb_item;
         if (pb_f.wire != 2 || !pb_item.Decode(pb_f.bytes, pb_f.length)) return false;
         change_pass = std::move(pb_item);
@@ -2539,6 +2894,7 @@ bool DailyPlain::Decode(const uint8_t* pb_data, size_t pb_size) {
         data_presign.reset();
         data_list.reset();
         data_delete.reset();
+        attest.reset();
         PromoOptOutReq pb_item;
         if (pb_f.wire != 2 || !pb_item.Decode(pb_f.bytes, pb_f.length)) return false;
         promo_opt_out = std::move(pb_item);
@@ -2571,6 +2927,7 @@ bool DailyPlain::Decode(const uint8_t* pb_data, size_t pb_size) {
         data_presign.reset();
         data_list.reset();
         data_delete.reset();
+        attest.reset();
         UnfreezeReq pb_item;
         if (pb_f.wire != 2 || !pb_item.Decode(pb_f.bytes, pb_f.length)) return false;
         unfreeze = std::move(pb_item);
@@ -2603,6 +2960,7 @@ bool DailyPlain::Decode(const uint8_t* pb_data, size_t pb_size) {
         data_presign.reset();
         data_list.reset();
         data_delete.reset();
+        attest.reset();
         MsgFetchReq pb_item;
         if (pb_f.wire != 2 || !pb_item.Decode(pb_f.bytes, pb_f.length)) return false;
         msg_fetch = std::move(pb_item);
@@ -2635,6 +2993,7 @@ bool DailyPlain::Decode(const uint8_t* pb_data, size_t pb_size) {
         data_presign.reset();
         data_list.reset();
         data_delete.reset();
+        attest.reset();
         OAuthBindReq pb_item;
         if (pb_f.wire != 2 || !pb_item.Decode(pb_f.bytes, pb_f.length)) return false;
         oauth_bind = std::move(pb_item);
@@ -2667,6 +3026,7 @@ bool DailyPlain::Decode(const uint8_t* pb_data, size_t pb_size) {
         data_presign.reset();
         data_list.reset();
         data_delete.reset();
+        attest.reset();
         OAuthUnbindReq pb_item;
         if (pb_f.wire != 2 || !pb_item.Decode(pb_f.bytes, pb_f.length)) return false;
         oauth_unbind = std::move(pb_item);
@@ -2699,6 +3059,7 @@ bool DailyPlain::Decode(const uint8_t* pb_data, size_t pb_size) {
         data_presign.reset();
         data_list.reset();
         data_delete.reset();
+        attest.reset();
         OAuthListReq pb_item;
         if (pb_f.wire != 2 || !pb_item.Decode(pb_f.bytes, pb_f.length)) return false;
         oauth_list = std::move(pb_item);
@@ -2731,6 +3092,7 @@ bool DailyPlain::Decode(const uint8_t* pb_data, size_t pb_size) {
         data_presign.reset();
         data_list.reset();
         data_delete.reset();
+        attest.reset();
         SessionEndReq pb_item;
         if (pb_f.wire != 2 || !pb_item.Decode(pb_f.bytes, pb_f.length)) return false;
         session_end = std::move(pb_item);
@@ -2763,6 +3125,7 @@ bool DailyPlain::Decode(const uint8_t* pb_data, size_t pb_size) {
         data_presign.reset();
         data_list.reset();
         data_delete.reset();
+        attest.reset();
         VarFetchReq pb_item;
         if (pb_f.wire != 2 || !pb_item.Decode(pb_f.bytes, pb_f.length)) return false;
         var_fetch = std::move(pb_item);
@@ -2795,6 +3158,7 @@ bool DailyPlain::Decode(const uint8_t* pb_data, size_t pb_size) {
         data_presign.reset();
         data_list.reset();
         data_delete.reset();
+        attest.reset();
         VarStoreReq pb_item;
         if (pb_f.wire != 2 || !pb_item.Decode(pb_f.bytes, pb_f.length)) return false;
         var_store = std::move(pb_item);
@@ -2827,6 +3191,7 @@ bool DailyPlain::Decode(const uint8_t* pb_data, size_t pb_size) {
         data_presign.reset();
         data_list.reset();
         data_delete.reset();
+        attest.reset();
         VarDeleteReq pb_item;
         if (pb_f.wire != 2 || !pb_item.Decode(pb_f.bytes, pb_f.length)) return false;
         var_delete = std::move(pb_item);
@@ -2859,6 +3224,7 @@ bool DailyPlain::Decode(const uint8_t* pb_data, size_t pb_size) {
         data_presign.reset();
         data_list.reset();
         data_delete.reset();
+        attest.reset();
         LinkFetchReq pb_item;
         if (pb_f.wire != 2 || !pb_item.Decode(pb_f.bytes, pb_f.length)) return false;
         link_fetch = std::move(pb_item);
@@ -2891,6 +3257,7 @@ bool DailyPlain::Decode(const uint8_t* pb_data, size_t pb_size) {
         data_presign.reset();
         data_list.reset();
         data_delete.reset();
+        attest.reset();
         CredStoreReq pb_item;
         if (pb_f.wire != 2 || !pb_item.Decode(pb_f.bytes, pb_f.length)) return false;
         cred_store = std::move(pb_item);
@@ -2923,6 +3290,7 @@ bool DailyPlain::Decode(const uint8_t* pb_data, size_t pb_size) {
         data_presign.reset();
         data_list.reset();
         data_delete.reset();
+        attest.reset();
         CredFetchReq pb_item;
         if (pb_f.wire != 2 || !pb_item.Decode(pb_f.bytes, pb_f.length)) return false;
         cred_fetch = std::move(pb_item);
@@ -2955,6 +3323,7 @@ bool DailyPlain::Decode(const uint8_t* pb_data, size_t pb_size) {
         data_presign.reset();
         data_list.reset();
         data_delete.reset();
+        attest.reset();
         TelemetryReq pb_item;
         if (pb_f.wire != 2 || !pb_item.Decode(pb_f.bytes, pb_f.length)) return false;
         telemetry = std::move(pb_item);
@@ -2987,6 +3356,7 @@ bool DailyPlain::Decode(const uint8_t* pb_data, size_t pb_size) {
         data_presign.reset();
         data_list.reset();
         data_delete.reset();
+        attest.reset();
         ReleaseCheckReq pb_item;
         if (pb_f.wire != 2 || !pb_item.Decode(pb_f.bytes, pb_f.length)) return false;
         release_check = std::move(pb_item);
@@ -3019,6 +3389,7 @@ bool DailyPlain::Decode(const uint8_t* pb_data, size_t pb_size) {
         data_presign.reset();
         data_list.reset();
         data_delete.reset();
+        attest.reset();
         PriceListReq pb_item;
         if (pb_f.wire != 2 || !pb_item.Decode(pb_f.bytes, pb_f.length)) return false;
         price_list = std::move(pb_item);
@@ -3051,6 +3422,7 @@ bool DailyPlain::Decode(const uint8_t* pb_data, size_t pb_size) {
         data_presign.reset();
         data_list.reset();
         data_delete.reset();
+        attest.reset();
         BuyInAppReq pb_item;
         if (pb_f.wire != 2 || !pb_item.Decode(pb_f.bytes, pb_f.length)) return false;
         buy_in_app = std::move(pb_item);
@@ -3083,6 +3455,7 @@ bool DailyPlain::Decode(const uint8_t* pb_data, size_t pb_size) {
         data_presign.reset();
         data_list.reset();
         data_delete.reset();
+        attest.reset();
         OrderStateReq pb_item;
         if (pb_f.wire != 2 || !pb_item.Decode(pb_f.bytes, pb_f.length)) return false;
         order_state = std::move(pb_item);
@@ -3115,6 +3488,7 @@ bool DailyPlain::Decode(const uint8_t* pb_data, size_t pb_size) {
         data_presign.reset();
         data_list.reset();
         data_delete.reset();
+        attest.reset();
         InviteInfoReq pb_item;
         if (pb_f.wire != 2 || !pb_item.Decode(pb_f.bytes, pb_f.length)) return false;
         invite_info = std::move(pb_item);
@@ -3147,6 +3521,7 @@ bool DailyPlain::Decode(const uint8_t* pb_data, size_t pb_size) {
         data_presign.reset();
         data_list.reset();
         data_delete.reset();
+        attest.reset();
         AppealSubmitReq pb_item;
         if (pb_f.wire != 2 || !pb_item.Decode(pb_f.bytes, pb_f.length)) return false;
         appeal_submit = std::move(pb_item);
@@ -3179,6 +3554,7 @@ bool DailyPlain::Decode(const uint8_t* pb_data, size_t pb_size) {
         data_presign.reset();
         data_list.reset();
         data_delete.reset();
+        attest.reset();
         FuncTicketReq pb_item;
         if (pb_f.wire != 2 || !pb_item.Decode(pb_f.bytes, pb_f.length)) return false;
         func_ticket = std::move(pb_item);
@@ -3211,6 +3587,7 @@ bool DailyPlain::Decode(const uint8_t* pb_data, size_t pb_size) {
         func_ticket.reset();
         data_list.reset();
         data_delete.reset();
+        attest.reset();
         DataPresignReq pb_item;
         if (pb_f.wire != 2 || !pb_item.Decode(pb_f.bytes, pb_f.length)) return false;
         data_presign = std::move(pb_item);
@@ -3243,6 +3620,7 @@ bool DailyPlain::Decode(const uint8_t* pb_data, size_t pb_size) {
         func_ticket.reset();
         data_presign.reset();
         data_delete.reset();
+        attest.reset();
         DataListReq pb_item;
         if (pb_f.wire != 2 || !pb_item.Decode(pb_f.bytes, pb_f.length)) return false;
         data_list = std::move(pb_item);
@@ -3275,9 +3653,43 @@ bool DailyPlain::Decode(const uint8_t* pb_data, size_t pb_size) {
         func_ticket.reset();
         data_presign.reset();
         data_list.reset();
+        attest.reset();
         DataDeleteReq pb_item;
         if (pb_f.wire != 2 || !pb_item.Decode(pb_f.bytes, pb_f.length)) return false;
         data_delete = std::move(pb_item);
+        break;
+      }
+      case 43: {
+        redeem.reset();
+        coin_spend.reset();
+        change_pass.reset();
+        promo_opt_out.reset();
+        unfreeze.reset();
+        msg_fetch.reset();
+        oauth_bind.reset();
+        oauth_unbind.reset();
+        oauth_list.reset();
+        session_end.reset();
+        var_fetch.reset();
+        var_store.reset();
+        var_delete.reset();
+        link_fetch.reset();
+        cred_store.reset();
+        cred_fetch.reset();
+        telemetry.reset();
+        release_check.reset();
+        price_list.reset();
+        buy_in_app.reset();
+        order_state.reset();
+        invite_info.reset();
+        appeal_submit.reset();
+        func_ticket.reset();
+        data_presign.reset();
+        data_list.reset();
+        data_delete.reset();
+        AttestReq pb_item;
+        if (pb_f.wire != 2 || !pb_item.Decode(pb_f.bytes, pb_f.length)) return false;
+        attest = std::move(pb_item);
         break;
       }
       default:
@@ -3319,6 +3731,7 @@ json::Value DailyPlain::ToJson() const {
   if (data_presign) pb_v.Set("data_presign", (*data_presign).ToJson());
   if (data_list) pb_v.Set("data_list", (*data_list).ToJson());
   if (data_delete) pb_v.Set("data_delete", (*data_delete).ToJson());
+  if (attest) pb_v.Set("attest", (*attest).ToJson());
   return pb_v;
 }
 
@@ -3473,6 +3886,11 @@ bool DailyPlain::FromJson(const json::Value& pb_v) {
     DataDeleteReq pb_parsed{};
     if (!pb_parsed.FromJson((*pb_x))) return false;
     data_delete = std::move(pb_parsed);
+  }
+  if (const json::Value* pb_x = pb_v.Get("attest"); pb_x && !pb_x->IsNull()) {
+    AttestReq pb_parsed{};
+    if (!pb_parsed.FromJson((*pb_x))) return false;
+    attest = std::move(pb_parsed);
   }
   return true;
 }
@@ -4707,6 +5125,8 @@ void FuncTicketResp::Encode(Writer& pb_w) const {
     pb_w.Bytes(5, pb_entry.Data());
   }
   if (expires_at) pb_w.Varint(6, static_cast<uint64_t>(static_cast<int64_t>(expires_at)));
+  if (!caller_token.empty()) pb_w.Bytes(7, caller_token);
+  if (!caller_token_sig.empty()) pb_w.Bytes(8, caller_token_sig);
 }
 
 bool FuncTicketResp::Decode(const uint8_t* pb_data, size_t pb_size) {
@@ -4745,6 +5165,16 @@ bool FuncTicketResp::Decode(const uint8_t* pb_data, size_t pb_size) {
         expires_at = static_cast<uint64_t>(pb_f.varint);
         break;
       }
+      case 7: {
+        if (pb_f.wire != 2) return false;
+        caller_token = std::string(reinterpret_cast<const char*>(pb_f.bytes), pb_f.length);
+        break;
+      }
+      case 8: {
+        if (pb_f.wire != 2) return false;
+        caller_token_sig = std::string(reinterpret_cast<const char*>(pb_f.bytes), pb_f.length);
+        break;
+      }
       default:
         break;
     }
@@ -4764,6 +5194,8 @@ json::Value FuncTicketResp::ToJson() const {
     pb_v.Set("credential", std::move(pb_m));
   }
   pb_v.Set("expires_at", json::Value::FromUint(expires_at));
+  pb_v.Set("caller_token", json::Value(util::Base64Encode(caller_token)));
+  pb_v.Set("caller_token_sig", json::Value(util::Base64Encode(caller_token_sig)));
   return pb_v;
 }
 
@@ -4798,6 +5230,12 @@ bool FuncTicketResp::FromJson(const json::Value& pb_v) {
       if (!(*pb_x).ToUint(pb_n)) return false;
       expires_at = static_cast<uint64_t>(pb_n);
     }
+  }
+  if (const json::Value* pb_x = pb_v.Get("caller_token"); pb_x && !pb_x->IsNull()) {
+    if (!(*pb_x).IsString() || !util::Base64Decode((*pb_x).AsString(), caller_token)) return false;
+  }
+  if (const json::Value* pb_x = pb_v.Get("caller_token_sig"); pb_x && !pb_x->IsNull()) {
+    if (!(*pb_x).IsString() || !util::Base64Decode((*pb_x).AsString(), caller_token_sig)) return false;
   }
   return true;
 }
@@ -5017,6 +5455,51 @@ bool DataListResp::FromJson(const json::Value& pb_v) {
   return true;
 }
 
+void AttestResp::Encode(Writer& pb_w) const {
+  if (!lease.empty()) pb_w.Bytes(1, lease);
+  if (!lease_sig.empty()) pb_w.Bytes(2, lease_sig);
+}
+
+bool AttestResp::Decode(const uint8_t* pb_data, size_t pb_size) {
+  Reader pb_r(pb_data, pb_size);
+  Field pb_f;
+  while (pb_r.Next(pb_f)) {
+    switch (pb_f.number) {
+      case 1: {
+        if (pb_f.wire != 2) return false;
+        lease = std::string(reinterpret_cast<const char*>(pb_f.bytes), pb_f.length);
+        break;
+      }
+      case 2: {
+        if (pb_f.wire != 2) return false;
+        lease_sig = std::string(reinterpret_cast<const char*>(pb_f.bytes), pb_f.length);
+        break;
+      }
+      default:
+        break;
+    }
+  }
+  return pb_r.Ok();
+}
+
+json::Value AttestResp::ToJson() const {
+  json::Value pb_v = json::Value::Object();
+  pb_v.Set("lease", json::Value(util::Base64Encode(lease)));
+  pb_v.Set("lease_sig", json::Value(util::Base64Encode(lease_sig)));
+  return pb_v;
+}
+
+bool AttestResp::FromJson(const json::Value& pb_v) {
+  if (!pb_v.IsObject()) return false;
+  if (const json::Value* pb_x = pb_v.Get("lease"); pb_x && !pb_x->IsNull()) {
+    if (!(*pb_x).IsString() || !util::Base64Decode((*pb_x).AsString(), lease)) return false;
+  }
+  if (const json::Value* pb_x = pb_v.Get("lease_sig"); pb_x && !pb_x->IsNull()) {
+    if (!(*pb_x).IsString() || !util::Base64Decode((*pb_x).AsString(), lease_sig)) return false;
+  }
+  return true;
+}
+
 void DailyResult::Encode(Writer& pb_w) const {
   if (pending_msg) { Writer pb_sub; (*pending_msg).Encode(pb_sub); pb_w.Bytes(1, pb_sub.Data()); }
   if (rights_snapshot) { Writer pb_sub; (*rights_snapshot).Encode(pb_sub); pb_w.Bytes(2, pb_sub.Data()); }
@@ -5038,6 +5521,7 @@ void DailyResult::Encode(Writer& pb_w) const {
   if (func_ticket) { Writer pb_sub; (*func_ticket).Encode(pb_sub); pb_w.Bytes(39, pb_sub.Data()); }
   if (data_presign) { Writer pb_sub; (*data_presign).Encode(pb_sub); pb_w.Bytes(40, pb_sub.Data()); }
   if (data_list) { Writer pb_sub; (*data_list).Encode(pb_sub); pb_w.Bytes(41, pb_sub.Data()); }
+  if (attest) { Writer pb_sub; (*attest).Encode(pb_sub); pb_w.Bytes(43, pb_sub.Data()); }
 }
 
 bool DailyResult::Decode(const uint8_t* pb_data, size_t pb_size) {
@@ -5075,6 +5559,7 @@ bool DailyResult::Decode(const uint8_t* pb_data, size_t pb_size) {
         func_ticket.reset();
         data_presign.reset();
         data_list.reset();
+        attest.reset();
         CoinSpendResp pb_item;
         if (pb_f.wire != 2 || !pb_item.Decode(pb_f.bytes, pb_f.length)) return false;
         coin_spend = std::move(pb_item);
@@ -5098,6 +5583,7 @@ bool DailyResult::Decode(const uint8_t* pb_data, size_t pb_size) {
         func_ticket.reset();
         data_presign.reset();
         data_list.reset();
+        attest.reset();
         PromoOptOutResp pb_item;
         if (pb_f.wire != 2 || !pb_item.Decode(pb_f.bytes, pb_f.length)) return false;
         promo_opt_out = std::move(pb_item);
@@ -5121,6 +5607,7 @@ bool DailyResult::Decode(const uint8_t* pb_data, size_t pb_size) {
         func_ticket.reset();
         data_presign.reset();
         data_list.reset();
+        attest.reset();
         UnfreezeResp pb_item;
         if (pb_f.wire != 2 || !pb_item.Decode(pb_f.bytes, pb_f.length)) return false;
         unfreeze = std::move(pb_item);
@@ -5144,6 +5631,7 @@ bool DailyResult::Decode(const uint8_t* pb_data, size_t pb_size) {
         func_ticket.reset();
         data_presign.reset();
         data_list.reset();
+        attest.reset();
         OAuthBindResp pb_item;
         if (pb_f.wire != 2 || !pb_item.Decode(pb_f.bytes, pb_f.length)) return false;
         oauth_bind = std::move(pb_item);
@@ -5167,6 +5655,7 @@ bool DailyResult::Decode(const uint8_t* pb_data, size_t pb_size) {
         func_ticket.reset();
         data_presign.reset();
         data_list.reset();
+        attest.reset();
         OAuthListResp pb_item;
         if (pb_f.wire != 2 || !pb_item.Decode(pb_f.bytes, pb_f.length)) return false;
         oauth_list = std::move(pb_item);
@@ -5190,6 +5679,7 @@ bool DailyResult::Decode(const uint8_t* pb_data, size_t pb_size) {
         func_ticket.reset();
         data_presign.reset();
         data_list.reset();
+        attest.reset();
         VarFetchResp pb_item;
         if (pb_f.wire != 2 || !pb_item.Decode(pb_f.bytes, pb_f.length)) return false;
         var_fetch = std::move(pb_item);
@@ -5213,6 +5703,7 @@ bool DailyResult::Decode(const uint8_t* pb_data, size_t pb_size) {
         func_ticket.reset();
         data_presign.reset();
         data_list.reset();
+        attest.reset();
         LinkFetchResp pb_item;
         if (pb_f.wire != 2 || !pb_item.Decode(pb_f.bytes, pb_f.length)) return false;
         link_fetch = std::move(pb_item);
@@ -5236,6 +5727,7 @@ bool DailyResult::Decode(const uint8_t* pb_data, size_t pb_size) {
         func_ticket.reset();
         data_presign.reset();
         data_list.reset();
+        attest.reset();
         CredFetchResp pb_item;
         if (pb_f.wire != 2 || !pb_item.Decode(pb_f.bytes, pb_f.length)) return false;
         cred_fetch = std::move(pb_item);
@@ -5259,6 +5751,7 @@ bool DailyResult::Decode(const uint8_t* pb_data, size_t pb_size) {
         func_ticket.reset();
         data_presign.reset();
         data_list.reset();
+        attest.reset();
         TelemetryResp pb_item;
         if (pb_f.wire != 2 || !pb_item.Decode(pb_f.bytes, pb_f.length)) return false;
         telemetry = std::move(pb_item);
@@ -5282,6 +5775,7 @@ bool DailyResult::Decode(const uint8_t* pb_data, size_t pb_size) {
         func_ticket.reset();
         data_presign.reset();
         data_list.reset();
+        attest.reset();
         ReleaseOffer pb_item;
         if (pb_f.wire != 2 || !pb_item.Decode(pb_f.bytes, pb_f.length)) return false;
         release_check = std::move(pb_item);
@@ -5305,6 +5799,7 @@ bool DailyResult::Decode(const uint8_t* pb_data, size_t pb_size) {
         func_ticket.reset();
         data_presign.reset();
         data_list.reset();
+        attest.reset();
         PriceListResp pb_item;
         if (pb_f.wire != 2 || !pb_item.Decode(pb_f.bytes, pb_f.length)) return false;
         price_list = std::move(pb_item);
@@ -5328,6 +5823,7 @@ bool DailyResult::Decode(const uint8_t* pb_data, size_t pb_size) {
         func_ticket.reset();
         data_presign.reset();
         data_list.reset();
+        attest.reset();
         BuyInAppResp pb_item;
         if (pb_f.wire != 2 || !pb_item.Decode(pb_f.bytes, pb_f.length)) return false;
         buy_in_app = std::move(pb_item);
@@ -5351,6 +5847,7 @@ bool DailyResult::Decode(const uint8_t* pb_data, size_t pb_size) {
         func_ticket.reset();
         data_presign.reset();
         data_list.reset();
+        attest.reset();
         OrderStateResp pb_item;
         if (pb_f.wire != 2 || !pb_item.Decode(pb_f.bytes, pb_f.length)) return false;
         order_state = std::move(pb_item);
@@ -5374,6 +5871,7 @@ bool DailyResult::Decode(const uint8_t* pb_data, size_t pb_size) {
         func_ticket.reset();
         data_presign.reset();
         data_list.reset();
+        attest.reset();
         InviteInfoResp pb_item;
         if (pb_f.wire != 2 || !pb_item.Decode(pb_f.bytes, pb_f.length)) return false;
         invite_info = std::move(pb_item);
@@ -5397,6 +5895,7 @@ bool DailyResult::Decode(const uint8_t* pb_data, size_t pb_size) {
         func_ticket.reset();
         data_presign.reset();
         data_list.reset();
+        attest.reset();
         AppealSubmitResp pb_item;
         if (pb_f.wire != 2 || !pb_item.Decode(pb_f.bytes, pb_f.length)) return false;
         appeal_submit = std::move(pb_item);
@@ -5420,6 +5919,7 @@ bool DailyResult::Decode(const uint8_t* pb_data, size_t pb_size) {
         appeal_submit.reset();
         data_presign.reset();
         data_list.reset();
+        attest.reset();
         FuncTicketResp pb_item;
         if (pb_f.wire != 2 || !pb_item.Decode(pb_f.bytes, pb_f.length)) return false;
         func_ticket = std::move(pb_item);
@@ -5443,6 +5943,7 @@ bool DailyResult::Decode(const uint8_t* pb_data, size_t pb_size) {
         appeal_submit.reset();
         func_ticket.reset();
         data_list.reset();
+        attest.reset();
         DataPresignResp pb_item;
         if (pb_f.wire != 2 || !pb_item.Decode(pb_f.bytes, pb_f.length)) return false;
         data_presign = std::move(pb_item);
@@ -5466,9 +5967,34 @@ bool DailyResult::Decode(const uint8_t* pb_data, size_t pb_size) {
         appeal_submit.reset();
         func_ticket.reset();
         data_presign.reset();
+        attest.reset();
         DataListResp pb_item;
         if (pb_f.wire != 2 || !pb_item.Decode(pb_f.bytes, pb_f.length)) return false;
         data_list = std::move(pb_item);
+        break;
+      }
+      case 43: {
+        coin_spend.reset();
+        promo_opt_out.reset();
+        unfreeze.reset();
+        oauth_bind.reset();
+        oauth_list.reset();
+        var_fetch.reset();
+        link_fetch.reset();
+        cred_fetch.reset();
+        telemetry.reset();
+        release_check.reset();
+        price_list.reset();
+        buy_in_app.reset();
+        order_state.reset();
+        invite_info.reset();
+        appeal_submit.reset();
+        func_ticket.reset();
+        data_presign.reset();
+        data_list.reset();
+        AttestResp pb_item;
+        if (pb_f.wire != 2 || !pb_item.Decode(pb_f.bytes, pb_f.length)) return false;
+        attest = std::move(pb_item);
         break;
       }
       default:
@@ -5500,6 +6026,7 @@ json::Value DailyResult::ToJson() const {
   if (func_ticket) pb_v.Set("func_ticket", (*func_ticket).ToJson());
   if (data_presign) pb_v.Set("data_presign", (*data_presign).ToJson());
   if (data_list) pb_v.Set("data_list", (*data_list).ToJson());
+  if (attest) pb_v.Set("attest", (*attest).ToJson());
   return pb_v;
 }
 
@@ -5605,6 +6132,139 @@ bool DailyResult::FromJson(const json::Value& pb_v) {
     if (!pb_parsed.FromJson((*pb_x))) return false;
     data_list = std::move(pb_parsed);
   }
+  if (const json::Value* pb_x = pb_v.Get("attest"); pb_x && !pb_x->IsNull()) {
+    AttestResp pb_parsed{};
+    if (!pb_parsed.FromJson((*pb_x))) return false;
+    attest = std::move(pb_parsed);
+  }
+  return true;
+}
+
+void FuncCallerClaims::Encode(Writer& pb_w) const {
+  if (!software_id.empty()) pb_w.Bytes(1, software_id);
+  if (!version_id.empty()) pb_w.Bytes(2, version_id);
+  if (!function_id.empty()) pb_w.Bytes(3, function_id);
+  if (!end_user_id.empty()) pb_w.Bytes(4, end_user_id);
+  if (!session_id.empty()) pb_w.Bytes(5, session_id);
+  for (const auto& pb_item : feat_codes) pb_w.Bytes(6, pb_item);
+  if (issued_at_ms) pb_w.Varint(7, static_cast<uint64_t>(static_cast<int64_t>(issued_at_ms)));
+  if (expires_at_ms) pb_w.Varint(8, static_cast<uint64_t>(static_cast<int64_t>(expires_at_ms)));
+}
+
+bool FuncCallerClaims::Decode(const uint8_t* pb_data, size_t pb_size) {
+  Reader pb_r(pb_data, pb_size);
+  Field pb_f;
+  while (pb_r.Next(pb_f)) {
+    switch (pb_f.number) {
+      case 1: {
+        if (pb_f.wire != 2) return false;
+        software_id = std::string(reinterpret_cast<const char*>(pb_f.bytes), pb_f.length);
+        break;
+      }
+      case 2: {
+        if (pb_f.wire != 2) return false;
+        version_id = std::string(reinterpret_cast<const char*>(pb_f.bytes), pb_f.length);
+        break;
+      }
+      case 3: {
+        if (pb_f.wire != 2) return false;
+        function_id = std::string(reinterpret_cast<const char*>(pb_f.bytes), pb_f.length);
+        break;
+      }
+      case 4: {
+        if (pb_f.wire != 2) return false;
+        end_user_id = std::string(reinterpret_cast<const char*>(pb_f.bytes), pb_f.length);
+        break;
+      }
+      case 5: {
+        if (pb_f.wire != 2) return false;
+        session_id = std::string(reinterpret_cast<const char*>(pb_f.bytes), pb_f.length);
+        break;
+      }
+      case 6: {
+        if (pb_f.wire != 2) return false;
+        feat_codes.emplace_back(reinterpret_cast<const char*>(pb_f.bytes), pb_f.length);
+        break;
+      }
+      case 7: {
+        if (pb_f.wire != 0) return false;
+        issued_at_ms = static_cast<uint64_t>(pb_f.varint);
+        break;
+      }
+      case 8: {
+        if (pb_f.wire != 0) return false;
+        expires_at_ms = static_cast<uint64_t>(pb_f.varint);
+        break;
+      }
+      default:
+        break;
+    }
+  }
+  return pb_r.Ok();
+}
+
+json::Value FuncCallerClaims::ToJson() const {
+  json::Value pb_v = json::Value::Object();
+  pb_v.Set("software_id", json::Value(software_id));
+  pb_v.Set("version_id", json::Value(version_id));
+  pb_v.Set("function_id", json::Value(function_id));
+  pb_v.Set("end_user_id", json::Value(end_user_id));
+  pb_v.Set("session_id", json::Value(session_id));
+  {
+    json::Value pb_a = json::Value::Array();
+    for (const auto& pb_item : feat_codes) pb_a.Push(json::Value(pb_item));
+    pb_v.Set("feat_codes", std::move(pb_a));
+  }
+  pb_v.Set("issued_at_ms", json::Value::FromUint(issued_at_ms));
+  pb_v.Set("expires_at_ms", json::Value::FromUint(expires_at_ms));
+  return pb_v;
+}
+
+bool FuncCallerClaims::FromJson(const json::Value& pb_v) {
+  if (!pb_v.IsObject()) return false;
+  if (const json::Value* pb_x = pb_v.Get("software_id"); pb_x && !pb_x->IsNull()) {
+    if (!(*pb_x).IsString()) return false;
+    software_id = (*pb_x).AsString();
+  }
+  if (const json::Value* pb_x = pb_v.Get("version_id"); pb_x && !pb_x->IsNull()) {
+    if (!(*pb_x).IsString()) return false;
+    version_id = (*pb_x).AsString();
+  }
+  if (const json::Value* pb_x = pb_v.Get("function_id"); pb_x && !pb_x->IsNull()) {
+    if (!(*pb_x).IsString()) return false;
+    function_id = (*pb_x).AsString();
+  }
+  if (const json::Value* pb_x = pb_v.Get("end_user_id"); pb_x && !pb_x->IsNull()) {
+    if (!(*pb_x).IsString()) return false;
+    end_user_id = (*pb_x).AsString();
+  }
+  if (const json::Value* pb_x = pb_v.Get("session_id"); pb_x && !pb_x->IsNull()) {
+    if (!(*pb_x).IsString()) return false;
+    session_id = (*pb_x).AsString();
+  }
+  if (const json::Value* pb_x = pb_v.Get("feat_codes"); pb_x && !pb_x->IsNull()) {
+    if (!pb_x->IsArray()) return false;
+    for (const auto& pb_item : pb_x->Items()) {
+      std::string pb_parsed{};
+      if (!pb_item.IsString()) return false;
+      pb_parsed = pb_item.AsString();
+      feat_codes.push_back(std::move(pb_parsed));
+    }
+  }
+  if (const json::Value* pb_x = pb_v.Get("issued_at_ms"); pb_x && !pb_x->IsNull()) {
+    {
+      uint64_t pb_n = 0;
+      if (!(*pb_x).ToUint(pb_n)) return false;
+      issued_at_ms = static_cast<uint64_t>(pb_n);
+    }
+  }
+  if (const json::Value* pb_x = pb_v.Get("expires_at_ms"); pb_x && !pb_x->IsNull()) {
+    {
+      uint64_t pb_n = 0;
+      if (!(*pb_x).ToUint(pb_n)) return false;
+      expires_at_ms = static_cast<uint64_t>(pb_n);
+    }
+  }
   return true;
 }
 
@@ -5625,6 +6285,7 @@ void RejectPayload::Encode(Writer& pb_w) const {
   for (const auto& pb_item : account_kinds) pb_w.Bytes(14, pb_item);
   if (!redirect_uri.empty()) pb_w.Bytes(15, redirect_uri);
   if (!manifest_sig.empty()) pb_w.Bytes(16, manifest_sig);
+  if (!sig.empty()) pb_w.Bytes(17, sig);
 }
 
 bool RejectPayload::Decode(const uint8_t* pb_data, size_t pb_size) {
@@ -5712,6 +6373,11 @@ bool RejectPayload::Decode(const uint8_t* pb_data, size_t pb_size) {
         manifest_sig = std::string(reinterpret_cast<const char*>(pb_f.bytes), pb_f.length);
         break;
       }
+      case 17: {
+        if (pb_f.wire != 2) return false;
+        sig = std::string(reinterpret_cast<const char*>(pb_f.bytes), pb_f.length);
+        break;
+      }
       default:
         break;
     }
@@ -5741,6 +6407,7 @@ json::Value RejectPayload::ToJson() const {
   }
   pb_v.Set("redirect_uri", json::Value(redirect_uri));
   pb_v.Set("manifest_sig", json::Value(util::Base64Encode(manifest_sig)));
+  pb_v.Set("sig", json::Value(util::Base64Encode(sig)));
   return pb_v;
 }
 
@@ -5814,6 +6481,9 @@ bool RejectPayload::FromJson(const json::Value& pb_v) {
   }
   if (const json::Value* pb_x = pb_v.Get("manifest_sig"); pb_x && !pb_x->IsNull()) {
     if (!(*pb_x).IsString() || !util::Base64Decode((*pb_x).AsString(), manifest_sig)) return false;
+  }
+  if (const json::Value* pb_x = pb_v.Get("sig"); pb_x && !pb_x->IsNull()) {
+    if (!(*pb_x).IsString() || !util::Base64Decode((*pb_x).AsString(), sig)) return false;
   }
   return true;
 }

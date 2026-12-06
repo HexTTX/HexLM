@@ -213,6 +213,8 @@ public enum DailyAction
     DataList = 26,
     /// <summary><c>ACTION_DATA_DELETE</c></summary>
     DataDelete = 27,
+    /// <summary><c>ACTION_ATTEST</c></summary>
+    Attest = 28,
 }
 
 public enum OrderStatus
@@ -370,12 +372,16 @@ public sealed partial class HardKeyIdentity
     /// <summary><c>dog_key_ver</c></summary>
     public string DogKeyVer { get; set; } = string.Empty;
 
+    /// <summary><c>sig_version</c></summary>
+    public uint SigVersion { get; set; }
+
     internal JsonValue ToJson()
     {
         var v = JsonValue.Object();
         v.Set("dog_id", JsonValue.From(DogId));
         v.Set("dog_sig", JsonValue.From(DogSig));
         v.Set("dog_key_ver", JsonValue.From(DogKeyVer));
+        v.Set("sig_version", JsonValue.From((ulong)SigVersion));
         return v;
     }
 
@@ -398,6 +404,11 @@ public sealed partial class HardKeyIdentity
         {
             if (!JsonRead.String(x, out var f2)) return false;
             result.DogKeyVer = f2;
+        }
+        if ((x = v.Get("sig_version")) != null && !x.IsNull)
+        {
+            if (!JsonRead.UInt32(x, out var f3)) return false;
+            result.SigVersion = f3;
         }
         return true;
     }
@@ -625,6 +636,9 @@ public sealed partial class ReissueReq
     /// <summary><c>nonce_cipher</c></summary>
     public byte[] NonceCipher { get; set; } = System.Array.Empty<byte>();
 
+    /// <summary><c>device_id</c></summary>
+    public string DeviceId { get; set; } = string.Empty;
+
     internal JsonValue ToJson()
     {
         var v = JsonValue.Object();
@@ -632,6 +646,7 @@ public sealed partial class ReissueReq
         v.Set("version_id", JsonValue.From(VersionId));
         v.Set("reissue_key_id", JsonValue.From(ReissueKeyId));
         v.Set("nonce_cipher", JsonValue.From(NonceCipher));
+        v.Set("device_id", JsonValue.From(DeviceId));
         return v;
     }
 
@@ -659,6 +674,11 @@ public sealed partial class ReissueReq
         {
             if (!JsonRead.Bytes(x, out var f3)) return false;
             result.NonceCipher = f3;
+        }
+        if ((x = v.Get("device_id")) != null && !x.IsNull)
+        {
+            if (!JsonRead.String(x, out var f4)) return false;
+            result.DeviceId = f4;
         }
         return true;
     }
@@ -850,6 +870,18 @@ public sealed partial class KeyEnvelopePlain
     /// <summary><c>session_ttl_ms</c></summary>
     public ulong SessionTtlMs { get; set; }
 
+    /// <summary><c>lease</c></summary>
+    public byte[] Lease { get; set; } = System.Array.Empty<byte>();
+
+    /// <summary><c>lease_sig</c></summary>
+    public byte[] LeaseSig { get; set; } = System.Array.Empty<byte>();
+
+    /// <summary><c>grace_grant</c></summary>
+    public byte[] GraceGrant { get; set; } = System.Array.Empty<byte>();
+
+    /// <summary><c>grace_grant_sig</c></summary>
+    public byte[] GraceGrantSig { get; set; } = System.Array.Empty<byte>();
+
     internal JsonValue ToJson()
     {
         var v = JsonValue.Object();
@@ -863,6 +895,10 @@ public sealed partial class KeyEnvelopePlain
         v.Set("grace_window_ms", JsonValue.From((ulong)GraceWindowMs));
         v.Set("heartbeat_interval_ms", JsonValue.From((ulong)HeartbeatIntervalMs));
         v.Set("session_ttl_ms", JsonValue.From((ulong)SessionTtlMs));
+        v.Set("lease", JsonValue.From(Lease));
+        v.Set("lease_sig", JsonValue.From(LeaseSig));
+        v.Set("grace_grant", JsonValue.From(GraceGrant));
+        v.Set("grace_grant_sig", JsonValue.From(GraceGrantSig));
         return v;
     }
 
@@ -920,6 +956,197 @@ public sealed partial class KeyEnvelopePlain
         {
             if (!JsonRead.UInt64(x, out var f9)) return false;
             result.SessionTtlMs = f9;
+        }
+        if ((x = v.Get("lease")) != null && !x.IsNull)
+        {
+            if (!JsonRead.Bytes(x, out var f10)) return false;
+            result.Lease = f10;
+        }
+        if ((x = v.Get("lease_sig")) != null && !x.IsNull)
+        {
+            if (!JsonRead.Bytes(x, out var f11)) return false;
+            result.LeaseSig = f11;
+        }
+        if ((x = v.Get("grace_grant")) != null && !x.IsNull)
+        {
+            if (!JsonRead.Bytes(x, out var f12)) return false;
+            result.GraceGrant = f12;
+        }
+        if ((x = v.Get("grace_grant_sig")) != null && !x.IsNull)
+        {
+            if (!JsonRead.Bytes(x, out var f13)) return false;
+            result.GraceGrantSig = f13;
+        }
+        return true;
+    }
+}
+
+/// <summary>Message <c>hexlm.term.v1.EntitlementLease</c>.</summary>
+public sealed partial class EntitlementLease
+{
+    /// <summary><c>software_id</c></summary>
+    public string SoftwareId { get; set; } = string.Empty;
+
+    /// <summary><c>version_id</c></summary>
+    public string VersionId { get; set; } = string.Empty;
+
+    /// <summary><c>end_user_id</c></summary>
+    public string EndUserId { get; set; } = string.Empty;
+
+    /// <summary><c>session_id</c></summary>
+    public string SessionId { get; set; } = string.Empty;
+
+    /// <summary><c>host_nonce</c></summary>
+    public byte[] HostNonce { get; set; } = System.Array.Empty<byte>();
+
+    /// <summary><c>issued_at_ms</c></summary>
+    public ulong IssuedAtMs { get; set; }
+
+    /// <summary><c>expires_at_ms</c></summary>
+    public ulong ExpiresAtMs { get; set; }
+
+    /// <summary><c>rights</c></summary>
+    public RightsSnapshot? Rights { get; set; }
+
+    internal JsonValue ToJson()
+    {
+        var v = JsonValue.Object();
+        v.Set("software_id", JsonValue.From(SoftwareId));
+        v.Set("version_id", JsonValue.From(VersionId));
+        v.Set("end_user_id", JsonValue.From(EndUserId));
+        v.Set("session_id", JsonValue.From(SessionId));
+        v.Set("host_nonce", JsonValue.From(HostNonce));
+        v.Set("issued_at_ms", JsonValue.From((ulong)IssuedAtMs));
+        v.Set("expires_at_ms", JsonValue.From((ulong)ExpiresAtMs));
+        if (Rights != null) v.Set("rights", Rights.ToJson());
+        return v;
+    }
+
+    internal static bool TryFromJson(JsonValue v, out EntitlementLease result)
+    {
+        result = new EntitlementLease();
+        if (v.Kind != JsonKind.Object) return false;
+        JsonValue? x;
+        if ((x = v.Get("software_id")) != null && !x.IsNull)
+        {
+            if (!JsonRead.String(x, out var f0)) return false;
+            result.SoftwareId = f0;
+        }
+        if ((x = v.Get("version_id")) != null && !x.IsNull)
+        {
+            if (!JsonRead.String(x, out var f1)) return false;
+            result.VersionId = f1;
+        }
+        if ((x = v.Get("end_user_id")) != null && !x.IsNull)
+        {
+            if (!JsonRead.String(x, out var f2)) return false;
+            result.EndUserId = f2;
+        }
+        if ((x = v.Get("session_id")) != null && !x.IsNull)
+        {
+            if (!JsonRead.String(x, out var f3)) return false;
+            result.SessionId = f3;
+        }
+        if ((x = v.Get("host_nonce")) != null && !x.IsNull)
+        {
+            if (!JsonRead.Bytes(x, out var f4)) return false;
+            result.HostNonce = f4;
+        }
+        if ((x = v.Get("issued_at_ms")) != null && !x.IsNull)
+        {
+            if (!JsonRead.UInt64(x, out var f5)) return false;
+            result.IssuedAtMs = f5;
+        }
+        if ((x = v.Get("expires_at_ms")) != null && !x.IsNull)
+        {
+            if (!JsonRead.UInt64(x, out var f6)) return false;
+            result.ExpiresAtMs = f6;
+        }
+        if ((x = v.Get("rights")) != null && !x.IsNull)
+        {
+            if (!RightsSnapshot.TryFromJson(x, out var f7)) return false;
+            result.Rights = f7;
+        }
+        return true;
+    }
+}
+
+/// <summary>Message <c>hexlm.term.v1.GraceGrant</c>.</summary>
+public sealed partial class GraceGrant
+{
+    /// <summary><c>software_id</c></summary>
+    public string SoftwareId { get; set; } = string.Empty;
+
+    /// <summary><c>version_id</c></summary>
+    public string VersionId { get; set; } = string.Empty;
+
+    /// <summary><c>chain_id</c></summary>
+    public string ChainId { get; set; } = string.Empty;
+
+    /// <summary><c>dog_id</c></summary>
+    public string DogId { get; set; } = string.Empty;
+
+    /// <summary><c>anchor_ms</c></summary>
+    public ulong AnchorMs { get; set; }
+
+    /// <summary><c>grace_window_ms</c></summary>
+    public ulong GraceWindowMs { get; set; }
+
+    /// <summary><c>rights</c></summary>
+    public RightsSnapshot? Rights { get; set; }
+
+    internal JsonValue ToJson()
+    {
+        var v = JsonValue.Object();
+        v.Set("software_id", JsonValue.From(SoftwareId));
+        v.Set("version_id", JsonValue.From(VersionId));
+        v.Set("chain_id", JsonValue.From(ChainId));
+        v.Set("dog_id", JsonValue.From(DogId));
+        v.Set("anchor_ms", JsonValue.From((ulong)AnchorMs));
+        v.Set("grace_window_ms", JsonValue.From((ulong)GraceWindowMs));
+        if (Rights != null) v.Set("rights", Rights.ToJson());
+        return v;
+    }
+
+    internal static bool TryFromJson(JsonValue v, out GraceGrant result)
+    {
+        result = new GraceGrant();
+        if (v.Kind != JsonKind.Object) return false;
+        JsonValue? x;
+        if ((x = v.Get("software_id")) != null && !x.IsNull)
+        {
+            if (!JsonRead.String(x, out var f0)) return false;
+            result.SoftwareId = f0;
+        }
+        if ((x = v.Get("version_id")) != null && !x.IsNull)
+        {
+            if (!JsonRead.String(x, out var f1)) return false;
+            result.VersionId = f1;
+        }
+        if ((x = v.Get("chain_id")) != null && !x.IsNull)
+        {
+            if (!JsonRead.String(x, out var f2)) return false;
+            result.ChainId = f2;
+        }
+        if ((x = v.Get("dog_id")) != null && !x.IsNull)
+        {
+            if (!JsonRead.String(x, out var f3)) return false;
+            result.DogId = f3;
+        }
+        if ((x = v.Get("anchor_ms")) != null && !x.IsNull)
+        {
+            if (!JsonRead.UInt64(x, out var f4)) return false;
+            result.AnchorMs = f4;
+        }
+        if ((x = v.Get("grace_window_ms")) != null && !x.IsNull)
+        {
+            if (!JsonRead.UInt64(x, out var f5)) return false;
+            result.GraceWindowMs = f5;
+        }
+        if ((x = v.Get("rights")) != null && !x.IsNull)
+        {
+            if (!RightsSnapshot.TryFromJson(x, out var f6)) return false;
+            result.Rights = f6;
         }
         return true;
     }
@@ -1054,10 +1281,18 @@ public sealed partial class HeartbeatResp
     /// <summary><c>hint_flag</c></summary>
     public uint HintFlag { get; set; }
 
+    /// <summary><c>grace_grant</c></summary>
+    public byte[] GraceGrant { get; set; } = System.Array.Empty<byte>();
+
+    /// <summary><c>grace_grant_sig</c></summary>
+    public byte[] GraceGrantSig { get; set; } = System.Array.Empty<byte>();
+
     internal JsonValue ToJson()
     {
         var v = JsonValue.Object();
         v.Set("hint_flag", JsonValue.From((ulong)HintFlag));
+        v.Set("grace_grant", JsonValue.From(GraceGrant));
+        v.Set("grace_grant_sig", JsonValue.From(GraceGrantSig));
         return v;
     }
 
@@ -1070,6 +1305,16 @@ public sealed partial class HeartbeatResp
         {
             if (!JsonRead.UInt32(x, out var f0)) return false;
             result.HintFlag = f0;
+        }
+        if ((x = v.Get("grace_grant")) != null && !x.IsNull)
+        {
+            if (!JsonRead.Bytes(x, out var f1)) return false;
+            result.GraceGrant = f1;
+        }
+        if ((x = v.Get("grace_grant_sig")) != null && !x.IsNull)
+        {
+            if (!JsonRead.Bytes(x, out var f2)) return false;
+            result.GraceGrantSig = f2;
         }
         return true;
     }
@@ -1195,6 +1440,9 @@ public sealed partial class DailyPlain
     /// <summary><c>data_delete</c></summary>
     public DataDeleteReq? DataDelete { get; set; }
 
+    /// <summary><c>attest</c></summary>
+    public AttestReq? Attest { get; set; }
+
     internal JsonValue ToJson()
     {
         var v = JsonValue.Object();
@@ -1228,6 +1476,7 @@ public sealed partial class DailyPlain
         if (DataPresign != null) v.Set("data_presign", DataPresign.ToJson());
         if (DataList != null) v.Set("data_list", DataList.ToJson());
         if (DataDelete != null) v.Set("data_delete", DataDelete.ToJson());
+        if (Attest != null) v.Set("attest", Attest.ToJson());
         return v;
     }
 
@@ -1385,6 +1634,11 @@ public sealed partial class DailyPlain
         {
             if (!DataDeleteReq.TryFromJson(x, out var f29)) return false;
             result.DataDelete = f29;
+        }
+        if ((x = v.Get("attest")) != null && !x.IsNull)
+        {
+            if (!AttestReq.TryFromJson(x, out var f30)) return false;
+            result.Attest = f30;
         }
         return true;
     }
@@ -2225,6 +2479,33 @@ public sealed partial class DataDeleteReq
     }
 }
 
+/// <summary>Message <c>hexlm.term.v1.AttestReq</c>.</summary>
+public sealed partial class AttestReq
+{
+    /// <summary><c>host_nonce</c></summary>
+    public byte[] HostNonce { get; set; } = System.Array.Empty<byte>();
+
+    internal JsonValue ToJson()
+    {
+        var v = JsonValue.Object();
+        v.Set("host_nonce", JsonValue.From(HostNonce));
+        return v;
+    }
+
+    internal static bool TryFromJson(JsonValue v, out AttestReq result)
+    {
+        result = new AttestReq();
+        if (v.Kind != JsonKind.Object) return false;
+        JsonValue? x;
+        if ((x = v.Get("host_nonce")) != null && !x.IsNull)
+        {
+            if (!JsonRead.Bytes(x, out var f0)) return false;
+            result.HostNonce = f0;
+        }
+        return true;
+    }
+}
+
 /// <summary>Message <c>hexlm.term.v1.DailyResult</c>.</summary>
 public sealed partial class DailyResult
 {
@@ -2288,6 +2569,9 @@ public sealed partial class DailyResult
     /// <summary><c>data_list</c></summary>
     public DataListResp? DataList { get; set; }
 
+    /// <summary><c>attest</c></summary>
+    public AttestResp? Attest { get; set; }
+
     internal JsonValue ToJson()
     {
         var v = JsonValue.Object();
@@ -2311,6 +2595,7 @@ public sealed partial class DailyResult
         if (FuncTicket != null) v.Set("func_ticket", FuncTicket.ToJson());
         if (DataPresign != null) v.Set("data_presign", DataPresign.ToJson());
         if (DataList != null) v.Set("data_list", DataList.ToJson());
+        if (Attest != null) v.Set("attest", Attest.ToJson());
         return v;
     }
 
@@ -2418,6 +2703,11 @@ public sealed partial class DailyResult
         {
             if (!DataListResp.TryFromJson(x, out var f19)) return false;
             result.DataList = f19;
+        }
+        if ((x = v.Get("attest")) != null && !x.IsNull)
+        {
+            if (!AttestResp.TryFromJson(x, out var f20)) return false;
+            result.Attest = f20;
         }
         return true;
     }
@@ -2897,6 +3187,12 @@ public sealed partial class FuncTicketResp
     /// <summary><c>expires_at</c></summary>
     public ulong ExpiresAt { get; set; }
 
+    /// <summary><c>caller_token</c></summary>
+    public byte[] CallerToken { get; set; } = System.Array.Empty<byte>();
+
+    /// <summary><c>caller_token_sig</c></summary>
+    public byte[] CallerTokenSig { get; set; } = System.Array.Empty<byte>();
+
     internal JsonValue ToJson()
     {
         var v = JsonValue.Object();
@@ -2908,6 +3204,8 @@ public sealed partial class FuncTicketResp
         foreach (var pair in Credential) m4.Set(pair.Key, JsonValue.From(pair.Value));
         v.Set("credential", m4);
         v.Set("expires_at", JsonValue.From((ulong)ExpiresAt));
+        v.Set("caller_token", JsonValue.From(CallerToken));
+        v.Set("caller_token_sig", JsonValue.From(CallerTokenSig));
         return v;
     }
 
@@ -2949,6 +3247,148 @@ public sealed partial class FuncTicketResp
         {
             if (!JsonRead.UInt64(x, out var f5)) return false;
             result.ExpiresAt = f5;
+        }
+        if ((x = v.Get("caller_token")) != null && !x.IsNull)
+        {
+            if (!JsonRead.Bytes(x, out var f6)) return false;
+            result.CallerToken = f6;
+        }
+        if ((x = v.Get("caller_token_sig")) != null && !x.IsNull)
+        {
+            if (!JsonRead.Bytes(x, out var f7)) return false;
+            result.CallerTokenSig = f7;
+        }
+        return true;
+    }
+}
+
+/// <summary>Message <c>hexlm.term.v1.FuncCallerClaims</c>.</summary>
+public sealed partial class FuncCallerClaims
+{
+    /// <summary><c>software_id</c></summary>
+    public string SoftwareId { get; set; } = string.Empty;
+
+    /// <summary><c>version_id</c></summary>
+    public string VersionId { get; set; } = string.Empty;
+
+    /// <summary><c>function_id</c></summary>
+    public string FunctionId { get; set; } = string.Empty;
+
+    /// <summary><c>end_user_id</c></summary>
+    public string EndUserId { get; set; } = string.Empty;
+
+    /// <summary><c>session_id</c></summary>
+    public string SessionId { get; set; } = string.Empty;
+
+    /// <summary><c>feat_codes</c></summary>
+    public List<string> FeatCodes { get; set; } = new();
+
+    /// <summary><c>issued_at_ms</c></summary>
+    public ulong IssuedAtMs { get; set; }
+
+    /// <summary><c>expires_at_ms</c></summary>
+    public ulong ExpiresAtMs { get; set; }
+
+    internal JsonValue ToJson()
+    {
+        var v = JsonValue.Object();
+        v.Set("software_id", JsonValue.From(SoftwareId));
+        v.Set("version_id", JsonValue.From(VersionId));
+        v.Set("function_id", JsonValue.From(FunctionId));
+        v.Set("end_user_id", JsonValue.From(EndUserId));
+        v.Set("session_id", JsonValue.From(SessionId));
+        var a5 = JsonValue.Array();
+        foreach (var item in FeatCodes) a5.Add(JsonValue.From(item));
+        v.Set("feat_codes", a5);
+        v.Set("issued_at_ms", JsonValue.From((ulong)IssuedAtMs));
+        v.Set("expires_at_ms", JsonValue.From((ulong)ExpiresAtMs));
+        return v;
+    }
+
+    internal static bool TryFromJson(JsonValue v, out FuncCallerClaims result)
+    {
+        result = new FuncCallerClaims();
+        if (v.Kind != JsonKind.Object) return false;
+        JsonValue? x;
+        if ((x = v.Get("software_id")) != null && !x.IsNull)
+        {
+            if (!JsonRead.String(x, out var f0)) return false;
+            result.SoftwareId = f0;
+        }
+        if ((x = v.Get("version_id")) != null && !x.IsNull)
+        {
+            if (!JsonRead.String(x, out var f1)) return false;
+            result.VersionId = f1;
+        }
+        if ((x = v.Get("function_id")) != null && !x.IsNull)
+        {
+            if (!JsonRead.String(x, out var f2)) return false;
+            result.FunctionId = f2;
+        }
+        if ((x = v.Get("end_user_id")) != null && !x.IsNull)
+        {
+            if (!JsonRead.String(x, out var f3)) return false;
+            result.EndUserId = f3;
+        }
+        if ((x = v.Get("session_id")) != null && !x.IsNull)
+        {
+            if (!JsonRead.String(x, out var f4)) return false;
+            result.SessionId = f4;
+        }
+        if ((x = v.Get("feat_codes")) != null && !x.IsNull)
+        {
+            if (x.Kind != JsonKind.Array) return false;
+            foreach (var item in x.Items)
+            {
+                if (!JsonRead.String(item, out var e5)) return false;
+                result.FeatCodes.Add(e5);
+            }
+        }
+        if ((x = v.Get("issued_at_ms")) != null && !x.IsNull)
+        {
+            if (!JsonRead.UInt64(x, out var f6)) return false;
+            result.IssuedAtMs = f6;
+        }
+        if ((x = v.Get("expires_at_ms")) != null && !x.IsNull)
+        {
+            if (!JsonRead.UInt64(x, out var f7)) return false;
+            result.ExpiresAtMs = f7;
+        }
+        return true;
+    }
+}
+
+/// <summary>Message <c>hexlm.term.v1.AttestResp</c>.</summary>
+public sealed partial class AttestResp
+{
+    /// <summary><c>lease</c></summary>
+    public byte[] Lease { get; set; } = System.Array.Empty<byte>();
+
+    /// <summary><c>lease_sig</c></summary>
+    public byte[] LeaseSig { get; set; } = System.Array.Empty<byte>();
+
+    internal JsonValue ToJson()
+    {
+        var v = JsonValue.Object();
+        v.Set("lease", JsonValue.From(Lease));
+        v.Set("lease_sig", JsonValue.From(LeaseSig));
+        return v;
+    }
+
+    internal static bool TryFromJson(JsonValue v, out AttestResp result)
+    {
+        result = new AttestResp();
+        if (v.Kind != JsonKind.Object) return false;
+        JsonValue? x;
+        if ((x = v.Get("lease")) != null && !x.IsNull)
+        {
+            if (!JsonRead.Bytes(x, out var f0)) return false;
+            result.Lease = f0;
+        }
+        if ((x = v.Get("lease_sig")) != null && !x.IsNull)
+        {
+            if (!JsonRead.Bytes(x, out var f1)) return false;
+            result.LeaseSig = f1;
         }
         return true;
     }
@@ -3587,6 +4027,9 @@ public sealed partial class RejectPayload
     /// <summary><c>manifest_sig</c></summary>
     public byte[] ManifestSig { get; set; } = System.Array.Empty<byte>();
 
+    /// <summary><c>sig</c></summary>
+    public byte[] Sig { get; set; } = System.Array.Empty<byte>();
+
     internal JsonValue ToJson()
     {
         var v = JsonValue.Object();
@@ -3608,6 +4051,7 @@ public sealed partial class RejectPayload
         v.Set("account_kinds", a13);
         v.Set("redirect_uri", JsonValue.From(RedirectUri));
         v.Set("manifest_sig", JsonValue.From(ManifestSig));
+        v.Set("sig", JsonValue.From(Sig));
         return v;
     }
 
@@ -3699,6 +4143,11 @@ public sealed partial class RejectPayload
         {
             if (!JsonRead.Bytes(x, out var f15)) return false;
             result.ManifestSig = f15;
+        }
+        if ((x = v.Get("sig")) != null && !x.IsNull)
+        {
+            if (!JsonRead.Bytes(x, out var f16)) return false;
+            result.Sig = f16;
         }
         return true;
     }

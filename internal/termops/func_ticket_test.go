@@ -4,12 +4,15 @@ import (
 	"testing"
 	"time"
 
+	"github.com/HexTTX/HexLM/sdk/go/termclient"
+	"github.com/HexTTX/HexLM/sdk/go/termcrypto"
 	"github.com/HexTTX/HexLM/sdk/go/termv1"
 	"hexlm/database/models"
 	"hexlm/internal/funcsts/funcststest"
 	"hexlm/internal/services"
 
 	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/proto"
 )
 
 func funcTicket(functionID string) *termv1.DailyPlain {
@@ -67,6 +70,53 @@ func TestFuncTicketHandsOutTheFunctionsCredential(t *testing.T) {
 	require.NoError(t, h.db.Model(&models.App{}).Where("app_id = ?", lineID).Update("cloud_enabled", false).Error)
 	result, _ = h.act(alice, funcTicket("render"))
 	require.Equal(t, termv1.Status_STATUS_CLOUD_PAUSED, result.Status)
+}
+
+func TestFuncTicketSignsPerUserCallerToken(t *testing.T) {
+	h := newCloudHarness(t)
+	require.NoError(t, h.db.AutoMigrate(&models.Version{}, &models.FuncAccount{}, &models.FuncCredential{}))
+	version, err := services.NewVersionService(h.db).PublishVersion(lineID, services.PublishVersionInput{
+		VersionNumber: "1.0.0", VersionCode: 1,
+	}, h.now)
+	require.NoError(t, err)
+	signPub, _, err := termcrypto.ParsePublicKey(version.PublicKey)
+	require.NoError(t, err)
+
+	sts := funcststest.New(t, "s3cret-value")
+	t.Cleanup(services.UseFuncSTS(sts.Client()))
+	require.NoError(t, h.db.Create(&models.EditionBase{AppID: lineID, FeatCodes: "pro,render"}).Error)
+	require.NoError(t, h.db.Create(&models.FuncCredential{
+		ID: "f-1", AppID: lineID, FunctionID: "render", Region: "cn-hangzhou", FunctionName: "render_pdf", RequiredFeat: "pro", CreatedAt: h.now, UpdatedAt: h.now,
+	}).Error)
+	_, err = services.NewFuncService(h.db).SaveAccount(lineID, services.FuncAccountInput{
+		KeyID: "LTAI5tAbCdEfGh8Q2", Secret: "s3cret-value", RoleArn: "acs:ram::1234567890:role/hexlm-fc",
+	}, "owner", h.now)
+	require.NoError(t, err)
+
+	aliceIdentity := h.createActiveAccount("alice")
+	alice := h.signInOn(aliceIdentity, version)
+
+	result, body := h.act(alice, funcTicket("render"))
+	require.Equal(t, termv1.Status_STATUS_SUCCESS, result.Status)
+	ticket := body.GetFuncTicket()
+	require.NotEmpty(t, ticket.GetCallerToken())
+	require.NotEmpty(t, ticket.GetCallerTokenSig())
+	require.True(t, termcrypto.VerifyFuncCallerToken(signPub, ticket.GetCallerToken(), ticket.GetCallerTokenSig()))
+
+	var claims termv1.FuncCallerClaims
+	require.NoError(t, proto.Unmarshal(ticket.GetCallerToken(), &claims))
+	require.Equal(t, termclient.WireID(lineID), claims.GetSoftwareId())
+	require.Equal(t, termclient.WireID(version.VersionID), claims.GetVersionId())
+	require.Equal(t, "render", claims.GetFunctionId())
+	require.Equal(t, aliceIdentity.EndUser.EndUserID, claims.GetEndUserId())
+	require.Equal(t, alice.ID, claims.GetSessionId())
+	require.Equal(t, []string{"pro", "render"}, claims.GetFeatCodes())
+	require.EqualValues(t, h.now.UnixMilli(), claims.GetIssuedAtMs())
+	wantExp := uint64(h.now.Add(120 * time.Second).UnixMilli())
+	if ticket.GetExpiresAt() > 0 && ticket.GetExpiresAt() < wantExp {
+		wantExp = ticket.GetExpiresAt()
+	}
+	require.EqualValues(t, wantExp, claims.GetExpiresAtMs())
 }
 
 func sortedKeys(values map[string]string) []string {

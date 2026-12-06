@@ -1,6 +1,9 @@
 package termauth_test
 
 import (
+	"bytes"
+	"context"
+	"net/http"
 	"testing"
 	"time"
 
@@ -12,6 +15,7 @@ import (
 	"hexlm/internal/termtest"
 
 	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/proto"
 )
 
 func servesDogs(h *harness) {
@@ -120,4 +124,100 @@ func TestLinesThatServeNoDogsTurnThemAway(t *testing.T) {
 	require.Equal(t, termv1.Status_STATUS_AUTH_FAILED, result.Status)
 	logs := h.loginLogs()
 	require.Equal(t, "mode_closed", logs[len(logs)-1].ErrorMsg)
+}
+
+func TestHardwareKeyV2LegacyV1AndCrossLineBinding(t *testing.T) {
+	h := newHarness(t, servesDogs)
+	dog, _ := h.newDog(termcrypto.DogKeyEd25519, "HK-V2")
+
+	// Default NewHardKeyAuth signs v2 and succeeds.
+	res, boot := h.dogSignIn(dog.Identity(), dog.Sign)
+	require.Equal(t, termv1.Status_STATUS_SUCCESS, res.Status)
+	require.NotNil(t, boot)
+
+	// Legacy v1 (SigVersion=1) stays accepted for older terminals.
+	legacyID := dog.Identity()
+	legacyID.GetHardKey().SigVersion = 1
+	h.now = h.now.Add(time.Second)
+	res, _ = h.dogSignIn(legacyID, dog.Sign)
+	require.Equal(t, termv1.Status_STATUS_SUCCESS, res.Status)
+
+	// Unsupported sig_version > 2 is refused with STATUS_AUTH_FAILED.
+	futureID := dog.Identity()
+	futureID.GetHardKey().SigVersion = 3
+	h.now = h.now.Add(time.Second)
+	res, _ = h.dogSignIn(futureID, dog.Sign)
+	require.Equal(t, termv1.Status_STATUS_AUTH_FAILED, res.Status)
+
+	// A v2 signature produced for a different software line must not verify here.
+	h.now = h.now.Add(time.Second)
+	wrongLineSign := func(msg []byte) ([]byte, error) {
+		// Replace the embedded wire software ID before signing to mimic cross-line replay.
+		other := bytes.Replace(msg, []byte(termclient.WireID(lineID)), []byte("Hex99999999"), 1)
+		return dog.Sign(other)
+	}
+	res, _ = h.dogSignIn(dog.Identity(), wrongLineSign)
+	require.Equal(t, termv1.Status_STATUS_AUTH_FAILED, res.Status)
+}
+
+func TestHardwareKeyGraceGrantOnBootstrapReissueAndHeartbeat(t *testing.T) {
+	h := newHarness(t, func(h *harness) {
+		servesDogs(h)
+		h.app.GraceWindowSeconds = 3600
+	})
+	dog, _ := h.newDog(termcrypto.DogKeyEd25519, "HK-GRACE")
+	signPub, _, err := termcrypto.ParsePublicKey(h.version.PublicKey)
+	require.NoError(t, err)
+
+	// FirstAuth returns a signed GraceGrant anchored at h.now.
+	res, boot := h.dogSignIn(dog.Identity(), dog.Sign)
+	require.Equal(t, termv1.Status_STATUS_SUCCESS, res.Status)
+	require.True(t, termcrypto.VerifyGraceGrant(signPub, boot.GraceGrant, boot.GraceGrantSig))
+	var g1 termv1.GraceGrant
+	require.NoError(t, proto.Unmarshal(boot.GraceGrant, &g1))
+	require.Equal(t, termclient.WireID(lineID), g1.GetSoftwareId())
+	require.Equal(t, termclient.WireID(h.version.VersionID), g1.GetVersionId())
+	require.Equal(t, dog.PublicKey, g1.GetDogId())
+	require.EqualValues(t, h.now.UnixMilli(), g1.GetAnchorMs())
+	require.EqualValues(t, 3600*1000, g1.GetGraceWindowMs())
+	require.NotEmpty(t, g1.GetChainId())
+
+	// Heartbeat refreshes GraceGrant with the new server timestamp.
+	h.now = h.now.Add(5 * time.Minute)
+	hbReq, err := boot.Session.Heartbeat(h.now)
+	require.NoError(t, err)
+	status, hbFrame := h.server.Serve(context.Background(), source, bytes.NewReader(hbReq.Frame))
+	require.Equal(t, http.StatusOK, status)
+	hbRes, err := boot.Session.ReadHeartbeat(hbReq, hbFrame)
+	require.NoError(t, err)
+	require.Equal(t, termv1.Status_STATUS_SUCCESS, hbRes.Status)
+	require.True(t, termcrypto.VerifyGraceGrant(signPub, hbRes.GraceGrant, hbRes.GraceGrantSig))
+	var g2 termv1.GraceGrant
+	require.NoError(t, proto.Unmarshal(hbRes.GraceGrant, &g2))
+	require.Equal(t, g1.GetChainId(), g2.GetChainId())
+	require.Equal(t, dog.PublicKey, g2.GetDogId())
+	require.EqualValues(t, h.now.UnixMilli(), g2.GetAnchorMs())
+
+	// Reissue (even carrying a machine device_id) succeeds for hard_key and refreshes GraceGrant.
+	h.now = h.now.Add(5 * time.Minute)
+	reReq, err := termclient.NewReissueWithDevice(h.wireVersion(), boot.ReissueKeyID, "different-host-pc", boot.ReissueKey, h.now)
+	require.NoError(t, err)
+	reRes, rebuilt := h.sendReissue(reReq)
+	require.Equal(t, termv1.Status_STATUS_SUCCESS, reRes.Status)
+	require.True(t, termcrypto.VerifyGraceGrant(signPub, rebuilt.GraceGrant, rebuilt.GraceGrantSig))
+	var g3 termv1.GraceGrant
+	require.NoError(t, proto.Unmarshal(rebuilt.GraceGrant, &g3))
+	require.Equal(t, g1.GetChainId(), g3.GetChainId())
+	require.EqualValues(t, h.now.UnixMilli(), g3.GetAnchorMs())
+
+	// Account identities on the same line never receive a GraceGrant on heartbeat either.
+	h.createAccount("alice")
+	acctBoot := h.mustSignIn(accountIdentity("alice", password, "pc-1"))
+	require.Empty(t, acctBoot.GraceGrant)
+	acctHB, err := acctBoot.Session.Heartbeat(h.now)
+	require.NoError(t, err)
+	_, acctFrame := h.server.Serve(context.Background(), source, bytes.NewReader(acctHB.Frame))
+	acctRes, err := acctBoot.Session.ReadHeartbeat(acctHB, acctFrame)
+	require.NoError(t, err)
+	require.Empty(t, acctRes.GraceGrant)
 }

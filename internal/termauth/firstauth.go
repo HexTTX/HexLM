@@ -46,17 +46,19 @@ type firstAuth struct {
 
 // attempt is one first authentication on its way through the checks.
 type attempt struct {
-	f         *Bootstrap
-	ctx       context.Context
-	req       *termserver.BootRequest
-	now       time.Time
-	started   time.Time
-	app       *models.App
-	version   *models.Version
-	keys      *termkeys.VersionKeys
-	plain     *termv1.IdentityPlain
-	nonceHash string
-	log       models.LoginLog
+	f              *Bootstrap
+	ctx            context.Context
+	req            *termserver.BootRequest
+	now            time.Time
+	started        time.Time
+	wireSoftwareID string
+	wireVersionID  string
+	app            *models.App
+	version        *models.Version
+	keys           *termkeys.VersionKeys
+	plain          *termv1.IdentityPlain
+	nonceHash      string
+	log            models.LoginLog
 }
 
 func lineAllows(app *models.App, mode string) bool {
@@ -94,6 +96,7 @@ func (f firstAuth) Boot(ctx context.Context, req *termserver.BootRequest) termse
 	if !termserver.WithinWindow(req.Request.Header.Timestamp, a.now, config.GetTerminalBootWindow()) {
 		return reject(termv1.Status_STATUS_CLOCK_SKEW)
 	}
+	a.wireSoftwareID, a.wireVersionID = body.GetSoftwareId(), body.GetVersionId()
 
 	app, version, refused := f.line(ctx, body.GetSoftwareId(), body.GetVersionId())
 	if refused != nil {
@@ -416,7 +419,15 @@ func (a *attempt) hardKey(identity *termv1.HardKeyIdentity) termserver.Outcome {
 	if found.Credential.DogKeyVer != nil {
 		stored = *found.Credential.DogKeyVer
 	}
-	message := termcrypto.DogSignedMessage(a.plain.GetInnerNonce(), a.plain.GetReplyPub(), a.req.Request.Header.Timestamp)
+	var message []byte
+	switch sigVer := identity.GetSigVersion(); {
+	case sigVer <= 1:
+		message = termcrypto.DogSignedMessage(a.plain.GetInnerNonce(), a.plain.GetReplyPub(), a.req.Request.Header.Timestamp)
+	case sigVer == 2:
+		message = termcrypto.DogSignedMessageV2(a.wireSoftwareID, a.wireVersionID, a.plain.GetInnerNonce(), a.plain.GetReplyPub(), a.req.Request.Header.Timestamp)
+	default:
+		return a.fail(reject(termv1.Status_STATUS_AUTH_FAILED), "dog_sig_version")
+	}
 	// The stored version picks the check: letting the caller pick would let it pick the lock.
 	if found.EndUser.Mode != models.EndUserModeHardKey || keyVer != stored ||
 		!termkeys.VerifyDogSignature(stored, dogID, message, identity.GetDogSig()) {
@@ -631,7 +642,7 @@ func (a *attempt) switchRequest(endUserID string, quota int, rights *services.Te
 // response seals the session material to the client's reply key and signs the payload.
 func (a *attempt) response(session termsession.Session, issued *services.IssuedChain, rights *services.TerminalRights, identity *services.Identity) ([]byte, error) {
 	signedHeader := responseHeader(a.req, a.now)
-	plain, err := envelopePlain(a.app, session, issued, rights, identity)
+	plain, err := envelopePlain(a.keys, a.app, session, issued, rights, identity, a.now)
 	if err != nil {
 		return nil, err
 	}

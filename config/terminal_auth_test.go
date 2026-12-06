@@ -79,11 +79,11 @@ func TestCheckAdmission(t *testing.T) {
 func TestReissueReplayWindowFallsBackOutsideItsBounds(t *testing.T) {
 	preserveConfigGlobals(t)
 	ConfigData = nil
-	if GetTerminalReissueReplayWindow() != time.Minute {
+	if GetTerminalReissueReplayWindow() != 10*time.Minute {
 		t.Fatal("default without a configuration")
 	}
 	ConfigData = DefaultConfig()
-	if GetTerminalReissueReplayWindow() != time.Minute {
+	if GetTerminalReissueReplayWindow() != 10*time.Minute {
 		t.Fatal("the default configuration differs from the built-in default")
 	}
 	ConfigData.TerminalSession.ReissueReplaySeconds = 90
@@ -92,7 +92,7 @@ func TestReissueReplayWindowFallsBackOutsideItsBounds(t *testing.T) {
 	}
 	for _, invalid := range []int{0, 4, 3601} {
 		ConfigData.TerminalSession.ReissueReplaySeconds = invalid
-		if GetTerminalReissueReplayWindow() != time.Minute {
+		if GetTerminalReissueReplayWindow() != 10*time.Minute {
 			t.Fatalf("window %d does not fall back", invalid)
 		}
 	}

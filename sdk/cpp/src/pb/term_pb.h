@@ -135,6 +135,7 @@ enum class Action : int32_t {
   kDataPresign = 25,  ///< ACTION_DATA_PRESIGN
   kDataList = 26,  ///< ACTION_DATA_LIST
   kDataDelete = 27,  ///< ACTION_DATA_DELETE
+  kAttest = 28,  ///< ACTION_ATTEST
 };
 
 /// Whether this build names the value.
@@ -190,6 +191,7 @@ struct HardKeyIdentity {
   std::string dog_id;
   std::string dog_sig;
   std::string dog_key_ver;
+  uint32_t sig_version = 0;
 
   void Encode(Writer& w) const;
   bool Decode(const uint8_t* data, size_t size);
@@ -243,6 +245,7 @@ struct ReissueReq {
   std::string version_id;
   std::string reissue_key_id;
   std::string nonce_cipher;
+  std::string device_id;
 
   void Encode(Writer& w) const;
   bool Decode(const uint8_t* data, size_t size);
@@ -315,6 +318,41 @@ struct KeyEnvelopePlain {
   uint64_t grace_window_ms = 0;
   uint64_t heartbeat_interval_ms = 0;
   uint64_t session_ttl_ms = 0;
+  std::string lease;
+  std::string lease_sig;
+  std::string grace_grant;
+  std::string grace_grant_sig;
+
+  void Encode(Writer& w) const;
+  bool Decode(const uint8_t* data, size_t size);
+  json::Value ToJson() const;
+  bool FromJson(const json::Value& v);
+};
+
+struct EntitlementLease {
+  std::string software_id;
+  std::string version_id;
+  std::string end_user_id;
+  std::string session_id;
+  std::string host_nonce;
+  uint64_t issued_at_ms = 0;
+  uint64_t expires_at_ms = 0;
+  std::optional<RightsSnapshot> rights;
+
+  void Encode(Writer& w) const;
+  bool Decode(const uint8_t* data, size_t size);
+  json::Value ToJson() const;
+  bool FromJson(const json::Value& v);
+};
+
+struct GraceGrant {
+  std::string software_id;
+  std::string version_id;
+  std::string chain_id;
+  std::string dog_id;
+  uint64_t anchor_ms = 0;
+  uint64_t grace_window_ms = 0;
+  std::optional<RightsSnapshot> rights;
 
   void Encode(Writer& w) const;
   bool Decode(const uint8_t* data, size_t size);
@@ -324,6 +362,8 @@ struct KeyEnvelopePlain {
 
 struct HeartbeatResp {
   uint32_t hint_flag = 0;
+  std::string grace_grant;
+  std::string grace_grant_sig;
 
   void Encode(Writer& w) const;
   bool Decode(const uint8_t* data, size_t size);
@@ -599,6 +639,15 @@ struct DataDeleteReq {
   bool FromJson(const json::Value& v);
 };
 
+struct AttestReq {
+  std::string host_nonce;
+
+  void Encode(Writer& w) const;
+  bool Decode(const uint8_t* data, size_t size);
+  json::Value ToJson() const;
+  bool FromJson(const json::Value& v);
+};
+
 struct DailyPlain {
   Action action{};
   std::string op_id;
@@ -630,6 +679,7 @@ struct DailyPlain {
   std::optional<DataPresignReq> data_presign;
   std::optional<DataListReq> data_list;
   std::optional<DataDeleteReq> data_delete;
+  std::optional<AttestReq> attest;
 
   void Encode(Writer& w) const;
   bool Decode(const uint8_t* data, size_t size);
@@ -845,6 +895,8 @@ struct FuncTicketResp {
   std::string function_name;
   std::map<std::string, std::string> credential;
   uint64_t expires_at = 0;
+  std::string caller_token;
+  std::string caller_token_sig;
 
   void Encode(Writer& w) const;
   bool Decode(const uint8_t* data, size_t size);
@@ -886,6 +938,16 @@ struct DataListResp {
   bool FromJson(const json::Value& v);
 };
 
+struct AttestResp {
+  std::string lease;
+  std::string lease_sig;
+
+  void Encode(Writer& w) const;
+  bool Decode(const uint8_t* data, size_t size);
+  json::Value ToJson() const;
+  bool FromJson(const json::Value& v);
+};
+
 struct DailyResult {
   std::optional<PendingMsg> pending_msg;
   std::optional<RightsSnapshot> rights_snapshot;
@@ -907,6 +969,23 @@ struct DailyResult {
   std::optional<FuncTicketResp> func_ticket;
   std::optional<DataPresignResp> data_presign;
   std::optional<DataListResp> data_list;
+  std::optional<AttestResp> attest;
+
+  void Encode(Writer& w) const;
+  bool Decode(const uint8_t* data, size_t size);
+  json::Value ToJson() const;
+  bool FromJson(const json::Value& v);
+};
+
+struct FuncCallerClaims {
+  std::string software_id;
+  std::string version_id;
+  std::string function_id;
+  std::string end_user_id;
+  std::string session_id;
+  std::vector<std::string> feat_codes;
+  uint64_t issued_at_ms = 0;
+  uint64_t expires_at_ms = 0;
 
   void Encode(Writer& w) const;
   bool Decode(const uint8_t* data, size_t size);
@@ -931,6 +1010,7 @@ struct RejectPayload {
   std::vector<std::string> account_kinds;
   std::string redirect_uri;
   std::string manifest_sig;
+  std::string sig;
 
   void Encode(Writer& w) const;
   bool Decode(const uint8_t* data, size_t size);
