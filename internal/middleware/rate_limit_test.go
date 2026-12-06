@@ -187,6 +187,93 @@ func TestGlobalRateLimitMiddlewareWithKeyResolverScopesBucketsByResolvedKey(t *t
 	require.Equal(t, http.StatusNoContent, request("agent-b", "203.0.113.2:1234").Code)
 }
 
+func TestGlobalRateLimitMiddlewareIsolatesRoutesWithIdenticalLimits(t *testing.T) {
+	require.NoError(t, kit.InitLogger("", "error", false))
+	gin.SetMode(gin.TestMode)
+	oldLimiter := kit.CurrentRateLimiter()
+	t.Cleanup(func() { kit.SetGlobalRateLimiter(oldLimiter) })
+	kit.InitRateLimiter(true, "token_bucket", 100, 100, time.Minute)
+
+	run := fmt.Sprintf("%x", rand.Uint64())
+	pathA := "/api/route-a-" + run
+	pathB := "/api/route-b-" + run
+
+	router := gin.New()
+	router.POST(pathA, GlobalRateLimitMiddlewareWithHTTPStatus(2*time.Second, 10), func(c *gin.Context) {
+		c.Status(http.StatusNoContent)
+	})
+	router.POST(pathB, GlobalRateLimitMiddlewareWithHTTPStatus(2*time.Second, 10), func(c *gin.Context) {
+		c.Status(http.StatusNoContent)
+	})
+
+	call := func(path, remoteAddr string) int {
+		req := httptest.NewRequest(http.MethodPost, path, nil)
+		req.RemoteAddr = remoteAddr
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		return rec.Code
+	}
+
+	const client = "198.51.100.77:1234"
+	for range 10 {
+		require.Equal(t, http.StatusNoContent, call(pathA, client))
+	}
+	require.Equal(t, http.StatusTooManyRequests, call(pathA, client), "route A must reject past its burst of 10")
+
+	for range 10 {
+		require.Equal(t, http.StatusNoContent, call(pathB, client), "route B must keep its own bucket despite identical (2s, 10) limits")
+	}
+	require.Equal(t, http.StatusTooManyRequests, call(pathB, client))
+}
+
+func TestGlobalRateLimitMiddlewareNormalizesIPv6Slash64(t *testing.T) {
+	require.NoError(t, kit.InitLogger("", "error", false))
+	gin.SetMode(gin.TestMode)
+	oldLimiter := kit.CurrentRateLimiter()
+	t.Cleanup(func() { kit.SetGlobalRateLimiter(oldLimiter) })
+	kit.InitRateLimiter(true, "token_bucket", 100, 100, time.Minute)
+
+	run := fmt.Sprintf("%x", rand.Uint64())
+	path := "/api/v6-" + run
+	router := gin.New()
+	router.GET(path, GlobalRateLimitMiddlewareWithHTTPStatus(time.Hour, 1), func(c *gin.Context) {
+		c.Status(http.StatusNoContent)
+	})
+
+	call := func(remoteAddr string) int {
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		req.RemoteAddr = remoteAddr
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		return rec.Code
+	}
+
+	require.Equal(t, http.StatusNoContent, call("[2001:db8:abcd:1::1]:1234"))
+	require.Equal(t, http.StatusTooManyRequests, call("[2001:db8:abcd:1::ffff]:5678"), "two IPv6 hosts in the same /64 must share the route bucket")
+	require.Equal(t, http.StatusNoContent, call("[2001:db8:abcd:2::1]:1234"), "a different /64 must keep its own bucket")
+}
+
+func TestRateLimitMiddlewareIsolatesRoutesAndNormalizesIPv6(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	router := gin.New()
+	router.Use(RateLimitMiddleware(rate.Every(time.Minute), 1))
+	router.GET("/alpha", func(c *gin.Context) { c.Status(http.StatusOK) })
+	router.GET("/beta", func(c *gin.Context) { c.Status(http.StatusOK) })
+
+	call := func(path, remoteAddr string) int {
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		req.RemoteAddr = remoteAddr
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		return rec.Code
+	}
+
+	require.Equal(t, http.StatusOK, call("/alpha", "[2001:db8:abcd:1::1]:1111"))
+	require.Equal(t, http.StatusTooManyRequests, call("/alpha", "[2001:db8:abcd:1::2]:2222"))
+	require.Equal(t, http.StatusOK, call("/beta", "[2001:db8:abcd:1::1]:1111"), "separate route must not share /alpha's bucket")
+}
+
 func TestMultiLevelRateLimiterAlertsAtThresholdAndResetsAfterSuccess(t *testing.T) {
 	require.NoError(t, kit.InitLogger("", "error", false))
 	alert.ResetForTest()

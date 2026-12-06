@@ -76,7 +76,8 @@ func (s *Server) session(x *exchange, sessionID string) (termsession.Session, []
 		return termsession.Session{}, x.reject(endStatus(err), s.endPayload(x, err))
 	}
 	if !signedBy(session.SignKey, x.req) {
-		s.sessionFailed(x, session)
+		// Do not charge the session's fail streak on an unauthenticated MAC: session_id travels
+		// in plaintext, so an attacker could otherwise force risk enforcement on any victim.
 		return termsession.Session{}, s.unverified(x)
 	}
 	return session, nil

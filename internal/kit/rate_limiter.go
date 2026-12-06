@@ -794,6 +794,7 @@ type RateLimitManager struct {
 // Callers use this for independent dimensions that must either all reserve or
 // leave the previously accepted dimensions unchanged.
 type RateLimitWindow struct {
+	Scope    string
 	Key      string
 	Interval time.Duration
 	Burst    int
@@ -860,7 +861,7 @@ func (r *RateLimitManager) AllowByIP(ctx context.Context, ip string) (bool, erro
 	if !r.config.Enabled || r.ipLimiter == nil {
 		return true, nil
 	}
-	return r.ipLimiter.Allow(ctx, fmt.Sprintf("ip:%s", ip))
+	return r.ipLimiter.Allow(ctx, fmt.Sprintf("ip:%s", NormalizeClientSource(ip)))
 }
 
 // customLimiters 存储自定义限流配置的限流器
@@ -898,12 +899,19 @@ func cleanupCustomLimiters() {
 // rate: 每N秒允许1次请求
 // burst: 突发容量
 func (r *RateLimitManager) AllowWithLimit(ctx context.Context, ip string, rate time.Duration, burst int) (bool, error) {
-	r.atomicMu.Lock()
-	defer r.atomicMu.Unlock()
-	return r.allowWithLimit(ctx, ip, rate, burst)
+	return r.AllowWithScopedLimit(ctx, "", ip, rate, burst)
 }
 
-func (r *RateLimitManager) allowWithLimit(ctx context.Context, ip string, rate time.Duration, burst int) (bool, error) {
+// AllowWithScopedLimit applies a custom rate limit isolated to scope (for example, an HTTP route
+// template) so distinct routes with identical (rate, burst) parameters do not share a counter.
+// When scope is empty it behaves identically to AllowWithLimit.
+func (r *RateLimitManager) AllowWithScopedLimit(ctx context.Context, scope, key string, rate time.Duration, burst int) (bool, error) {
+	r.atomicMu.Lock()
+	defer r.atomicMu.Unlock()
+	return r.allowWithLimit(ctx, scope, key, rate, burst)
+}
+
+func (r *RateLimitManager) allowWithLimit(ctx context.Context, scope, ip string, rate time.Duration, burst int) (bool, error) {
 	if !r.config.Enabled {
 		return true, nil
 	}
@@ -911,8 +919,7 @@ func (r *RateLimitManager) allowWithLimit(ctx context.Context, ip string, rate t
 		return false, fmt.Errorf("invalid rate limit: rate and burst must be positive")
 	}
 
-	// 生成限流器键
-	limitKey, ipKey := customRateLimiterKeys(ip, rate, burst)
+	limitKey, bucketKey := customRateLimiterKeys(scope, ip, rate, burst)
 
 	// 获取或创建限流器
 	value, loaded := customLimiters.Load(limitKey)
@@ -923,7 +930,9 @@ func (r *RateLimitManager) allowWithLimit(ctx context.Context, ip string, rate t
 			// 检查是否超过最大数量
 			if customLimitersCount >= MaxCustomLimiters {
 				customLimitersMu.Unlock()
-				// 使用默认限流器
+				if scope != "" && r.ipLimiter != nil {
+					return r.ipLimiter.Allow(ctx, bucketKey)
+				}
 				return r.AllowByIP(ctx, ip)
 			}
 
@@ -936,7 +945,7 @@ func (r *RateLimitManager) allowWithLimit(ctx context.Context, ip string, rate t
 	}
 
 	limiter := value.(RateLimiter)
-	return limiter.Allow(ctx, ipKey)
+	return limiter.Allow(ctx, bucketKey)
 }
 
 // AllowAll reserves independent custom windows as one decision. If a later
@@ -956,10 +965,10 @@ func (r *RateLimitManager) AllowAll(ctx context.Context, windows []RateLimitWind
 
 	reserved := make([]RateLimitWindow, 0, len(windows))
 	for _, window := range windows {
-		allowed, err := r.allowWithLimit(ctx, window.Key, window.Interval, window.Burst)
+		allowed, err := r.allowWithLimit(ctx, window.Scope, window.Key, window.Interval, window.Burst)
 		if err != nil || !allowed {
 			for _, accepted := range reserved {
-				if refundErr := r.refundWithLimit(ctx, accepted.Key, accepted.Interval, accepted.Burst); refundErr != nil && err == nil {
+				if refundErr := r.refundWithLimit(ctx, accepted.Scope, accepted.Key, accepted.Interval, accepted.Burst); refundErr != nil && err == nil {
 					err = refundErr
 				}
 			}
@@ -970,11 +979,11 @@ func (r *RateLimitManager) AllowAll(ctx context.Context, windows []RateLimitWind
 	return true, nil
 }
 
-func (r *RateLimitManager) refundWithLimit(ctx context.Context, ip string, rate time.Duration, burst int) error {
+func (r *RateLimitManager) refundWithLimit(ctx context.Context, scope, ip string, rate time.Duration, burst int) error {
 	if rate <= 0 || burst <= 0 {
 		return fmt.Errorf("invalid rate limit: rate and burst must be positive")
 	}
-	limitKey, ipKey := customRateLimiterKeys(ip, rate, burst)
+	limitKey, bucketKey := customRateLimiterKeys(scope, ip, rate, burst)
 	var limiter RateLimiter
 	if value, ok := customLimiters.Load(limitKey); ok {
 		limiter = value.(RateLimiter)
@@ -985,13 +994,17 @@ func (r *RateLimitManager) refundWithLimit(ctx context.Context, ip string, rate 
 		return nil
 	}
 	if refunder, ok := limiter.(tokenRefunder); ok {
-		return refunder.Refund(ctx, ipKey)
+		return refunder.Refund(ctx, bucketKey)
 	}
-	return limiter.Reset(ctx, ipKey)
+	return limiter.Reset(ctx, bucketKey)
 }
 
-func customRateLimiterKeys(ip string, rate time.Duration, burst int) (string, string) {
-	return fmt.Sprintf("custom:%d:%d", rate.Milliseconds(), burst), fmt.Sprintf("ip:%s", ip)
+func customRateLimiterKeys(scope, key string, rate time.Duration, burst int) (string, string) {
+	limitKey := fmt.Sprintf("custom:%d:%d", rate.Milliseconds(), burst)
+	if scope != "" {
+		return limitKey, fmt.Sprintf("scope:%s:ip:%s", scope, key)
+	}
+	return limitKey, fmt.Sprintf("ip:%s", key)
 }
 
 var globalRateLimiter atomic.Pointer[RateLimitManager]

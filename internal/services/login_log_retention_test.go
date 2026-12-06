@@ -117,3 +117,48 @@ func TestLoginLogRetentionDeletesAcrossMultipleChunks(t *testing.T) {
 	require.NoError(t, db.Unscoped().Model(&models.LoginLog{}).Count(&remaining).Error)
 	require.Equal(t, int64(2), remaining)
 }
+
+func TestBootNoncePurgeRetainsFullTwoWayAcceptanceWindow(t *testing.T) {
+	previousConfig := config.ConfigData
+	config.ConfigData = config.DefaultConfig()
+	config.ConfigData.TerminalProtocol.BootTimeWindowHours = 48
+	t.Cleanup(func() { config.ConfigData = previousConfig })
+
+	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
+	require.NoError(t, err)
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = sqlDB.Close() })
+	require.NoError(t, db.AutoMigrate(&models.BootNonce{}))
+
+	window := config.GetTerminalBootWindow()
+	require.Equal(t, 48*time.Hour, window)
+
+	t0 := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	nonces := NewBootNonceService(db)
+	require.NoError(t, nonces.Record("app-1", "nonce-hash-1", t0))
+
+	currentNow := t0
+	scheduler := newLoginLogRetentionScheduler(newLoginLogRetentionService(db, func() time.Time { return currentNow }), time.Hour)
+
+	// Still inside the ±BootWindow replay horizon for a frame timestamped near T0+BootWindow.
+	currentNow = t0.Add(window + time.Minute)
+	scheduler.purgeBootNonces()
+	seen, err := nonces.Seen("app-1", "nonce-hash-1")
+	require.NoError(t, err)
+	require.True(t, seen, "boot nonce must not be purged at T0 + BootWindow + 1m")
+
+	// Exact cutoff boundary (created_at < cutoff is false when created_at == cutoff).
+	currentNow = t0.Add(2*window + time.Hour)
+	scheduler.purgeBootNonces()
+	seen, err = nonces.Seen("app-1", "nonce-hash-1")
+	require.NoError(t, err)
+	require.True(t, seen, "boot nonce must not be purged before exceeding 2*BootWindow + 1h")
+
+	// Past 2*BootWindow + 1h: frame can no longer pass WithinWindow and row is safe to drop.
+	currentNow = t0.Add(2*window + time.Hour + time.Minute)
+	scheduler.purgeBootNonces()
+	seen, err = nonces.Seen("app-1", "nonce-hash-1")
+	require.NoError(t, err)
+	require.False(t, seen, "boot nonce must be purged after T0 + 2*BootWindow + 1h + 1m")
+}

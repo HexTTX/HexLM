@@ -109,6 +109,56 @@ func TestAllowWithLimitCreatesCustomLimitersConcurrently(t *testing.T) {
 	require.Equal(t, workers, count)
 }
 
+func TestAllowWithScopedLimitIsolatesRoutesSharingParameters(t *testing.T) {
+	resetCustomLimitersForTest(t)
+	manager := NewRateLimitManager(RateLimitConfig{Enabled: true, Algorithm: "token_bucket", Capacity: 1, Rate: 1})
+	ctx := context.Background()
+
+	// Drain route A's burst of 10 with identical (2s, 10) parameters.
+	for range 10 {
+		allowed, err := manager.AllowWithScopedLimit(ctx, "POST:/api/route-a", "198.51.100.88", 2*time.Second, 10)
+		require.NoError(t, err)
+		require.True(t, allowed)
+	}
+	allowed, err := manager.AllowWithScopedLimit(ctx, "POST:/api/route-a", "198.51.100.88", 2*time.Second, 10)
+	require.NoError(t, err)
+	require.False(t, allowed)
+
+	// Route B with the same (2s, 10) limit and same client key must retain its full burst.
+	for range 10 {
+		allowed, err = manager.AllowWithScopedLimit(ctx, "POST:/api/route-b", "198.51.100.88", 2*time.Second, 10)
+		require.NoError(t, err)
+		require.True(t, allowed)
+	}
+	allowed, err = manager.AllowWithScopedLimit(ctx, "POST:/api/route-b", "198.51.100.88", 2*time.Second, 10)
+	require.NoError(t, err)
+	require.False(t, allowed)
+
+	// Scoped limits reuse the underlying (rate, burst) limiter instance rather than consuming
+	// separate MaxCustomLimiters slots per route.
+	customLimitersMu.Lock()
+	count := customLimitersCount
+	customLimitersMu.Unlock()
+	require.Equal(t, 1, count)
+}
+
+func TestAllowByIPNormalizesIPv6Slash64(t *testing.T) {
+	manager := NewRateLimitManager(RateLimitConfig{Enabled: true, Algorithm: "token_bucket", Capacity: 1, Rate: 0.0001})
+	ctx := context.Background()
+
+	allowed, err := manager.AllowByIP(ctx, "2001:db8:abcd:1::1")
+	require.NoError(t, err)
+	require.True(t, allowed)
+
+	allowed, err = manager.AllowByIP(ctx, "2001:db8:abcd:1::2")
+	require.NoError(t, err)
+	require.False(t, allowed, "distinct IPv6 hosts in the same /64 must share the IP bucket")
+
+	allowed, err = manager.AllowByIP(ctx, "2001:db8:abcd:2::1")
+	require.NoError(t, err)
+	require.True(t, allowed, "a different /64 must keep its own bucket")
+}
+
 func TestAllowAllRollsBackEarlierReservationsWhenLaterWindowRejects(t *testing.T) {
 	resetCustomLimitersForTest(t)
 	manager := NewRateLimitManager(RateLimitConfig{Enabled: true, Algorithm: "token_bucket", Capacity: 1, Rate: 1})

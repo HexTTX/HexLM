@@ -3,11 +3,15 @@ package services
 import (
 	"context"
 	"math"
+	"net"
+	"net/netip"
+	"strings"
 	"sync"
 	"time"
 
 	"hexlm/config"
 	"hexlm/database/models"
+	"hexlm/internal/kit"
 	"hexlm/internal/termsession"
 
 	"github.com/google/uuid"
@@ -239,6 +243,28 @@ type AuthObservation struct {
 	Now                                time.Time
 }
 
+// geoIPForSource extracts a plain IP address for geolocation lookup even when source was already
+// normalized into an IPv6 /64 prefix or carries a port.
+func geoIPForSource(source string) string {
+	trimmed := strings.TrimSpace(source)
+	if trimmed == "" {
+		return ""
+	}
+	if prefix, err := netip.ParsePrefix(trimmed); err == nil {
+		return prefix.Addr().Unmap().WithZone("").String()
+	}
+	if host, _, err := net.SplitHostPort(trimmed); err == nil {
+		trimmed = host
+	}
+	if strings.HasPrefix(trimmed, "[") && strings.HasSuffix(trimmed, "]") {
+		trimmed = trimmed[1 : len(trimmed)-1]
+	}
+	if addr, err := netip.ParseAddr(trimmed); err == nil {
+		return addr.Unmap().WithZone("").String()
+	}
+	return trimmed
+}
+
 // ObserveAuth looks at a sign-in for a jump between provinces and, for personal identities, for a
 // device or a source address shared by too many identities of the line. A failed look only costs
 // the evidence.
@@ -246,10 +272,12 @@ func (s *RiskService) ObserveAuth(ctx context.Context, input AuthObservation) {
 	service := s.WithContext(context.WithoutCancel(ctx))
 	bar := config.GetRiskSignals()
 	if regions := GetIPRegionService(); regions != nil && input.Source != "" {
-		if province := regions.Resolve(input.Source).Province; province != "" {
-			key := input.AppID + "|" + input.EndUserID
-			if lastProvinces.jumped(key, province, input.Now, time.Duration(bar.GeoWindowMinutes)*time.Minute) {
-				service.recordScored(input.AppID, input.EndUserID, models.SignalGeoJump, nil, input.Now, signalOncePer)
+		if geoIP := geoIPForSource(input.Source); geoIP != "" {
+			if province := regions.Resolve(geoIP).Province; province != "" {
+				key := input.AppID + "|" + input.EndUserID
+				if lastProvinces.jumped(key, province, input.Now, time.Duration(bar.GeoWindowMinutes)*time.Minute) {
+					service.recordScored(input.AppID, input.EndUserID, models.SignalGeoJump, nil, input.Now, signalOncePer)
+				}
 			}
 		}
 	}
@@ -266,7 +294,8 @@ func (s *RiskService) ObserveAuth(ctx context.Context, input AuthObservation) {
 			return
 		}
 	}
-	if input.Source != "" && sourceIdentities.count(input.AppID+"|"+input.Source, input.EndUserID, input.Now, linkIPWindow) > bar.LinkIPIdentities {
+	if normalizedSource := kit.NormalizeClientSource(input.Source); normalizedSource != "" &&
+		sourceIdentities.count(input.AppID+"|"+normalizedSource, input.EndUserID, input.Now, linkIPWindow) > bar.LinkIPIdentities {
 		service.recordScored(input.AppID, input.EndUserID, models.SignalLinkDensity, nil, input.Now, linkOncePer)
 	}
 }

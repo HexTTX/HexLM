@@ -194,14 +194,16 @@ func (s *loginLogRetentionScheduler) tick() {
 	runAsSchedulerLeaseOwner(s.service.db, loginLogRetentionSchedulerName, s.process)
 }
 
-// purgeBootNonces drops the first authentication nonces past the boot window. It runs whether or
-// not audit retention is on: a frame that old already fails the timestamp check, so its row
-// guards nothing.
+// purgeBootNonces drops first-authentication nonces only after their timestamps can no longer
+// pass WithinWindow. Because WithinWindow accepts ±BootWindow, a frame accepted at T0 with a
+// timestamp near T0+BootWindow remains valid until T0+2*BootWindow; adding a 1-hour buffer keeps
+// the replay record alive past the full two-sided acceptance span.
 func (s *loginLogRetentionScheduler) purgeBootNonces() {
 	if s.service == nil || s.service.db == nil {
 		return
 	}
-	cutoff := s.service.now().Add(-config.GetTerminalBootWindow())
+	window := config.GetTerminalBootWindow()
+	cutoff := s.service.now().Add(-(2*window + time.Hour))
 	if _, err := NewBootNonceService(s.service.db).Purge(cutoff); err != nil && kit.Logger != nil {
 		kit.Logger.Warn("boot nonce purge failed", zap.Error(err))
 	}

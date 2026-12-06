@@ -127,7 +127,7 @@ func (a *attempt) requestCode(identity *termv1.AccountIdentity, purpose string) 
 		return a.askHuman(askKinds, agreementURL)
 	}
 
-	release, ok := a.f.admission.lookup.enter()
+	release, ok := a.f.admission.enterLookup(a.app.AppID)
 	if !ok {
 		return retryAt(termv1.Status_STATUS_BOOTSTRAP_ADMIT_FULL, a.f.admission.retryAt(a.now, false))
 	}
@@ -229,7 +229,7 @@ func (a *attempt) signUp(identity *termv1.AccountIdentity) termserver.Outcome {
 	if kit.ValidateAccountPassword(password) != nil {
 		return reject(termv1.Status_STATUS_PASSWORD_REJECTED)
 	}
-	release, ok := a.f.admission.account.enter()
+	release, ok := a.f.admission.enterAccount(a.app.AppID)
 	if !ok {
 		return retryAt(termv1.Status_STATUS_BOOTSTRAP_ADMIT_FULL, a.f.admission.retryAt(a.now, false))
 	}
@@ -244,11 +244,14 @@ func (a *attempt) signUp(identity *termv1.AccountIdentity) termserver.Outcome {
 		return internalError("sign-up could not check a code", err)
 	}
 	var passwordHash string
-	_, err = a.f.admission.hash(a.ctx, func() (bool, error) {
+	_, err = a.f.admission.hashForSource(a.ctx, a.req.Source, func() (bool, error) {
 		var hashErr error
 		passwordHash, hashErr = kit.HashUserPass(password)
 		return true, hashErr
 	})
+	if errors.Is(err, errSourceArgon2Busy) {
+		return retryAt(termv1.Status_STATUS_BOOTSTRAP_ADMIT_FULL, a.f.admission.retryAt(a.now, false))
+	}
 	if err != nil {
 		return internalError("sign-up could not hash the password", err)
 	}
@@ -292,7 +295,7 @@ func (a *attempt) recover(identity *termv1.AccountIdentity) termserver.Outcome {
 	if kit.ValidateAccountPassword(password) != nil {
 		return reject(termv1.Status_STATUS_PASSWORD_REJECTED)
 	}
-	release, ok := a.f.admission.account.enter()
+	release, ok := a.f.admission.enterAccount(a.app.AppID)
 	if !ok {
 		return retryAt(termv1.Status_STATUS_BOOTSTRAP_ADMIT_FULL, a.f.admission.retryAt(a.now, false))
 	}
@@ -312,11 +315,14 @@ func (a *attempt) recover(identity *termv1.AccountIdentity) termserver.Outcome {
 		return a.fail(reject(termv1.Status_STATUS_SHARED_CRED_LOCKED), "shared_credential")
 	}
 	var passwordHash string
-	_, err = a.f.admission.hash(a.ctx, func() (bool, error) {
+	_, err = a.f.admission.hashForSource(a.ctx, a.req.Source, func() (bool, error) {
 		var hashErr error
 		passwordHash, hashErr = kit.HashUserPass(password)
 		return true, hashErr
 	})
+	if errors.Is(err, errSourceArgon2Busy) {
+		return retryAt(termv1.Status_STATUS_BOOTSTRAP_ADMIT_FULL, a.f.admission.retryAt(a.now, false))
+	}
 	if err != nil {
 		return internalError("recovery could not hash the password", err)
 	}

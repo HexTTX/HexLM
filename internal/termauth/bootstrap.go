@@ -113,7 +113,10 @@ func (b *Bootstrap) CheckPassword(ctx context.Context, identity *services.Identi
 		return retryAt(termv1.Status_STATUS_AUTH_THROTTLED, until)
 	}
 	identities := services.NewIdentityService(b.opts.DB).WithContext(ctx)
-	matched, err := b.admission.hash(ctx, func() (bool, error) { return identities.VerifyPassword(identity, password) })
+	matched, err := b.admission.hashForSource(ctx, source, func() (bool, error) { return identities.VerifyPassword(identity, password) })
+	if errors.Is(err, errSourceArgon2Busy) {
+		return retryAt(termv1.Status_STATUS_BOOTSTRAP_ADMIT_FULL, b.admission.retryAt(now, false))
+	}
 	if err != nil {
 		return internalError("password check failed", err)
 	}

@@ -30,7 +30,7 @@ func registerStorePages(r *gin.Engine) {
 	// store's error shape. The bucket refills a request every 100ms.
 	limit := middleware.GlobalRateLimitMiddlewareWithRejection(func(*gin.Context) (time.Duration, int) {
 		return 100 * time.Millisecond, 30
-	}, func(c *gin.Context) string { return "store-page:" + c.ClientIP() }, func(c *gin.Context, _ string) {
+	}, func(c *gin.Context) string { return "store-page:" + kit.NormalizeClientSource(c.ClientIP()) }, func(c *gin.Context, _ string) {
 		api.RespondStoreRateLimited(c, time.Now().Add(time.Second))
 	})
 

@@ -257,7 +257,8 @@ type exchange struct {
 // frame. A body that is not a frame gets 400 and no frame, which tells a prober nothing; every
 // other body gets 200 and a frame whose Status is the outcome.
 func (s *Server) Serve(ctx context.Context, source string, body io.Reader) (int, []byte) {
-	x := &exchange{ctx: ctx, source: source, now: s.now(), limits: s.limits()}
+	normalizedSource := kit.NormalizeClientSource(source)
+	x := &exchange{ctx: ctx, source: normalizedSource, now: s.now(), limits: s.limits()}
 	data, err := io.ReadAll(io.LimitReader(body, int64(x.limits.SizeCap)+1))
 	var tooLarge *http.MaxBytesError
 	if err != nil && !errors.As(err, &tooLarge) {
@@ -280,7 +281,7 @@ func (s *Server) Serve(ctx context.Context, source string, body io.Reader) (int,
 		return http.StatusOK, reject(nonce, x.now, termv1.Status_STATUS_VER_UNSUPPORTED, nil)
 	case err != nil:
 		nonce, _ := frameNonce(data)
-		s.gate.fail(source, x.now, x.limits.SrcGateThreshold)
+		s.gate.fail(x.source, x.now, x.limits.SrcGateThreshold)
 		return http.StatusOK, reject(nonce, x.now, termv1.Status_STATUS_FRAME_MALFORMED, nil)
 	}
 	return http.StatusOK, s.route(x)

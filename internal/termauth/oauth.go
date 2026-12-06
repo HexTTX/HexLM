@@ -42,7 +42,7 @@ func (a *attempt) oauth(identity *termv1.OAuthIdentity) termserver.Outcome {
 		return a.fail(reject(termv1.Status_STATUS_AUTH_FAILED), "mode_closed")
 	}
 	a.log.LoginMethod = issuer
-	release, ok := a.f.admission.lookup.enter()
+	release, ok := a.f.admission.enterLookup(a.app.AppID)
 	if !ok {
 		return retryAt(termv1.Status_STATUS_BOOTSTRAP_ADMIT_FULL, a.f.admission.retryAt(a.now, false))
 	}
@@ -124,7 +124,7 @@ func (a *attempt) oauthFinish(ticket *oauthlogin.Ticket, policy models.SignupPol
 	}
 	a.log.UserID = found.EndUser.EndUserID
 	if found.Entitlement.TrialGrant {
-		releaseTrial, ok := a.f.admission.trial.enter()
+		releaseTrial, ok := a.f.admission.enterTrial(a.app.AppID)
 		if !ok {
 			return retryAt(termv1.Status_STATUS_BOOTSTRAP_ADMIT_FULL, a.f.admission.retryAt(a.now, true))
 		}

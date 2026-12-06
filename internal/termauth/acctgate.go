@@ -53,7 +53,7 @@ func nameSubject(name string) string {
 
 func acctKeys(appID, subject, source string) (account, accountSource string) {
 	account = appID + "\x00" + subject
-	return account, account + "\x00" + source
+	return account, account + "\x00" + kit.NormalizeClientSource(source)
 }
 
 // wait returns when the subject may be tried again, and false when it may be tried now.

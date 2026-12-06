@@ -503,11 +503,18 @@ func TestAFailStreakOfOneSessionReachesTheRiskEngine(t *testing.T) {
 	h := newHarness(t, func(opts *termserver.Options) { opts.Risk = risk })
 	h.limits.AnomalyStreak, h.limits.SrcGateThreshold = 3, 100
 	client := h.open("s1", nil)
-	forged, err := termclient.NewSession("s1", bytes.Repeat([]byte{7}, 32), bytes.Repeat([]byte{8}, 32))
+	session, err := h.store.Get("s1", h.now)
 	require.NoError(t, err)
+	// Signed with the session's real SignKey so the frame passes MAC verification and fails
+	// post-authentication AEAD decryption, attributing the anomaly to the session itself.
+	// Use high sequence numbers so authenticated bad-AEAD probes do not collide with client's seqs.
+	forged, err := termclient.NewSession("s1", bytes.Repeat([]byte{7}, 32), session.SignKey)
+	require.NoError(t, err)
+	forgeSeq := uint64(100)
 	forge := func() {
 		t.Helper()
-		req, err := forged.Daily(h.now, []byte("x"), false)
+		forgeSeq++
+		req, err := forged.DailyAt(h.now, forgeSeq, termclient.NewNonce(), []byte("x"), false)
 		require.NoError(t, err)
 		requireReject(t, h, req, termv1.Status_STATUS_VERIFY_FAILED)
 	}
@@ -545,6 +552,107 @@ func TestAFailStreakOfOneSessionReachesTheRiskEngine(t *testing.T) {
 		requireReject(t, h, req, termv1.Status_STATUS_SESSION_EXPIRED)
 	}
 	require.Len(t, risk.judged(), 2)
+}
+
+func TestUnauthenticatedBadMACFramesNeverAdvanceVictimFailStreak(t *testing.T) {
+	risk := &riskRecorder{}
+	h := newHarness(t, func(opts *termserver.Options) { opts.Risk = risk })
+	h.limits.AnomalyStreak, h.limits.SrcGateThreshold = 3, 10
+	victim := h.open("s1", nil)
+	session, err := h.store.Get("s1", h.now)
+	require.NoError(t, err)
+
+	attacker, err := termclient.NewSession("s1", bytes.Repeat([]byte{7}, 32), bytes.Repeat([]byte{8}, 32))
+	require.NoError(t, err)
+
+	serveFrom := func(src string, req *termclient.Request, want termv1.Status) {
+		t.Helper()
+		status, frame := h.server.Serve(context.Background(), src, bytes.NewReader(req.Frame))
+		require.Equal(t, http.StatusOK, status)
+		res, err := termclient.ReadReject(req, frame)
+		require.NoError(t, err)
+		require.Equal(t, want, res.Status)
+	}
+
+	// Send 15 bad-MAC frames (alternating heartbeat and daily) from attacker-1: the first 10 fail
+	// MAC verification and fill srcGate, and the next 5 are throttled by srcGate.
+	for i := range 15 {
+		var req *termclient.Request
+		if i%2 == 0 {
+			req, err = attacker.Heartbeat(h.now)
+		} else {
+			req, err = attacker.Daily(h.now, []byte("spoof"), false)
+		}
+		require.NoError(t, err)
+		want := termv1.Status_STATUS_VERIFY_FAILED
+		if i >= h.limits.SrcGateThreshold {
+			want = termv1.Status_STATUS_SRC_GATE_THROTTLED
+		}
+		serveFrom("203.0.113.99", req, want)
+	}
+
+	// A second attacker source sending 10 more bad-MAC frames also never penalizes the victim.
+	for i := range 10 {
+		var req *termclient.Request
+		if i%2 == 0 {
+			req, err = attacker.Daily(h.now, []byte("spoof-2"), false)
+		} else {
+			req, err = attacker.Heartbeat(h.now)
+		}
+		require.NoError(t, err)
+		serveFrom("203.0.113.100", req, termv1.Status_STATUS_VERIFY_FAILED)
+	}
+
+	require.Empty(t, risk.judged(), "unauthenticated bad-MAC frames must never trigger victim FailStreak")
+
+	// Confirm the victim's own streak counter stayed at 0: two authenticated bad-AEAD failures
+	// still remain below AnomalyStreak=3, and valid victim traffic works normally.
+	badAEAD, err := termclient.NewSession("s1", bytes.Repeat([]byte{9}, 32), session.SignKey)
+	require.NoError(t, err)
+	for range 2 {
+		req, err := badAEAD.Daily(h.now, []byte("bad-cipher"), false)
+		require.NoError(t, err)
+		requireReject(t, h, req, termv1.Status_STATUS_VERIFY_FAILED)
+	}
+	require.Empty(t, risk.judged())
+	require.Equal(t, termv1.Status_STATUS_SUCCESS, h.heartbeat(victim).Status)
+}
+
+func TestIPv6Slash64AddressesShareSourceGate(t *testing.T) {
+	h := newHarness(t, nil)
+	h.limits.SrcGateThreshold = 3
+	client := h.open("s1", nil)
+	forged, err := termclient.NewSession("s1", bytes.Repeat([]byte{1}, 32), bytes.Repeat([]byte{2}, 32))
+	require.NoError(t, err)
+
+	hosts := []string{"2001:db8:abcd:1::1", "2001:db8:abcd:1::2", "2001:db8:abcd:1::3"}
+	for _, host := range hosts {
+		req, err := forged.Heartbeat(h.now)
+		require.NoError(t, err)
+		status, frame := h.server.Serve(context.Background(), host, bytes.NewReader(req.Frame))
+		require.Equal(t, http.StatusOK, status)
+		res, err := termclient.ReadReject(req, frame)
+		require.NoError(t, err)
+		require.Equal(t, termv1.Status_STATUS_VERIFY_FAILED, res.Status)
+	}
+
+	// A fourth host in the same /64 must see the srcGate block triggered by the first three.
+	blockedReq, err := client.Heartbeat(h.now)
+	require.NoError(t, err)
+	status, frame := h.server.Serve(context.Background(), "2001:db8:abcd:1::ffff", bytes.NewReader(blockedReq.Frame))
+	require.Equal(t, http.StatusOK, status)
+	res, err := termclient.ReadReject(blockedReq, frame)
+	require.NoError(t, err)
+	require.Equal(t, termv1.Status_STATUS_SRC_GATE_THROTTLED, res.Status)
+
+	// A host in a different /64 remains unaffected.
+	otherReq, err := client.Heartbeat(h.now)
+	require.NoError(t, err)
+	status, frame = h.server.Serve(context.Background(), "2001:db8:abcd:2::1", bytes.NewReader(otherReq.Frame))
+	require.Equal(t, http.StatusOK, status)
+	okRes, err := client.ReadHeartbeat(otherReq, frame)
+	require.NoError(t, err)
+	require.Equal(t, termv1.Status_STATUS_SUCCESS, okRes.Status)
 }
 
 func TestDailyRequestsWaitWhenTheReplayCacheIsDown(t *testing.T) {

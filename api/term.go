@@ -5,6 +5,7 @@ import (
 	"sync"
 	"time"
 
+	"hexlm/internal/kit"
 	"hexlm/internal/services"
 	"hexlm/internal/termauth"
 	"hexlm/internal/termops"
@@ -58,7 +59,7 @@ func (requestSink) Daily(_ context.Context, session termsession.Session, now tim
 // answered with a response frame gets 200 and the frame; a body that is not a frame gets 400
 // with an empty body.
 func TermFrame(c *gin.Context) {
-	status, frame := termFrameServer().Serve(c.Request.Context(), c.ClientIP(), c.Request.Body)
+	status, frame := termFrameServer().Serve(c.Request.Context(), kit.NormalizeClientSource(c.ClientIP()), c.Request.Body)
 	if frame == nil {
 		c.Status(status)
 		return

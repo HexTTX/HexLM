@@ -40,6 +40,7 @@ func newSrcGate() *srcGate {
 
 // blocked reports whether source is being dropped and until when.
 func (g *srcGate) blocked(source string, now time.Time) (time.Time, bool) {
+	source = kit.NormalizeClientSource(source)
 	if backend, ok := sharedRedis(); ok {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 		defer cancel()
@@ -63,6 +64,7 @@ func (g *srcGate) fail(source string, now time.Time, threshold int) {
 	if threshold < 1 {
 		return
 	}
+	source = kit.NormalizeClientSource(source)
 	if backend, ok := sharedRedis(); ok {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 		defer cancel()
