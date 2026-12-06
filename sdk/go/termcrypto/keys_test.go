@@ -93,6 +93,15 @@ func TestSecretSizes(t *testing.T) {
 	if _, err := SealReissueNonce(short, nil, nil); err == nil {
 		t.Error("short reissue key accepted")
 	}
+	if _, err := OpenReissueNonce(short, nil, nil); err == nil {
+		t.Error("OpenReissueNonce accepted short reissue key")
+	}
+	if _, err := OpenReissueNonceStrict(short, nil, nil); err == nil {
+		t.Error("OpenReissueNonceStrict accepted short reissue key")
+	}
+	if _, _, err := OpenReissueNonceWithMode(short, nil, nil, true); err == nil {
+		t.Error("OpenReissueNonceWithMode accepted short reissue key")
+	}
 	if _, err := OpenReissueEnvelope(short, nil, nil); err == nil {
 		t.Error("short old reissue key accepted")
 	}
@@ -173,5 +182,65 @@ func TestReissue(t *testing.T) {
 	}
 	if got, err := OpenReissueEnvelope(key, []byte("resp header"), env); err != nil || string(got) != "material" {
 		t.Fatalf("envelope round trip: %v", err)
+	}
+}
+
+func TestOpenReissueNonceModes(t *testing.T) {
+	key := pattern(0x50, SecretSize)
+	wrongKey := pattern(0x51, SecretSize)
+	aad := []byte("boot aad modes")
+	nonce := pattern(0xC0, 16)
+
+	derivedCipher, err := SealReissueNonce(key, aad, nonce)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := OpenReissueNonceStrict(key, aad, derivedCipher); err != nil || !bytes.Equal(got, nonce) {
+		t.Fatalf("strict open derived-IV ciphertext: got %x, err %v", got, err)
+	}
+	for _, allowLegacy := range []bool{true, false} {
+		got, legacy, err := OpenReissueNonceWithMode(key, aad, derivedCipher, allowLegacy)
+		if err != nil || legacy || !bytes.Equal(got, nonce) {
+			t.Fatalf("allowLegacy=%v derived-IV: got %x, legacy=%v, err=%v", allowLegacy, got, legacy, err)
+		}
+	}
+
+	// Legacy clients emit a 32-byte ciphertext sealed under the zero IV without an IV prefix.
+	legacyCipher := newGCM(Derive(key, LabelReissueReq, AEADKeySize)).Seal(nil, zeroIV[:], nonce, aad)
+	if len(legacyCipher) != len(nonce)+16 {
+		t.Fatalf("legacy zero-IV ciphertext length: got %d, want %d", len(legacyCipher), len(nonce)+16)
+	}
+	if got, legacy, err := OpenReissueNonceWithMode(key, aad, legacyCipher, true); err != nil || !legacy || !bytes.Equal(got, nonce) {
+		t.Fatalf("allowLegacy=true legacy zero-IV: got %x, legacy=%v, err=%v", got, legacy, err)
+	}
+	if got, legacy, err := OpenReissueNonceWithMode(key, aad, legacyCipher, false); !errors.Is(err, ErrOpen) || legacy || got != nil {
+		t.Fatalf("allowLegacy=false legacy zero-IV: got %x, legacy=%v, err=%v, want ErrOpen", got, legacy, err)
+	}
+	if got, err := OpenReissueNonceStrict(key, aad, legacyCipher); !errors.Is(err, ErrOpen) || got != nil {
+		t.Fatalf("strict legacy zero-IV: got %x, err=%v, want ErrOpen", got, err)
+	}
+
+	corrupted := bytes.Clone(derivedCipher)
+	corrupted[len(corrupted)-1] ^= 0x01
+	cases := map[string]struct {
+		key, aad, ct []byte
+	}{
+		"wrong key on derived":   {key: wrongKey, aad: aad, ct: derivedCipher},
+		"wrong aad on derived":   {key: key, aad: []byte("other aad"), ct: derivedCipher},
+		"wrong key on legacy":    {key: wrongKey, aad: aad, ct: legacyCipher},
+		"wrong aad on legacy":    {key: key, aad: []byte("other aad"), ct: legacyCipher},
+		"flipped derived byte":   {key: key, aad: aad, ct: corrupted},
+		"truncated below iv+tag": {key: key, aad: aad, ct: derivedCipher[:IVSize+15]},
+	}
+	for name, tc := range cases {
+		if _, err := OpenReissueNonceStrict(tc.key, tc.aad, tc.ct); !errors.Is(err, ErrOpen) {
+			t.Errorf("%s (strict): got %v, want ErrOpen", name, err)
+		}
+		for _, allowLegacy := range []bool{true, false} {
+			got, legacy, err := OpenReissueNonceWithMode(tc.key, tc.aad, tc.ct, allowLegacy)
+			if !errors.Is(err, ErrOpen) || legacy || got != nil {
+				t.Errorf("%s (allowLegacy=%v): got %x, legacy=%v, err=%v, want ErrOpen", name, allowLegacy, got, legacy, err)
+			}
+		}
 	}
 }

@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"gopkg.in/yaml.v3"
 )
 
 func TestAdmissionAndBackoffGettersFallBackOutsideTheirBounds(t *testing.T) {
@@ -95,5 +97,71 @@ func TestReissueReplayWindowFallsBackOutsideItsBounds(t *testing.T) {
 		if GetTerminalReissueReplayWindow() != 10*time.Minute {
 			t.Fatalf("window %d does not fall back", invalid)
 		}
+	}
+}
+
+func TestTerminalAllowLegacyZeroIVReissue(t *testing.T) {
+	preserveConfigGlobals(t)
+
+	ConfigData = nil
+	if !GetTerminalAllowLegacyZeroIVReissue() {
+		t.Fatal("nil config must default to allowing legacy zero-IV reissue")
+	}
+
+	ConfigData = DefaultConfig()
+	if ConfigData.TerminalAuth.AllowLegacyZeroIVReissue != nil {
+		t.Fatal("default config should leave allow_legacy_zero_iv_reissue unset")
+	}
+	if !GetTerminalAllowLegacyZeroIVReissue() {
+		t.Fatal("unset allow_legacy_zero_iv_reissue must default to true")
+	}
+
+	allowFalse := false
+	ConfigData.TerminalAuth.AllowLegacyZeroIVReissue = &allowFalse
+	if GetTerminalAllowLegacyZeroIVReissue() {
+		t.Fatal("explicit false must disable legacy zero-IV reissue")
+	}
+
+	allowTrue := true
+	ConfigData.TerminalAuth.AllowLegacyZeroIVReissue = &allowTrue
+	if !GetTerminalAllowLegacyZeroIVReissue() {
+		t.Fatal("explicit true must allow legacy zero-IV reissue")
+	}
+
+	// Verify YAML unmarshaling distinguishes omitted (defaults true) from explicit false.
+	omitted := *DefaultConfig()
+	if err := yaml.Unmarshal([]byte("terminal_auth:\n  miss_floor_ms: 250\n"), &omitted); err != nil {
+		t.Fatalf("unmarshal omitted flag: %v", err)
+	}
+	if omitted.TerminalAuth.AllowLegacyZeroIVReissue != nil {
+		t.Fatal("omitted YAML key must leave pointer nil")
+	}
+	ConfigData = &omitted
+	if !GetTerminalAllowLegacyZeroIVReissue() {
+		t.Fatal("omitted YAML key must default to true")
+	}
+
+	disabled := *DefaultConfig()
+	if err := yaml.Unmarshal([]byte("terminal_auth:\n  allow_legacy_zero_iv_reissue: false\n"), &disabled); err != nil {
+		t.Fatalf("unmarshal false flag: %v", err)
+	}
+	if disabled.TerminalAuth.AllowLegacyZeroIVReissue == nil || *disabled.TerminalAuth.AllowLegacyZeroIVReissue {
+		t.Fatal("YAML false must set pointer to false")
+	}
+	ConfigData = &disabled
+	if GetTerminalAllowLegacyZeroIVReissue() {
+		t.Fatal("YAML false must disable legacy zero-IV reissue")
+	}
+
+	enabled := *DefaultConfig()
+	if err := yaml.Unmarshal([]byte("terminal_auth:\n  allow_legacy_zero_iv_reissue: true\n"), &enabled); err != nil {
+		t.Fatalf("unmarshal true flag: %v", err)
+	}
+	if enabled.TerminalAuth.AllowLegacyZeroIVReissue == nil || !*enabled.TerminalAuth.AllowLegacyZeroIVReissue {
+		t.Fatal("YAML true must set pointer to true")
+	}
+	ConfigData = &enabled
+	if !GetTerminalAllowLegacyZeroIVReissue() {
+		t.Fatal("YAML true must allow legacy zero-IV reissue")
 	}
 }

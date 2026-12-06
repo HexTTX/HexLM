@@ -27,7 +27,8 @@ type AdmissionConfig struct {
 	RetryBaseSeconds int `yaml:"retry_base_seconds"`
 }
 
-// TerminalAuthConfig holds the password backoff of first authentication.
+// TerminalAuthConfig holds terminal authentication settings such as first-auth password backoff
+// and protocol migration flags.
 type TerminalAuthConfig struct {
 	// Wrong passwords are counted per account and source and per account within
 	// BackoffWindowSeconds. Past a threshold every further failure doubles a delay that starts at
@@ -43,6 +44,10 @@ type TerminalAuthConfig struct {
 	// AuthWindowSeconds is how long a third-party sign-in ticket lives: long enough to take out a
 	// phone and scan, short enough that a code left on screen is not photographed and used.
 	AuthWindowSeconds int `yaml:"auth_window_seconds"`
+	// AllowLegacyZeroIVReissue controls whether session rebuilds still accept legacy 32-byte
+	// zero-IV nonce ciphertexts. Left nil (omitted in YAML), it defaults to true during the
+	// telemetry migration window; set explicitly to false to sunset legacy clients.
+	AllowLegacyZeroIVReissue *bool `yaml:"allow_legacy_zero_iv_reissue"`
 }
 
 // Bootstrap defaults and bounds. A configured value outside its bounds uses the default.
@@ -150,6 +155,16 @@ func GetPasswordBackoff() PasswordBackoff {
 // GetAuthWindow returns how long a third-party sign-in ticket lives.
 func GetAuthWindow() time.Duration {
 	return time.Duration(boundedInt(terminalAuth().AuthWindowSeconds, DefaultAuthWindowSeconds, minAuthWindowSeconds, maxAuthWindowSeconds)) * time.Second
+}
+
+// GetTerminalAllowLegacyZeroIVReissue reports whether session rebuilds still accept legacy
+// 32-byte zero-IV nonce ciphertexts. Omitting the field defaults to true so operators can monitor
+// legacy hits before turning fallback support off.
+func GetTerminalAllowLegacyZeroIVReissue() bool {
+	if allow := terminalAuth().AllowLegacyZeroIVReissue; allow != nil {
+		return *allow
+	}
+	return true
 }
 
 // Session rebuild replay window bounds, in seconds.

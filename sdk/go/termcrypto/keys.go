@@ -233,20 +233,38 @@ func SealReissueNonce(reissueKey, aad, nonce []byte) ([]byte, error) {
 // OpenReissueNonce decrypts a reissue nonce ciphertext; success proves the sender holds the
 // reissue key. It accepts both iv||ciphertext frames and legacy zero-IV ciphertexts.
 func OpenReissueNonce(reissueKey, aad, ciphertext []byte) ([]byte, error) {
+	nonce, _, err := OpenReissueNonceWithMode(reissueKey, aad, ciphertext, true)
+	return nonce, err
+}
+
+// OpenReissueNonceStrict decrypts a reissue nonce ciphertext using only per-request
+// iv||ciphertext frames, rejecting legacy zero-IV ciphertexts with ErrOpen.
+func OpenReissueNonceStrict(reissueKey, aad, ciphertext []byte) ([]byte, error) {
+	nonce, _, err := OpenReissueNonceWithMode(reissueKey, aad, ciphertext, false)
+	return nonce, err
+}
+
+// OpenReissueNonceWithMode decrypts a reissue nonce ciphertext and reports whether the legacy
+// zero-IV fallback was used. When allowLegacyZeroIV is false, only per-request iv||ciphertext
+// frames are accepted.
+func OpenReissueNonceWithMode(reissueKey, aad, ciphertext []byte, allowLegacyZeroIV bool) (nonce []byte, legacy bool, err error) {
 	if err := checkSecret("reissue key", reissueKey); err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	aead := newGCM(Derive(reissueKey, LabelReissueReq, AEADKeySize))
 	if len(ciphertext) >= IVSize+aead.Overhead() {
 		if out, err := aead.Open(nil, ciphertext[:IVSize], ciphertext[IVSize:], aad); err == nil {
-			return out, nil
+			return out, false, nil
 		}
+	}
+	if !allowLegacyZeroIV {
+		return nil, false, ErrOpen
 	}
 	out, err := aead.Open(nil, zeroIV[:], ciphertext, aad)
 	if err != nil {
-		return nil, ErrOpen
+		return nil, false, ErrOpen
 	}
-	return out, nil
+	return out, true, nil
 }
 
 // SealReissueEnvelope encrypts new session material under the key encryption

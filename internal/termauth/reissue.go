@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"sync/atomic"
 	"time"
 
 	"github.com/HexTTX/HexLM/sdk/go/termcrypto"
@@ -29,6 +30,16 @@ const (
 	reissueClaimPrefix  = "term:reissue:claim:"
 	reissueAnswerPrefix = "term:reissue:answer:"
 )
+
+// legacyZeroIVReissueHits counts session rebuilds authenticated via the legacy zero-IV nonce
+// fallback so operators can confirm zero legacy traffic before disabling it in config.
+var legacyZeroIVReissueHits atomic.Uint64
+
+// LegacyZeroIVReissueHits returns how many reissue requests were accepted through the legacy
+// zero-IV nonce fallback since process startup.
+func LegacyZeroIVReissueHits() uint64 {
+	return legacyZeroIVReissueHits.Load()
+}
 
 // reissueAnswer is the first answer to a session rebuild, kept for the replay window so a resend
 // of the same frame gets it again.
@@ -85,7 +96,7 @@ func (r reissue) Boot(ctx context.Context, req *termserver.BootRequest) termserv
 	var stale *services.StaleReissueKeyError
 	switch {
 	case errors.As(err, &stale):
-		return r.usedKey(ctx, cache, req, stale, aad, &body)
+		return r.usedKey(ctx, cache, req, app, version, stale, aad, &body)
 	case errors.Is(err, services.ErrReissueKeyUnknown), errors.Is(err, services.ErrChainGone):
 		// Revoked, expired, disconnected, or never issued: the terminal authenticates again.
 		return reject(termv1.Status_STATUS_REISSUE_KEY_INVALID)
@@ -95,7 +106,7 @@ func (r reissue) Boot(ctx context.Context, req *termserver.BootRequest) termserv
 	if chain.AppID != app.AppID {
 		return reject(termv1.Status_STATUS_REISSUE_KEY_INVALID)
 	}
-	if !holdsKey(key, aad, &body, req) {
+	if !holdsKey(key, aad, &body, req, app, version) {
 		return reject(termv1.Status_STATUS_VERIFY_FAILED)
 	}
 
@@ -319,10 +330,23 @@ func (r reissue) answer(rb *rebuild, session termsession.Session, issued *servic
 }
 
 // holdsKey reports whether the frame's sealed nonce opens under key and matches the header
-// nonce, which proves the sender holds the key for this very frame.
-func holdsKey(key, aad []byte, body *termv1.ReissueReq, req *termserver.BootRequest) bool {
-	opened, err := termcrypto.OpenReissueNonce(key, aad, body.GetNonceCipher())
-	return err == nil && bytes.Equal(opened, req.Request.Header.Nonce[:])
+// nonce, which proves the sender holds the key for this very frame. Accepted legacy zero-IV
+// requests increment the sunset counter and emit a warning without logging secret material.
+func holdsKey(key, aad []byte, body *termv1.ReissueReq, req *termserver.BootRequest, app *models.App, version *models.Version) bool {
+	opened, legacy, err := termcrypto.OpenReissueNonceWithMode(key, aad, body.GetNonceCipher(), config.GetTerminalAllowLegacyZeroIVReissue())
+	if err != nil || !bytes.Equal(opened, req.Request.Header.Nonce[:]) {
+		return false
+	}
+	if legacy {
+		hits := legacyZeroIVReissueHits.Add(1)
+		if kit.Logger != nil {
+			kit.Logger.Warn("legacy zero-IV reissue request accepted",
+				zap.String("app_id", app.AppID),
+				zap.String("version_id", version.VersionID),
+				zap.Uint64("legacy_hits", hits))
+		}
+	}
+	return true
 }
 
 // remember keeps the answer for at least the configured replay window and twice the request
@@ -347,8 +371,8 @@ func (r reissue) remember(ctx context.Context, cache Cache, keyID, deviceFP stri
 
 // usedKey answers a frame holding a key its chain already turned over. Holding it has to be
 // proven first: a key ID is no secret, and naming one must never end someone else's chain.
-func (r reissue) usedKey(ctx context.Context, cache Cache, req *termserver.BootRequest, stale *services.StaleReissueKeyError, aad []byte, body *termv1.ReissueReq) termserver.Outcome {
-	if !holdsKey(stale.Key, aad, body, req) {
+func (r reissue) usedKey(ctx context.Context, cache Cache, req *termserver.BootRequest, app *models.App, version *models.Version, stale *services.StaleReissueKeyError, aad []byte, body *termv1.ReissueReq) termserver.Outcome {
+	if !holdsKey(stale.Key, aad, body, req, app, version) {
 		return reject(termv1.Status_STATUS_REISSUE_KEY_INVALID)
 	}
 	var stored string

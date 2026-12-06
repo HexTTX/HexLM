@@ -3,6 +3,10 @@ package termauth_test
 import (
 	"bytes"
 	"context"
+	"crypto/aes"
+	"crypto/cipher"
+	"encoding/hex"
+	"fmt"
 	"net/http"
 	"testing"
 	"time"
@@ -10,13 +14,18 @@ import (
 	"github.com/HexTTX/HexLM/sdk/go/termclient"
 	"github.com/HexTTX/HexLM/sdk/go/termcrypto"
 	"github.com/HexTTX/HexLM/sdk/go/termv1"
+	"github.com/HexTTX/HexLM/sdk/go/termwire"
 	"hexlm/config"
 	"hexlm/database/models"
 	"hexlm/internal/kit"
 	"hexlm/internal/services"
+	"hexlm/internal/termauth"
 	"hexlm/internal/termsession"
 
 	"github.com/stretchr/testify/require"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -393,4 +402,125 @@ func TestReissueDeviceBindingAndTenMinutePendingNonceRetry(t *testing.T) {
 	var chain models.ReissueCredential
 	require.NoError(t, h.db.Take(&chain, "chain_id = ?", chainID).Error)
 	require.Nil(t, chain.RevokedAt)
+}
+
+// legacyZeroIVReissue crafts a 32-byte zero-IV reissue frame mimicking older clients while
+// preserving the termclient.Reissue handle so responses still verify against the header and key.
+func legacyZeroIVReissue(t *testing.T, version termclient.Version, keyID string, key []byte, now time.Time) *termclient.Reissue {
+	t.Helper()
+	req, err := termclient.NewReissue(version, keyID, key, now)
+	require.NoError(t, err)
+
+	aad, err := termwire.BootAAD(req.Header.SignedBytes(), version.SoftwareID, version.VersionID)
+	require.NoError(t, err)
+
+	block, err := aes.NewCipher(termcrypto.Derive(key, termcrypto.LabelReissueReq, termcrypto.AEADKeySize))
+	require.NoError(t, err)
+	aead, err := cipher.NewGCM(block)
+	require.NoError(t, err)
+	var zeroIV [termcrypto.IVSize]byte
+	legacyCipher := aead.Seal(nil, zeroIV[:], req.Header.Nonce[:], aad)
+	require.Len(t, legacyCipher, 32)
+
+	payload, err := proto.Marshal(&termv1.ReissueReq{
+		SoftwareId:   version.SoftwareID,
+		VersionId:    version.VersionID,
+		ReissueKeyId: keyID,
+		NonceCipher:  legacyCipher,
+	})
+	require.NoError(t, err)
+	req.Frame = termwire.EncodeRequest(&req.Header, payload)
+	return req
+}
+
+func setAllowLegacyZeroIVReissue(t *testing.T, allow *bool) {
+	t.Helper()
+	prev := config.Current()
+	copied := *prev
+	copied.TerminalAuth.AllowLegacyZeroIVReissue = allow
+	config.SetCurrent(&copied)
+	t.Cleanup(func() {
+		config.SetCurrent(prev)
+	})
+}
+
+func TestReissueLegacyZeroIVTelemetryAndSunsetSwitch(t *testing.T) {
+	core, logs := observer.New(zapcore.WarnLevel)
+	prevLogger := kit.Logger
+	kit.Logger = zap.New(core)
+	t.Cleanup(func() { kit.Logger = prevLogger })
+
+	h := newHarness(t, nil)
+	h.createAccount("alice")
+	first := h.mustSignIn(accountIdentity("alice", password, "pc-1"))
+	chainID := h.sessionChain(first.Session.ID)
+
+	// Derived-IV reissue succeeds under the default (nil -> true) policy without tripping legacy telemetry.
+	baseHits := termauth.LegacyZeroIVReissueHits()
+	setAllowLegacyZeroIVReissue(t, nil)
+	require.True(t, config.GetTerminalAllowLegacyZeroIVReissue())
+	res, second := h.rebuild(first)
+	require.Equal(t, termv1.Status_STATUS_SUCCESS, res.Status)
+	require.Equal(t, baseHits, termauth.LegacyZeroIVReissueHits())
+	require.Empty(t, logs.FilterMessage("legacy zero-IV reissue request accepted").All())
+
+	// Hand-crafted 32-byte zero-IV legacy frame succeeds while allow_legacy_zero_iv_reissue is true,
+	// increments the telemetry counter, and logs a structured warning without leaking secrets.
+	allowTrue := true
+	setAllowLegacyZeroIVReissue(t, &allowTrue)
+	h.now = h.now.Add(time.Minute)
+	legacyReq := legacyZeroIVReissue(t, h.wireVersion(), second.ReissueKeyID, second.ReissueKey, h.now)
+	res, third := h.sendReissue(legacyReq)
+	require.Equal(t, termv1.Status_STATUS_SUCCESS, res.Status)
+	require.Equal(t, baseHits+1, termauth.LegacyZeroIVReissueHits())
+
+	warnEntries := logs.FilterMessage("legacy zero-IV reissue request accepted").All()
+	require.Len(t, warnEntries, 1)
+	fields := warnEntries[0].ContextMap()
+	require.Equal(t, h.app.AppID, fields["app_id"])
+	require.Equal(t, h.version.VersionID, fields["version_id"])
+	require.Equal(t, baseHits+1, fields["legacy_hits"])
+	require.Len(t, fields, 3, "warning must only emit non-secret telemetry fields")
+	keyHex := hex.EncodeToString(second.ReissueKey)
+	for _, v := range fields {
+		require.NotContains(t, fmt.Sprint(v), keyHex)
+	}
+
+	// Resending the exact same legacy frame hits the stale-key path: allowed while true and counted.
+	h.now = h.now.Add(10 * time.Second)
+	resentRes, resentBoot := h.sendReissue(legacyReq)
+	require.Equal(t, termv1.Status_STATUS_SUCCESS, resentRes.Status)
+	require.Equal(t, third.Session.ID, resentBoot.Session.ID)
+	require.Equal(t, baseHits+2, termauth.LegacyZeroIVReissueHits())
+	require.Len(t, logs.FilterMessage("legacy zero-IV reissue request accepted").All(), 2)
+
+	// Flipping the sunset switch to false rejects both stale and active legacy zero-IV frames
+	// without incrementing the counter, logging a warning, or revoking/rotating the chain.
+	allowFalse := false
+	setAllowLegacyZeroIVReissue(t, &allowFalse)
+	require.False(t, config.GetTerminalAllowLegacyZeroIVReissue())
+
+	staleRejected, _ := h.sendReissue(legacyReq)
+	require.Equal(t, termv1.Status_STATUS_REISSUE_KEY_INVALID, staleRejected.Status)
+	require.Equal(t, baseHits+2, termauth.LegacyZeroIVReissueHits())
+	require.Len(t, logs.FilterMessage("legacy zero-IV reissue request accepted").All(), 2)
+
+	h.now = h.now.Add(time.Minute)
+	activeLegacyReq := legacyZeroIVReissue(t, h.wireVersion(), third.ReissueKeyID, third.ReissueKey, h.now)
+	rejectedRes, _ := h.sendReissue(activeLegacyReq)
+	require.Equal(t, termv1.Status_STATUS_VERIFY_FAILED, rejectedRes.Status)
+	require.Equal(t, baseHits+2, termauth.LegacyZeroIVReissueHits())
+	require.Len(t, logs.FilterMessage("legacy zero-IV reissue request accepted").All(), 2)
+
+	var chain models.ReissueCredential
+	require.NoError(t, h.db.Take(&chain, "chain_id = ?", chainID).Error)
+	require.Nil(t, chain.RevokedAt)
+	require.Equal(t, third.ReissueKeyID, chain.ReissueKeyID, "rejected legacy request must not rotate the key")
+
+	// Derived-IV reissue continues to succeed when legacy zero-IV fallback is disabled.
+	res, fourth := h.rebuild(third)
+	require.Equal(t, termv1.Status_STATUS_SUCCESS, res.Status)
+	require.NotEqual(t, third.ReissueKeyID, fourth.ReissueKeyID)
+	require.Equal(t, baseHits+2, termauth.LegacyZeroIVReissueHits())
+	require.Len(t, logs.FilterMessage("legacy zero-IV reissue request accepted").All(), 2)
 }
