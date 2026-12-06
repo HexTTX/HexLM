@@ -14,6 +14,7 @@
 #include "monocypher-ed25519.h"
 #include "server_fixture.h"
 #include "session/clock.h"
+#include "session/softdog.h"
 #include "test.h"
 #include "util/base64.h"
 #include "util/json.h"
@@ -32,6 +33,7 @@ struct Host {
   std::string chain;
   bool stored = false;
   int saves = 0;
+  std::shared_ptr<hexlm::Dog> dog;
   std::thread worker;
   TestServer* server = nullptr;
   ~Host() {
@@ -41,6 +43,18 @@ struct Host {
 
 void HEXLM_CALL OnEvent(void* user, const char* event_json) {
   static_cast<Host*>(user)->events.Push(event_json);
+}
+
+int HEXLM_CALL DogSign(void* user, const uint8_t* message, size_t length, uint8_t signature[64]) {
+  Host* h = static_cast<Host*>(user);
+  if (!h->dog) return 0;
+  std::string sig;
+  if (!h->dog->Sign(std::string(reinterpret_cast<const char*>(message), length), sig) ||
+      sig.size() != 64) {
+    return 0;
+  }
+  std::memcpy(signature, sig.data(), 64);
+  return 1;
 }
 
 int HEXLM_CALL Load(void* user, uint8_t* buffer, size_t capacity, size_t* length) {
@@ -76,6 +90,7 @@ class Api {
     hexlm_hooks hooks{};
     hooks.user = &host;
     hooks.on_event = OnEvent;
+    if (host.dog) hooks.dog_sign = DogSign;
     if (own_store) {
       hooks.store_load = Load;
       hooks.store_save = Save;
@@ -349,10 +364,30 @@ HEXLM_TEST(CApiSignsInWithDogsAndVerifiesAnUpgrade) {
   const std::string seed(32, '\x42');
   DirGuard dir;
   Host host;
+
+#ifndef HEXLM_ENABLE_SOFTDOG
+  // Release builds gate out soft_dog so callers must supply a host hardware-key callback.
   {
+    hexlm_client* refused = nullptr;
+    char* error_json = nullptr;
+    const std::string soft_extra = R"("soft_dog":{"key_ver":"ed25519","seed":")" +
+                                   hexlm::util::Base64Encode(seed) + "\"}";
+    HEXLM_CHECK(hexlm_create(server.ConfigJson(dir.path, soft_extra).c_str(), nullptr, &refused,
+                             &error_json) == HEXLM_E_INVALID_ARGUMENT);
+    Value err_val;
+    HEXLM_CHECK(refused == nullptr && error_json != nullptr && Value::Parse(error_json, err_val));
+    HEXLM_CHECK(Get(err_val, "code") == "invalid_argument");
+    HEXLM_CHECK(Get(err_val, "detail").find("soft_dog") != std::string::npos);
+    hexlm_free(error_json);
+  }
+#endif
+
+  {
+    HEXLM_REQUIRE(hexlm::NewSoftDog("ed25519", seed, host.dog).ok());
     const std::string extra = R"("platform":"windows","version_code":1,"code_sign_key":")" +
-                              server.code_sign_key + R"(","soft_dog":{"key_ver":"ed25519","seed":")" +
-                              hexlm::util::Base64Encode(seed) + "\"}";
+                              server.code_sign_key + R"(","dog":{"key_ver":")" +
+                              host.dog->KeyVer() + R"(","public_key":")" +
+                              host.dog->PublicKey() + "\"}";
     Api api(server.ConfigJson(dir.path, extra), host);
     HEXLM_REQUIRE(api.ok());
 
@@ -387,7 +422,13 @@ HEXLM_TEST(CApiSignsInWithDogsAndVerifiesAnUpgrade) {
     std::ifstream in(package, std::ios::binary);
     const std::string bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
     HEXLM_CHECK(Sha256Hex(bytes) == Get(published, "sha256"));
-    HEXLM_CHECK(!std::filesystem::exists(dir.path / "package.bin.part"));
+    bool leftover_part = false;
+    for (const auto& entry : std::filesystem::directory_iterator(dir.path)) {
+      if (entry.path().filename().u8string().find(".part") != std::string::npos) {
+        leftover_part = true;
+      }
+    }
+    HEXLM_CHECK(!leftover_part);
 
     // A manifest altered after signing is refused.
     Value tampered = *offer;
@@ -398,11 +439,27 @@ HEXLM_TEST(CApiSignsInWithDogsAndVerifiesAnUpgrade) {
     HEXLM_CHECK(api.Call("verify_release", R"({"offer":)" + tampered.Dump() + "}", out) ==
                 HEXLM_E_RELEASE_REJECTED);
     HEXLM_CHECK(Get(out, "code") == "release_rejected");
+
+    // A build with version_code == 0 must fail closed on verify_release.
+    DirGuard zero_dir;
+    Host zero_host;
+    Api zero_vc(server.ConfigJson(zero_dir.path,
+                                  R"("platform":"windows","version_code":0,"code_sign_key":")" +
+                                      server.code_sign_key + "\""),
+                zero_host);
+    HEXLM_REQUIRE(zero_vc.ok());
+    HEXLM_CHECK(zero_vc.Call("verify_release", R"({"offer":)" + offer_json + "}", out) ==
+                HEXLM_E_INVALID_ARGUMENT);
+    HEXLM_CHECK(Get(out, "code") == "invalid_argument");
   }
 
   // A P-256 dog signs r||s over SHA-256, which the server checks the same way.
   DirGuard p256_dir;
-  Api p256(server.ConfigJson(p256_dir.path, R"("soft_dog":{"key_ver":"p256"})"), host);
+  Host p256_host;
+  HEXLM_REQUIRE(hexlm::NewSoftDog("p256", "", p256_host.dog).ok());
+  const std::string p256_extra = R"("dog":{"key_ver":")" + p256_host.dog->KeyVer() +
+                                 R"(","public_key":")" + p256_host.dog->PublicKey() + "\"}";
+  Api p256(server.ConfigJson(p256_dir.path, p256_extra), p256_host);
   HEXLM_REQUIRE(p256.ok());
   const Value dog = p256.Must("dog");
   const std::string pub = Get(dog, "public_key");

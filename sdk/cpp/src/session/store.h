@@ -41,8 +41,9 @@ struct ChainRecord {
   uint64_t grace_ms = 0;  ///< Offline window the server granted; zero allows no offline use.
   int64_t anchor_ms = 0;  ///< Server time of the last verified response, Unix ms.
   int64_t local_ms = 0;   ///< Local clock at the last check, Unix ms.
-  int64_t offset_ms = 0;  ///< Server time minus local time when the anchor was taken.
-  std::string rights;     ///< Last RightsSnapshot, marshaled; empty when there is none.
+  int64_t offset_ms = 0;     ///< Server time minus local time when the anchor was taken.
+  std::string rights;        ///< Last RightsSnapshot, marshaled; empty when there is none.
+  bool rolled_back = false;  ///< Latched once offline rollback is detected until online bootstrap.
 };
 
 /// The record as JSON, field for field what the Go SDK writes.

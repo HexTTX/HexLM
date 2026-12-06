@@ -3,12 +3,57 @@ package hexlm
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/url"
 	"strings"
 	"time"
 
 	"github.com/HexTTX/HexLM/sdk/go/termv1"
 )
+
+func isHTTPServerURL(serverURL string) bool {
+	return len(serverURL) >= 7 && strings.EqualFold(serverURL[:7], "http://")
+}
+
+func isLoopbackHost(host string) bool {
+	h := strings.ToLower(host)
+	return h == "localhost" || h == "127.0.0.1" || h == "::1"
+}
+
+// validateRejectURL validates URLs carried inside unauthenticated RejectPayload frames so a
+// spoofed refusal cannot hand the host a dangerous scheme or control-character payload.
+func validateRejectURL(raw, serverURL, field string, allowEmpty bool) error {
+	if raw == "" {
+		if allowEmpty {
+			return nil
+		}
+		return fmt.Errorf("hexlm: server rejection carried an empty %s", field)
+	}
+	for i := 0; i < len(raw); i++ {
+		if raw[i] < 0x20 || raw[i] == 0x7f {
+			return fmt.Errorf("hexlm: server rejection %s contains control characters", field)
+		}
+	}
+	parsed, err := url.Parse(raw)
+	if err != nil {
+		return fmt.Errorf("hexlm: server rejection %s is not a valid URL: %w", field, err)
+	}
+	scheme := strings.ToLower(parsed.Scheme)
+	if scheme != "https" && scheme != "http" {
+		return fmt.Errorf("hexlm: server rejection %s uses disallowed scheme %q", field, parsed.Scheme)
+	}
+	if parsed.Host == "" || parsed.User != nil || strings.ContainsRune(parsed.Host, '\\') {
+		return fmt.Errorf("hexlm: server rejection %s has invalid authority", field)
+	}
+	host := parsed.Hostname()
+	if host == "" {
+		return fmt.Errorf("hexlm: server rejection %s has no host", field)
+	}
+	if scheme == "http" && !isLoopbackHost(host) && !isHTTPServerURL(serverURL) {
+		return fmt.Errorf("hexlm: server rejection %s requires https", field)
+	}
+	return nil
+}
 
 // SignInOptions are what any sign-in may add to its identity.
 type SignInOptions struct {
@@ -99,10 +144,18 @@ func (c *Client) requestCode(ctx context.Context, intent termv1.AcctIntent, user
 	}
 	switch refusal.Status {
 	case termv1.Status_STATUS_VERIFY_CODE_SENT:
-		return &CodeSent{RetryAfter: refusal.RetryAfter(), AgreementURL: refusal.Reject.GetAgreementUrl()}, nil
+		agreementURL := refusal.Reject.GetAgreementUrl()
+		if err := validateRejectURL(agreementURL, c.cfg.ServerURL, "agreement_url", true); err != nil {
+			return nil, err
+		}
+		return &CodeSent{RetryAfter: refusal.RetryAfter(), AgreementURL: agreementURL}, nil
 	case termv1.Status_STATUS_HUMAN_CHECK_FAILED:
+		agreementURL := refusal.Reject.GetAgreementUrl()
+		if err := validateRejectURL(agreementURL, c.cfg.ServerURL, "agreement_url", true); err != nil {
+			return nil, err
+		}
 		return nil, &HumanCheck{ID: refusal.Reject.GetHumanId(), Image: refusal.Reject.GetHumanImage(),
-			AccountKinds: refusal.Reject.GetAccountKinds(), AgreementURL: refusal.Reject.GetAgreementUrl()}
+			AccountKinds: refusal.Reject.GetAccountKinds(), AgreementURL: agreementURL}
 	}
 	return nil, err
 }
@@ -211,8 +264,16 @@ func (c *Client) pollOAuth(ctx context.Context, providerID string, h OAuthHandle
 // oauthPrompt builds the provider's authorization link from what 27 carried. The personal
 // providers' addresses are fixed; an enterprise's comes from Config.SSO.
 func (c *Client) oauthPrompt(providerID string, r *termv1.RejectPayload) (OAuthPrompt, error) {
-	prompt := OAuthPrompt{ProviderID: providerID, AgreementURL: r.GetAgreementUrl()}
-	query := url.Values{"redirect_uri": {r.GetRedirectUri()}, "state": {r.GetState()}, "response_type": {"code"}}
+	agreementURL := r.GetAgreementUrl()
+	if err := validateRejectURL(agreementURL, c.cfg.ServerURL, "agreement_url", true); err != nil {
+		return OAuthPrompt{}, err
+	}
+	redirectURI := r.GetRedirectUri()
+	if err := validateRejectURL(redirectURI, c.cfg.ServerURL, "redirect_uri", false); err != nil {
+		return OAuthPrompt{}, err
+	}
+	prompt := OAuthPrompt{ProviderID: providerID, AgreementURL: agreementURL}
+	query := url.Values{"redirect_uri": {redirectURI}, "state": {r.GetState()}, "response_type": {"code"}}
 	var base string
 	switch r.GetIssuer() {
 	case ProviderWechat:

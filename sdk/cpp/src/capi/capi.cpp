@@ -3,6 +3,8 @@
 
 #include <windows.h>
 
+#include <algorithm>
+#include <cstddef>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -12,10 +14,13 @@
 #include <new>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "crypto/primitives.h"
 #include "session/client.h"
+#ifdef HEXLM_ENABLE_SOFTDOG
 #include "session/softdog.h"
+#endif
 #include "util/base64.h"
 #include "util/json.h"
 #include "util/text.h"
@@ -35,6 +40,206 @@ using hexlm::json::Value;
 constexpr int64_t kDefaultTimeoutMs = 60'000;
 // A third-party sign-in waits for a person to scan and confirm.
 constexpr int64_t kDefaultOAuthTimeoutMs = 300'000;
+// Cap in-memory downloads so a misbehaving transfer endpoint cannot exhaust host memory.
+constexpr size_t kMaxInMemoryDownloadBytes = 64u << 20;
+
+void WipeString(std::string& s) {
+  if (!s.empty()) SecureZeroMemory(s.data(), s.size());
+  s.clear();
+}
+
+// Scrubs every string leaf in a mutable JSON value tree before it leaves scope.
+void WipeJsonStrings(Value& v) {
+  if (v.IsString()) {
+    auto& s = const_cast<std::string&>(v.AsString());
+    WipeString(s);
+    return;
+  }
+  if (v.IsArray()) {
+    auto& items = const_cast<std::vector<Value>&>(v.Items());
+    for (Value& item : items) WipeJsonStrings(item);
+    return;
+  }
+  if (v.IsObject()) {
+    auto& members = const_cast<std::vector<std::pair<std::string, Value>>&>(v.Members());
+    for (auto& entry : members) WipeJsonStrings(entry.second);
+  }
+}
+
+struct ScopedStringWipe {
+  std::string& s;
+  ~ScopedStringWipe() { WipeString(s); }
+};
+
+struct ScopedJsonWipe {
+  Value& v;
+  ~ScopedJsonWipe() { WipeJsonStrings(v); }
+};
+
+struct ScopedOptionsWipe {
+  hexlm::SignInOptions& opts;
+  ~ScopedOptionsWipe() { WipeString(opts.rebind_code); }
+};
+
+struct ScopedIdentityWipe {
+  hexlm::pb::IdentityPlain& plain;
+  ~ScopedIdentityWipe() {
+    WipeString(plain.rebind_code);
+    WipeString(plain.inner_nonce);
+    if (plain.account) {
+      WipeString(plain.account->user_pass);
+      WipeString(plain.account->verify_code);
+      WipeString(plain.account->human_proof);
+    }
+    if (plain.one_card) WipeString(plain.one_card->card_number);
+    if (plain.oauth) WipeString(plain.oauth->auth_ticket);
+  }
+};
+
+struct ScopedDailyWipe {
+  hexlm::pb::DailyPlain& plain;
+  ~ScopedDailyWipe() {
+    if (plain.change_pass) {
+      WipeString(plain.change_pass->old_pass);
+      WipeString(plain.change_pass->new_pass);
+    }
+    if (plain.redeem) WipeString(plain.redeem->card_code);
+    if (plain.oauth_unbind) WipeString(plain.oauth_unbind->native_proof);
+    if (plain.cred_store) {
+      for (auto& entry : plain.cred_store->fields) WipeString(entry.second);
+    }
+    if (plain.oauth_bind) WipeString(plain.oauth_bind->auth_ticket);
+  }
+};
+
+struct ScopedDailyResultWipe {
+  hexlm::pb::DailyResult& out;
+  ~ScopedDailyResultWipe() {
+    if (out.cred_fetch) {
+      for (auto& entry : out.cred_fetch->fields) WipeString(entry.second);
+    }
+  }
+};
+
+// Exclusive sibling temp file that renames into place while still holding the handle.
+class ExclusiveTempFile {
+ public:
+  ExclusiveTempFile() = default;
+  ExclusiveTempFile(const ExclusiveTempFile&) = delete;
+  ExclusiveTempFile& operator=(const ExclusiveTempFile&) = delete;
+  ~ExclusiveTempFile() { Abort(); }
+
+  Error Open(const std::filesystem::path& path, const std::string& display_path) {
+    Abort();
+    std::error_code ec;
+    target_ = std::filesystem::absolute(path, ec);
+    if (ec || target_.empty() || target_.filename().empty()) {
+      return Error::Of(ErrorCode::kInvalidArgument, "invalid path " + display_path);
+    }
+    target_.make_preferred();
+    static const wchar_t kHex[] = L"0123456789abcdef";
+    for (int attempt = 0; attempt < 16; attempt++) {
+      uint8_t rnd[8] = {};
+      if (!hexlm::crypto::RandomBytes(rnd, sizeof rnd)) {
+        return Error::Of(ErrorCode::kSystem, "no randomness for " + display_path);
+      }
+      std::wstring name = target_.native() + L".part.";
+      name.reserve(name.size() + sizeof(rnd) * 2);
+      for (uint8_t b : rnd) {
+        name.push_back(kHex[b >> 4]);
+        name.push_back(kHex[b & 15]);
+      }
+      HANDLE h = CreateFileW(name.c_str(), GENERIC_WRITE | DELETE, 0, nullptr, CREATE_NEW,
+                             FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+      if (h != INVALID_HANDLE_VALUE) {
+        handle_ = h;
+        temp_ = std::move(name);
+        return Error{};
+      }
+      const DWORD err = GetLastError();
+      if (err != ERROR_FILE_EXISTS && err != ERROR_ALREADY_EXISTS) {
+        return Error::Of(ErrorCode::kSystem,
+                         "cannot write " + display_path + " (Win32 " + std::to_string(err) + ")");
+      }
+    }
+    return Error::Of(ErrorCode::kSystem, "could not allocate temp file for " + display_path);
+  }
+
+  bool Write(std::string_view piece) {
+    if (handle_ == INVALID_HANDLE_VALUE) return false;
+    const char* ptr = piece.data();
+    size_t remaining = piece.size();
+    while (remaining > 0) {
+      const DWORD chunk = static_cast<DWORD>(std::min<size_t>(remaining, 1u << 20));
+      DWORD wrote = 0;
+      if (!WriteFile(handle_, ptr, chunk, &wrote, nullptr) || wrote == 0) {
+        write_error_ = GetLastError();
+        return false;
+      }
+      ptr += wrote;
+      remaining -= wrote;
+    }
+    return true;
+  }
+
+  DWORD write_error() const { return write_error_; }
+
+  Error Commit(const std::string& display_path) {
+    if (handle_ == INVALID_HANDLE_VALUE) {
+      return Error::Of(ErrorCode::kSystem, "cannot flush " + display_path);
+    }
+    if (!FlushFileBuffers(handle_)) {
+      const DWORD err = GetLastError();
+      Abort();
+      return Error::Of(ErrorCode::kSystem,
+                       "cannot flush " + display_path + " (Win32 " + std::to_string(err) + ")");
+    }
+    const std::wstring dest_name = target_.native();
+    const DWORD name_bytes = static_cast<DWORD>(dest_name.size() * sizeof(wchar_t));
+    const size_t info_size =
+        std::max<size_t>(sizeof(FILE_RENAME_INFO),
+                         offsetof(FILE_RENAME_INFO, FileName) + static_cast<size_t>(name_bytes) +
+                             sizeof(wchar_t));
+    std::vector<uint8_t> rename_buf(info_size, 0);
+    auto* rename_info = reinterpret_cast<FILE_RENAME_INFO*>(rename_buf.data());
+    rename_info->ReplaceIfExists = TRUE;
+    rename_info->RootDirectory = nullptr;
+    rename_info->FileNameLength = name_bytes;
+    std::memcpy(rename_info->FileName, dest_name.c_str(), name_bytes);
+    if (!SetFileInformationByHandle(handle_, FileRenameInfo, rename_info,
+                                    static_cast<DWORD>(rename_buf.size()))) {
+      const DWORD err = GetLastError();
+      Abort();
+      return Error::Of(ErrorCode::kSystem,
+                       "placing " + display_path + " failed with " + std::to_string(err));
+    }
+    HANDLE to_close = handle_;
+    handle_ = INVALID_HANDLE_VALUE;
+    temp_.clear();
+    if (!CloseHandle(to_close)) {
+      return Error::Of(ErrorCode::kSystem,
+                       "closing " + display_path + " failed with " + std::to_string(GetLastError()));
+    }
+    return Error{};
+  }
+
+  void Abort() {
+    if (handle_ == INVALID_HANDLE_VALUE) return;
+    FILE_DISPOSITION_INFO disp{TRUE};
+    const bool marked =
+        SetFileInformationByHandle(handle_, FileDispositionInfo, &disp, sizeof disp) != 0;
+    CloseHandle(handle_);
+    handle_ = INVALID_HANDLE_VALUE;
+    if (!marked && !temp_.empty()) DeleteFileW(temp_.c_str());
+    temp_.clear();
+  }
+
+ private:
+  HANDLE handle_ = INVALID_HANDLE_VALUE;
+  std::filesystem::path target_;
+  std::wstring temp_;
+  DWORD write_error_ = 0;
+};
 
 const char* CodeName(ErrorCode code) {
   switch (code) {
@@ -117,7 +322,11 @@ char* Copy(const std::string& text) {
 
 // Hands a result or an error back and returns the call's code.
 int Finish(const Error& err, const Value& result, char** response) {
-  if (response) *response = Copy(err.ok() ? result.Dump() : ErrorJson(err).Dump());
+  if (response) {
+    std::string dumped = err.ok() ? result.Dump() : ErrorJson(err).Dump();
+    ScopedStringWipe wipe_dumped{dumped};
+    *response = Copy(dumped);
+  }
   return ResultCode(err);
 }
 
@@ -173,6 +382,7 @@ class HookStore final : public hexlm::Store {
   Error Load(std::string& data, bool& found) override {
     found = false;
     std::string buffer(4096, '\0');
+    ScopedStringWipe wipe_buf{buffer};
     for (int round = 0; round < 2; round++) {
       size_t length = 0;
       const int rc = hooks_.store_load(hooks_.user, reinterpret_cast<uint8_t*>(buffer.data()),
@@ -185,6 +395,7 @@ class HookStore final : public hexlm::Store {
         found = true;
         return Error{};
       }
+      WipeString(buffer);
       buffer.assign(length, '\0');
     }
     return Error::Of(ErrorCode::kSystem, "the host store keeps changing size");
@@ -237,11 +448,18 @@ Error BuildConfig(const Value& v, const hexlm_hooks& hooks, hexlm::Config& cfg) 
     if (!hooks.dog_sign) return Invalid("a host dog needs hooks->dog_sign");
     cfg.dog = std::make_shared<HookDog>(hooks, Str(*dog, "key_ver"), Str(*dog, "public_key"));
   } else if (const Value* soft = v.Get("soft_dog"); soft && soft->IsObject()) {
+#ifdef HEXLM_ENABLE_SOFTDOG
+    std::string seed_b64 = Str(*soft, "seed");
+    ScopedStringWipe wipe_b64{seed_b64};
     std::string seed;
-    if (!Str(*soft, "seed").empty() && !hexlm::util::Base64Decode(Str(*soft, "seed"), seed)) {
+    ScopedStringWipe wipe_seed{seed};
+    if (!seed_b64.empty() && !hexlm::util::Base64Decode(seed_b64, seed)) {
       return Invalid("soft_dog.seed is not base64");
     }
     if (Error err = hexlm::NewSoftDog(Str(*soft, "key_ver"), seed, cfg.dog); !err.ok()) return err;
+#else
+    return Invalid("soft_dog is disabled in release builds; supply a host dog via hooks->dog_sign");
+#endif
   }
   const bool any_store = hooks.store_load || hooks.store_save || hooks.store_delete;
   if (any_store) {
@@ -376,11 +594,14 @@ Error Dispatch(hexlm_client& h, const std::string& method, const Value& req, Val
 
   if (const auto it = Actions().find(method); it != Actions().end()) {
     Value plain = Value::Object();
+    ScopedJsonWipe wipe_plain{plain};
     plain.Set("action", Value::FromInt(static_cast<int32_t>(it->second.action)));
     plain.Set(it->second.field, req);
     hexlm::pb::DailyPlain daily;
+    ScopedDailyWipe wipe_daily{daily};
     if (!daily.FromJson(plain)) return Invalid("the request does not fit " + method);
     hexlm::pb::DailyResult out;
+    ScopedDailyResultWipe wipe_out{out};
     Error err = c.Act(std::move(daily), it->second.write, Str(req, "op_id"), out, timeout);
     if (err.ok()) result = out.ToJson();
     return err;
@@ -425,17 +646,34 @@ Error Dispatch(hexlm_client& h, const std::string& method, const Value& req, Val
   }
   if (method == "sign_in") {
     hexlm::pb::IdentityPlain identity;
+    ScopedIdentityWipe wipe_identity{identity};
     const Value* id = req.Get("identity");
     if (!id || !identity.FromJson(*id)) return Invalid("identity is not an IdentityPlain");
     return c.SignIn(identity, timeout);
   }
   if (method == "sign_in_account") {
-    return c.SignInAccount(Str(req, "user_name"), Str(req, "password"), Options(req), timeout);
+    std::string password = Str(req, "password");
+    ScopedStringWipe wipe_pw{password};
+    hexlm::SignInOptions opts = Options(req);
+    ScopedOptionsWipe wipe_opts{opts};
+    return c.SignInAccount(Str(req, "user_name"), password, opts, timeout);
   }
-  if (method == "sign_in_card") return c.SignInCard(Str(req, "card"), Options(req), timeout);
-  if (method == "sign_in_dog") return c.SignInDog(Options(req), timeout);
+  if (method == "sign_in_card") {
+    std::string card = Str(req, "card");
+    ScopedStringWipe wipe_card{card};
+    hexlm::SignInOptions opts = Options(req);
+    ScopedOptionsWipe wipe_opts{opts};
+    return c.SignInCard(card, opts, timeout);
+  }
+  if (method == "sign_in_dog") {
+    hexlm::SignInOptions opts = Options(req);
+    ScopedOptionsWipe wipe_opts{opts};
+    return c.SignInDog(opts, timeout);
+  }
   if (method == "sign_in_oauth") {
-    return c.SignInOAuth(Str(req, "provider_id"), Handlers(h.hooks), Options(req), timeout);
+    hexlm::SignInOptions opts = Options(req);
+    ScopedOptionsWipe wipe_opts{opts};
+    return c.SignInOAuth(Str(req, "provider_id"), Handlers(h.hooks), opts, timeout);
   }
   if (method == "bind_oauth") return c.BindOAuth(Str(req, "provider_id"), Handlers(h.hooks), timeout);
   if (method == "request_sign_up_code" || method == "request_recover_code") {
@@ -449,12 +687,22 @@ Error Dispatch(hexlm_client& h, const std::string& method, const Value& req, Val
     return err;
   }
   if (method == "sign_up") {
-    return c.SignUp(Str(req, "user_name"), Str(req, "code"), Str(req, "password"), Options(req),
-                    timeout);
+    std::string code = Str(req, "code");
+    ScopedStringWipe wipe_code{code};
+    std::string password = Str(req, "password");
+    ScopedStringWipe wipe_pw{password};
+    hexlm::SignInOptions opts = Options(req);
+    ScopedOptionsWipe wipe_opts{opts};
+    return c.SignUp(Str(req, "user_name"), code, password, opts, timeout);
   }
   if (method == "recover") {
-    return c.Recover(Str(req, "user_name"), Str(req, "code"), Str(req, "password"), Options(req),
-                     timeout);
+    std::string code = Str(req, "code");
+    ScopedStringWipe wipe_code{code};
+    std::string password = Str(req, "password");
+    ScopedStringWipe wipe_pw{password};
+    hexlm::SignInOptions opts = Options(req);
+    ScopedOptionsWipe wipe_opts{opts};
+    return c.Recover(Str(req, "user_name"), code, password, opts, timeout);
   }
   if (method == "track") {
     hexlm::Event e;
@@ -481,55 +729,49 @@ Error Dispatch(hexlm_client& h, const std::string& method, const Value& req, Val
   if (method == "download") {
     const std::string path = Str(req, "path");
     std::string data;
-    std::filesystem::path target;
-    std::filesystem::path temp;
-    std::ofstream file;
+    ScopedStringWipe wipe_data{data};
+    ExclusiveTempFile temp_file;
     if (!path.empty()) {
-      target = std::filesystem::path(hexlm::util::Widen(path));
-      uint8_t suffix[8] = {};
-      hexlm::crypto::RandomBytes(suffix, sizeof suffix);
-      static const char kHex[] = "0123456789abcdef";
-      std::wstring part = L".part.";
-      part.reserve(6 + sizeof(suffix) * 2);
-      for (uint8_t b : suffix) {
-        part.push_back(static_cast<wchar_t>(kHex[b >> 4]));
-        part.push_back(static_cast<wchar_t>(kHex[b & 15]));
+      if (Error open_err = temp_file.Open(std::filesystem::path(hexlm::util::Widen(path)), path);
+          !open_err.ok()) {
+        return open_err;
       }
-      temp = std::filesystem::path(target.native() + part);
-      file.open(temp, std::ios::binary | std::ios::trunc);
-      if (!file) return Error::Of(ErrorCode::kSystem, "cannot write " + path);
     }
+    bool too_large = false;
     int64_t written = 0;
     Error err = c.Download(Str(req, "key"), [&](std::string_view piece) {
       if (path.empty()) {
+        if (piece.size() > kMaxInMemoryDownloadBytes - data.size()) {
+          too_large = true;
+          return false;
+        }
         data.append(piece);
         return true;
       }
-      file.write(piece.data(), static_cast<std::streamsize>(piece.size()));
-      return static_cast<bool>(file);
+      return temp_file.Write(piece);
     }, written, timeout);
-    if (!path.empty()) {
-      file.flush();
-      file.close();
-      const bool write_failed = file.fail();
-      std::error_code ec;
-      if (!err.ok()) {
-        std::filesystem::remove(temp, ec);
-        return err;
+    if (path.empty()) {
+      if (too_large) {
+        return Error::Of(ErrorCode::kNetwork, "in-memory download exceeds the 64 MiB limit");
       }
-      if (write_failed) {
-        std::filesystem::remove(temp, ec);
-        return Error::Of(ErrorCode::kSystem, "cannot flush " + path);
-      }
-      if (!MoveFileExW(temp.c_str(), target.c_str(), MOVEFILE_REPLACE_EXISTING)) {
-        std::filesystem::remove(temp, ec);
-        return Error::Of(ErrorCode::kSystem,
-                         "placing " + path + " failed with " + std::to_string(GetLastError()));
-      }
+      if (!err.ok()) return err;
+      result.Set("size", Value::FromInt(written));
+      result.Set("data", Value(hexlm::util::Base64Encode(data)));
+      return Error{};
     }
+    if (temp_file.write_error() != 0) {
+      temp_file.Abort();
+      return Error::Of(ErrorCode::kSystem,
+                       "cannot write " + path + " (Win32 " +
+                           std::to_string(temp_file.write_error()) + ")");
+    }
+    if (!err.ok()) {
+      temp_file.Abort();
+      return err;
+    }
+    if (Error commit_err = temp_file.Commit(path); !commit_err.ok()) return commit_err;
     result.Set("size", Value::FromInt(written));
-    if (path.empty()) result.Set("data", Value(hexlm::util::Base64Encode(data)));
-    return err;
+    return Error{};
   }
   if (method == "verify_release" || method == "download_release") {
     hexlm::pb::ReleaseOffer offer;
@@ -562,6 +804,7 @@ HEXLM_API int HEXLM_CALL hexlm_create(const char* config_json, const hexlm_hooks
   try {
     if (!out || !config_json) return Finish(Invalid("config_json and out are required"), {}, error_json);
     Value config;
+    ScopedJsonWipe wipe_config{config};
     if (!Value::Parse(config_json, config)) {
       return Finish(Invalid("config_json is not JSON"), {}, error_json);
     }
@@ -587,11 +830,13 @@ HEXLM_API int HEXLM_CALL hexlm_call(hexlm_client* client, const char* method,
   try {
     if (!client || !method) return Finish(Invalid("client and method are required"), {}, response);
     Value request = Value::Object();
+    ScopedJsonWipe wipe_request{request};
     if (request_json && !Value::Parse(request_json, request)) {
       return Finish(Invalid("request_json is not JSON"), {}, response);
     }
     if (!request.IsObject()) return Finish(Invalid("request_json is not an object"), {}, response);
     Value result;
+    ScopedJsonWipe wipe_result{result};
     const Error err = Dispatch(*client, method, request, result);
     return Finish(err, result, response);
   } catch (...) {
@@ -606,6 +851,9 @@ HEXLM_API void HEXLM_CALL hexlm_destroy(hexlm_client* client) {
   }
 }
 
-HEXLM_API void HEXLM_CALL hexlm_free(char* text) { delete[] text; }
+HEXLM_API void HEXLM_CALL hexlm_free(char* text) {
+  if (text) SecureZeroMemory(text, std::strlen(text));
+  delete[] text;
+}
 
 }

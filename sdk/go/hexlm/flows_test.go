@@ -9,17 +9,21 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/HexTTX/HexLM/sdk/go/codesign"
+	"github.com/HexTTX/HexLM/sdk/go/termclient"
 	"github.com/HexTTX/HexLM/sdk/go/termv1"
+	"github.com/HexTTX/HexLM/sdk/go/termwire"
 )
 
 func ctxFor(t *testing.T) context.Context {
@@ -333,5 +337,182 @@ func TestReleasesAreCheckedBeforeTheyAreOffered(t *testing.T) {
 	}
 	if _, err := os.Stat(bad + ".part"); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal("a partial download was left on disk")
+	}
+	entries, err := os.ReadDir(filepath.Dir(bad))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range entries {
+		if strings.Contains(entry.Name(), ".part") {
+			t.Fatalf("leftover partial download file %q", entry.Name())
+		}
+	}
+
+	// VersionCode <= 0 must fail closed instead of accepting any historical signed manifest.
+	for _, badVC := range []int64{0, -5} {
+		badCfg := newTestConfig(t, s)
+		badCfg.CodeSignKey = cfg.CodeSignKey
+		badCfg.Platform = "windows"
+		badCfg.VersionCode = badVC
+		badClient := mustClient(t, badCfg)
+		if _, err := badClient.VerifyRelease(offer(nil)); !errors.Is(err, ErrInvalidConfig) {
+			t.Fatalf("VersionCode=%d got %v, want ErrInvalidConfig", badVC, err)
+		}
+	}
+}
+
+func TestRejectPayloadURLValidation(t *testing.T) {
+	s := newFakeServer(t)
+	cfg := newTestConfig(t, s)
+	c := mustClient(t, cfg)
+	ctx := ctxFor(t)
+
+	// Validate safe/unsafe URL rules directly with an https ServerURL as in production.
+	const httpsServer = "https://lm.example.com"
+	for _, bad := range []string{
+		"javascript:alert(1)",
+		"file:///C:/Windows/calc.exe",
+		"http://evil.example.com/terms",
+		"https://example.com/terms\r\nX-Inject: 1",
+		"https://example.com/terms\x00x",
+		"https://user@example.com/terms",
+		"https://example.com\\evil/terms",
+	} {
+		if err := validateRejectURL(bad, httpsServer, "agreement_url", true); err == nil {
+			t.Errorf("expected %q to be rejected under https ServerURL", bad)
+		}
+	}
+	for _, okURL := range []string{
+		"",
+		"https://example.com/terms",
+		"http://127.0.0.1:8080/terms",
+		"http://localhost:8080/terms",
+		"http://[::1]:8080/terms",
+	} {
+		if err := validateRejectURL(okURL, httpsServer, "agreement_url", true); err != nil {
+			t.Errorf("expected %q to be accepted: %v", okURL, err)
+		}
+	}
+	if err := validateRejectURL("", httpsServer, "redirect_uri", false); err == nil {
+		t.Fatal("expected empty redirect_uri to be rejected")
+	}
+
+	// End-to-end through requestCode and SignInOAuth against fakeServer.
+	s.refuse(termwire.KindFirstAuth, termv1.Status_STATUS_HUMAN_CHECK_FAILED, &termv1.RejectPayload{
+		HumanId: "q1", AgreementUrl: "javascript:alert(1)",
+	})
+	if _, err := c.RequestSignUpCode(ctx, "u@example.com", HumanAnswer{}); err == nil || strings.Contains(err.Error(), "picture check") {
+		t.Fatalf("unsafe human-check agreement_url was not rejected: %v", err)
+	}
+
+	s.refuse(termwire.KindFirstAuth, termv1.Status_STATUS_VERIFY_CODE_SENT, &termv1.RejectPayload{
+		AgreementUrl: "file:///C:/Windows/calc.exe",
+	})
+	if _, err := c.RequestSignUpCode(ctx, "u@example.com", HumanAnswer{ID: "q1", Text: "right"}); err == nil {
+		t.Fatal("unsafe verify-code agreement_url was not rejected")
+	}
+
+	s.refuse(termwire.KindFirstAuth, termv1.Status_STATUS_AUTH_PENDING, &termv1.RejectPayload{
+		Issuer: ProviderWechat, AppId: "app-1", AuthTicket: "t-1", State: "s-1",
+		RedirectUri: "javascript:alert(1)",
+	})
+	shown := false
+	err := c.SignInOAuth(ctx, ProviderWechat, OAuthHandlers{
+		Show: func(OAuthPrompt) { shown = true },
+	}, SignInOptions{})
+	if err == nil || shown {
+		t.Fatalf("unsafe redirect_uri was not rejected: err=%v shown=%v", err, shown)
+	}
+}
+
+func TestDownloadAndTermClientPostEnforceMemoryBounds(t *testing.T) {
+	// Verify copyBounded stops cleanly at the configured limit without writing extra bytes.
+	var small bytes.Buffer
+	n, err := copyBounded(&small, bytes.NewReader([]byte("abcdef")), 4)
+	if !errors.Is(err, ErrResponseTooLarge) || n != 4 || small.Len() != 4 {
+		t.Fatalf("copyBounded over limit: n=%d len=%d err=%v", n, small.Len(), err)
+	}
+
+	// Verify Download enforces the 64 MiB cap on a streaming oversized response.
+	bigServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		chunk := make([]byte, 32*1024)
+		remaining := int64(maxDownloadBytes) + 1
+		for remaining > 0 {
+			n := int64(len(chunk))
+			if remaining < n {
+				n = remaining
+			}
+			if _, err := w.Write(chunk[:n]); err != nil {
+				return
+			}
+			remaining -= n
+		}
+	}))
+	t.Cleanup(bigServer.Close)
+	s := newFakeServer(t)
+	c := mustClient(t, newTestConfig(t, s))
+	ctx := ctxFor(t)
+	if err := c.SignInAccount(ctx, "big-dl", "pass", SignInOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	resp, err := c.transfer(ctx, http.MethodGet, bigServer.URL+"/huge", nil, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	written, err := copyBounded(io.Discard, resp.Body, maxDownloadBytes)
+	if !errors.Is(err, ErrResponseTooLarge) || written != maxDownloadBytes {
+		t.Fatalf("oversized download: written=%d err=%v", written, err)
+	}
+
+	// Verify termclient.Post rejects terminal frame responses larger than 4 MiB.
+	hugeFrame := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		chunk := make([]byte, 64*1024)
+		for range (4<<20)/(64*1024) + 1 {
+			if _, err := w.Write(chunk); err != nil {
+				return
+			}
+		}
+	}))
+	t.Cleanup(hugeFrame.Close)
+	_, _, err = termclient.Post(ctx, hugeFrame.Client(), hugeFrame.URL, []byte("HLMX"))
+	if !errors.Is(err, termclient.ErrResponseTooLarge) {
+		t.Fatalf("oversized frame response got %v, want termclient.ErrResponseTooLarge", err)
+	}
+}
+
+func TestFileStoreAtomicSaveAndDefaultDirIgnoresEnv(t *testing.T) {
+	dir := t.TempDir()
+	store := newFileStore(dir, "Hex-5d6e-7f80")
+	if err := store.Save([]byte("first-chain")); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Save([]byte("second-chain")); err != nil {
+		t.Fatal(err)
+	}
+	got, err := store.Load()
+	if err != nil || string(got) != "second-chain" {
+		t.Fatalf("load got %q %v", string(got), err)
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range entries {
+		if strings.Contains(entry.Name(), ".tmp") {
+			t.Fatalf("leftover temp file %q", entry.Name())
+		}
+	}
+
+	if runtime.GOOS == "windows" {
+		poison := filepath.Join(t.TempDir(), "poison-localappdata")
+		t.Setenv("LOCALAPPDATA", poison)
+		resolved, err := defaultDir("Hex-5d6e-7f80")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(strings.ToLower(resolved), strings.ToLower(poison)) {
+			t.Fatalf("defaultDir trusted LOCALAPPDATA env override: %s", resolved)
+		}
 	}
 }

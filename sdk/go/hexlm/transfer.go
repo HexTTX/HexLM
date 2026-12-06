@@ -18,7 +18,13 @@ import (
 )
 
 // transferTimeout bounds one file transfer, upload or download.
-const transferTimeout = 5 * time.Minute
+const (
+	transferTimeout  = 5 * time.Minute
+	maxDownloadBytes = 64 << 20
+)
+
+// ErrResponseTooLarge is returned when a hosted download exceeds the SDK size cap.
+var ErrResponseTooLarge = errors.New("hexlm: download exceeds maximum size")
 
 // TransferError is a hosted file transfer the server refused at the transfer endpoint.
 type TransferError struct {
@@ -86,6 +92,22 @@ func (c *Client) Upload(ctx context.Context, key string, body io.Reader, size in
 	return resp.Body.Close()
 }
 
+func copyBounded(w io.Writer, r io.Reader, limit int64) (int64, error) {
+	n, err := io.Copy(w, io.LimitReader(r, limit))
+	if err != nil {
+		return n, err
+	}
+	var extra [1]byte
+	more, err := r.Read(extra[:])
+	if more > 0 {
+		return n, fmt.Errorf("%w (%d bytes)", ErrResponseTooLarge, limit)
+	}
+	if err != nil && !errors.Is(err, io.EOF) {
+		return n, err
+	}
+	return n, nil
+}
+
 // Download writes the hosted file under key to w and returns how many bytes it wrote.
 func (c *Client) Download(ctx context.Context, key string, w io.Writer) (int64, error) {
 	ctx, cancel := context.WithTimeout(ctx, transferTimeout)
@@ -99,13 +121,15 @@ func (c *Client) Download(ctx context.Context, key string, w io.Writer) (int64, 
 		return 0, err
 	}
 	defer func() { _ = resp.Body.Close() }()
-	return io.Copy(w, resp.Body)
+	return copyBounded(w, resp.Body, maxDownloadBytes)
 }
 
 // Errors of upgrade checks.
 var (
 	// ErrNoCodeSignKey means the build carries no code signing key, so no upgrade can be trusted.
 	ErrNoCodeSignKey = errors.New("hexlm: Config.CodeSignKey is not set")
+	// ErrInvalidConfig means required upgrade configuration (such as a positive VersionCode) is missing.
+	ErrInvalidConfig = errors.New("hexlm: Config.VersionCode must be positive")
 	// ErrReleaseRejected is an upgrade whose manifest fails a check; it must not be installed.
 	ErrReleaseRejected = errors.New("hexlm: the upgrade does not pass its checks")
 )
@@ -125,6 +149,9 @@ type Release struct {
 func (c *Client) VerifyRelease(offer *termv1.ReleaseOffer) (*Release, error) {
 	if c.cfg.CodeSignKey == "" {
 		return nil, ErrNoCodeSignKey
+	}
+	if c.cfg.VersionCode <= 0 {
+		return nil, ErrInvalidConfig
 	}
 	key, err := codesign.ParsePublicKey(c.cfg.CodeSignKey)
 	if err != nil {
@@ -163,13 +190,21 @@ func (c *Client) DownloadRelease(ctx context.Context, release *Release, path str
 		return err
 	}
 	defer func() { _ = resp.Body.Close() }()
-	temp := path + ".part"
-	file, err := os.OpenFile(temp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
+	file, temp, err := createExclusiveTemp(path + ".part.")
 	if err != nil {
 		return err
 	}
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = os.Remove(temp)
+		}
+	}()
 	digest := sha256.New()
 	written, err := io.Copy(io.MultiWriter(file, digest), io.LimitReader(resp.Body, release.Manifest.SizeBytes+1))
+	if err == nil {
+		err = file.Sync()
+	}
 	if closeErr := file.Close(); err == nil {
 		err = closeErr
 	}
@@ -177,8 +212,11 @@ func (c *Client) DownloadRelease(ctx context.Context, release *Release, path str
 		err = fmt.Errorf("%w: the package differs from its manifest", ErrReleaseRejected)
 	}
 	if err != nil {
-		_ = os.Remove(temp)
 		return err
 	}
-	return os.Rename(temp, path)
+	if err := os.Rename(temp, path); err != nil {
+		return err
+	}
+	cleanup = false
+	return nil
 }

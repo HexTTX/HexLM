@@ -25,6 +25,9 @@ import (
 // ContentType is the media type of request and response bodies on POST /term.
 const ContentType = "application/x-hexlm-frame"
 
+// maxFrameRespBytes caps a single terminal frame response read from POST /term.
+const maxFrameRespBytes = 4 << 20
+
 // Errors from checking a response.
 var (
 	// ErrNonceEcho is a response that does not echo the nonce of the request it answers: an old
@@ -32,6 +35,8 @@ var (
 	ErrNonceEcho = errors.New("termclient: response does not echo the request nonce")
 	// ErrResponseMAC is a successful response whose MAC does not verify.
 	ErrResponseMAC = errors.New("termclient: response MAC does not verify")
+	// ErrResponseTooLarge is returned when POST /term sends more than maxFrameRespBytes.
+	ErrResponseTooLarge = errors.New("termclient: response frame exceeds maximum size")
 )
 
 // Session is a terminal session as the client holds it after a bootstrap.
@@ -145,6 +150,7 @@ func (s *Session) Act(now time.Time, plain *termv1.DailyPlain) (*Request, error)
 	if err != nil {
 		return nil, err
 	}
+	defer clear(raw)
 	return s.Daily(now, raw, false)
 }
 
@@ -250,6 +256,12 @@ func Post(ctx context.Context, client *http.Client, baseURL string, frame []byte
 		return 0, nil, err
 	}
 	defer func() { _ = response.Body.Close() }()
-	body, err := io.ReadAll(response.Body)
-	return response.StatusCode, body, err
+	body, err := io.ReadAll(io.LimitReader(response.Body, maxFrameRespBytes+1))
+	if err != nil {
+		return response.StatusCode, nil, err
+	}
+	if int64(len(body)) > maxFrameRespBytes {
+		return response.StatusCode, nil, fmt.Errorf("%w (%d bytes)", ErrResponseTooLarge, maxFrameRespBytes)
+	}
+	return response.StatusCode, body, nil
 }

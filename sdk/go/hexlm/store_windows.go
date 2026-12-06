@@ -1,6 +1,8 @@
 package hexlm
 
 import (
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"unsafe"
@@ -8,11 +10,52 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// defaultDir is %LOCALAPPDATA%\HexLM\<software line>.
+const kfFlagDontVerify = 0x00004000
+
+var (
+	folderIDLocalAppData = windows.GUID{
+		Data1: 0xF1B32785,
+		Data2: 0x6FBA,
+		Data3: 0x4FCF,
+		Data4: [8]byte{0x9D, 0x55, 0x7B, 0x8E, 0x7F, 0x15, 0x70, 0x91},
+	}
+	modShell32               = windows.NewLazySystemDLL("shell32.dll")
+	procSHGetKnownFolderPath = modShell32.NewProc("SHGetKnownFolderPath")
+	modOle32                 = windows.NewLazySystemDLL("ole32.dll")
+	procCoTaskMemFree        = modOle32.NewProc("CoTaskMemFree")
+)
+
+func localAppDataDir() (string, error) {
+	var rawPath *uint16
+	hr, _, _ := procSHGetKnownFolderPath.Call(
+		uintptr(unsafe.Pointer(&folderIDLocalAppData)),
+		uintptr(kfFlagDontVerify),
+		0,
+		uintptr(unsafe.Pointer(&rawPath)),
+	)
+	if hr != 0 || rawPath == nil {
+		if rawPath != nil {
+			_, _, _ = procCoTaskMemFree.Call(uintptr(unsafe.Pointer(rawPath)))
+		}
+		return "", fmt.Errorf("SHGetKnownFolderPath failed with HRESULT 0x%x", hr)
+	}
+	defer func() { _, _, _ = procCoTaskMemFree.Call(uintptr(unsafe.Pointer(rawPath))) }()
+	dir := windows.UTF16PtrToString(rawPath)
+	if dir == "" {
+		return "", errors.New("SHGetKnownFolderPath returned empty path")
+	}
+	return dir, nil
+}
+
+// defaultDir is <LocalAppData>\HexLM\<software line>, resolved via SHGetKnownFolderPath so an
+// untrusted %LOCALAPPDATA% environment variable cannot redirect the chain store.
 func defaultDir(softwareID string) (string, error) {
-	base, err := os.UserCacheDir()
+	base, err := localAppDataDir()
 	if err != nil {
-		return "", err
+		base, err = os.UserCacheDir()
+		if err != nil {
+			return "", err
+		}
 	}
 	return filepath.Join(base, "HexLM", softwareID), nil
 }

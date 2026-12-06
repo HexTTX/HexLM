@@ -105,6 +105,7 @@ func NewHardKeyAuth(version Version, identity *termv1.IdentityPlain, now time.Ti
 	if err != nil {
 		return nil, err
 	}
+	defer clear(raw)
 	aad, err := termwire.BootAAD(header.SignedBytes(), version.SoftwareID, version.VersionID)
 	if err != nil {
 		return nil, err
@@ -199,6 +200,7 @@ func readBoot(req *Request, signPub ed25519.PublicKey, frame []byte, open func(s
 	if err != nil {
 		return nil, nil, err
 	}
+	defer clear(raw)
 	var plain termv1.KeyEnvelopePlain
 	if err := proto.Unmarshal(raw, &plain); err != nil {
 		return nil, nil, err

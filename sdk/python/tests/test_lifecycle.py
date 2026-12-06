@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import ctypes
 import gc
+import hashlib
 import json
+import os
+import tempfile
 import unittest
 import weakref
 from unittest import mock
@@ -144,6 +147,60 @@ class ClientLifecycleTest(unittest.TestCase):
             with self.assertRaises(HexlmError) as caught:
                 client.resume()
             self.assertEqual(caught.exception.code, "closed")
+
+    def test_native_loader_uses_safe_winmode_and_verifies_sha256(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fake_path = os.path.join(tmp, "hexlm.dll")
+            payload = b"hexlm-python-loader-probe"
+            with open(fake_path, "wb") as f:
+                f.write(payload)
+            digest = hashlib.sha256(payload).hexdigest()
+
+            captured: list[tuple[str, int | None]] = []
+
+            class _StubWinDLL:
+                def __init__(self, path: str, winmode: int | None = None) -> None:
+                    captured.append((path, winmode))
+                    self.hexlm_version = mock.Mock()
+                    self.hexlm_create = mock.Mock()
+                    self.hexlm_call = mock.Mock()
+                    self.hexlm_destroy = mock.Mock()
+                    self.hexlm_free = mock.Mock()
+
+            old_dll = _native._dll
+            old_expected = _native._expected_sha256
+            try:
+                _native._dll = None
+                _native.set_expected_sha256(None)
+                with mock.patch.object(_native, "DLL_PATH", fake_path), mock.patch.object(
+                    ctypes, "WinDLL", _StubWinDLL, create=True
+                ):
+                    # Mismatched digest must fail before WinDLL is called.
+                    with self.assertRaises(OSError):
+                        _native.dll(expected_sha256="0" * 64)
+                    self.assertEqual(captured, [])
+                    self.assertIsNone(_native._dll)
+
+                    # Matching digest loads with LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | SYSTEM32.
+                    _native.set_expected_sha256(digest.upper())
+                    _native.dll()
+                    self.assertEqual(
+                        captured,
+                        [
+                            (
+                                fake_path,
+                                _native.LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR
+                                | _native.LOAD_LIBRARY_SEARCH_SYSTEM32,
+                            )
+                        ],
+                    )
+                    self.assertEqual(captured[0][1], 0x00000900)
+
+                with self.assertRaises(ValueError):
+                    _native.set_expected_sha256("not-hex")
+            finally:
+                _native._dll = old_dll
+                _native._expected_sha256 = old_expected
 
 
 if __name__ == "__main__":

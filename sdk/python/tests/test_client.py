@@ -206,11 +206,18 @@ class ClientTest(ServerTestCase):
             self.assertEqual([b.provider_id for b in bindings], ["wechat"])
 
     def test_signs_in_with_dogs_and_verifies_an_upgrade(self) -> None:
+        # Release builds gate out soft_dog so callers must supply a host hardware-key callback.
+        soft_cfg = self.server.config(self.dir)
+        soft_cfg.soft_dog = SoftDog("ed25519", b"\x42" * 32)
+        with self.assertRaises(HexlmError) as caught:
+            HexlmClient(soft_cfg)
+        self.assertEqual(caught.exception.code, "invalid_argument")
+
         config = self.server.config(self.dir)
         config.platform = "windows"
         config.version_code = 1
         config.code_sign_key = self.server.code_sign_key
-        config.soft_dog = SoftDog("ed25519", b"\x42" * 32)
+        config.dog = HostEd25519Dog(b"\x42" * 32)
         with HexlmClient(config) as client:
             # RFC 8032's key for the seed, as Go's ed25519.NewKeyFromSeed makes it.
             dog = client.dog()
@@ -236,7 +243,7 @@ class ClientTest(ServerTestCase):
             client.download_release(offer, package)
             with open(package, "rb") as f:
                 self.assertEqual(hashlib.sha256(f.read()).hexdigest(), published["sha256"])
-            self.assertFalse(os.path.exists(package + ".part"))
+            self.assertFalse(any(".part" in name for name in os.listdir(self.dir)))
 
             # A manifest altered after signing is refused.
             tampered = ReleaseOffer.from_json(offer.to_json())
@@ -245,9 +252,19 @@ class ClientTest(ServerTestCase):
                 client.verify_release(tampered)
             self.assertEqual(caught.exception.code, "release_rejected")
 
+            # version_code == 0 must fail closed on verify_release.
+            zero_cfg = self.server.config(self.path("zero-vc"))
+            zero_cfg.platform = "windows"
+            zero_cfg.version_code = 0
+            zero_cfg.code_sign_key = self.server.code_sign_key
+            with HexlmClient(zero_cfg) as zero_client:
+                with self.assertRaises(HexlmError) as caught:
+                    zero_client.verify_release(offer)
+                self.assertEqual(caught.exception.code, "invalid_argument")
+
         # A P-256 dog signs r||s over SHA-256, which the server checks the same way.
         p256_config = self.server.config(self.path("p256"))
-        p256_config.soft_dog = SoftDog("p256")
+        p256_config.dog = HostP256Dog()
         with HexlmClient(p256_config) as p256:
             key = p256.dog()
             assert key is not None
@@ -366,6 +383,69 @@ class HostP256Dog:
             k >>= 1
         assert result is not None
         return result
+
+
+class HostEd25519Dog:
+    """RFC 8032 Ed25519 key held by the test host without relying on soft_dog."""
+
+    P = (1 << 255) - 19
+    L = (1 << 252) + 27742317777372353535851937790883648493
+    D = (-121665 * pow(121666, P - 2, P)) % P
+    BX = 15112221349535400772501151409588531511454012693041857206046113283949847762202
+    BY = 46316835694926478169428394003475163141307993866256225615783033603165251855960
+    BASE = (BX, BY, 1, (BX * BY) % P)
+
+    def __init__(self, seed: bytes) -> None:
+        h = bytearray(hashlib.sha512(seed).digest())
+        h[0] &= 248
+        h[31] &= 127
+        h[31] |= 64
+        self._scalar = int.from_bytes(h[:32], "little")
+        self._prefix = bytes(h[32:])
+        self._public = self._encode(self._mul(self._scalar, self.BASE))
+        self.key_ver = "ed25519"
+        self.public_key = self._public.hex()
+
+    def sign(self, message: bytes) -> bytes:
+        r = int.from_bytes(hashlib.sha512(self._prefix + message).digest(), "little") % self.L
+        r_bytes = self._encode(self._mul(r, self.BASE))
+        k = int.from_bytes(
+            hashlib.sha512(r_bytes + self._public + message).digest(), "little"
+        ) % self.L
+        s = (r + k * self._scalar) % self.L
+        return r_bytes + s.to_bytes(32, "little")
+
+    @classmethod
+    def _add(cls, p1: tuple[int, int, int, int], p2: tuple[int, int, int, int]) -> tuple[int, int, int, int]:
+        a = ((p1[1] - p1[0]) * (p2[1] - p2[0])) % cls.P
+        b = ((p1[1] + p1[0]) * (p2[1] + p2[0])) % cls.P
+        c = (p1[3] * 2 * cls.D * p2[3]) % cls.P
+        d = (p1[2] * 2 * p2[2]) % cls.P
+        e = (b - a) % cls.P
+        f = (d - c) % cls.P
+        g = (d + c) % cls.P
+        h = (b + a) % cls.P
+        return (e * f) % cls.P, (g * h) % cls.P, (f * g) % cls.P, (e * h) % cls.P
+
+    @classmethod
+    def _mul(cls, k: int, point: tuple[int, int, int, int]) -> tuple[int, int, int, int]:
+        res = (0, 1, 1, 0)
+        addend = point
+        while k:
+            if k & 1:
+                res = cls._add(res, addend)
+            addend = cls._add(addend, addend)
+            k >>= 1
+        return res
+
+    @classmethod
+    def _encode(cls, pt: tuple[int, int, int, int]) -> bytes:
+        zinv = pow(pt[2], cls.P - 2, cls.P)
+        x = (pt[0] * zinv) % cls.P
+        y = (pt[1] * zinv) % cls.P
+        enc = bytearray(y.to_bytes(32, "little"))
+        enc[31] |= (x & 1) << 7
+        return bytes(enc)
 
 
 if __name__ == "__main__":

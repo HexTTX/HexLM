@@ -1,10 +1,14 @@
 #include "session/device.h"
 
 #include <windows.h>
+#include <knownfolders.h>
+#include <objbase.h>
+#include <shlobj.h>
 
 #pragma comment(lib, "advapi32.lib")
+#pragma comment(lib, "ole32.lib")
+#pragma comment(lib, "shell32.lib")
 
-#include <cstdlib>
 #include <fstream>
 #include <iterator>
 #include <system_error>
@@ -62,14 +66,19 @@ Error LocalMachineId(const std::filesystem::path& dir, std::string& out) {
 }
 
 Error DefaultDir(std::string_view software_id, std::filesystem::path& out) {
-  wchar_t* base = nullptr;
-  size_t length = 0;
-  if (_wdupenv_s(&base, &length, L"LOCALAPPDATA") != 0 || !base || !*base) {
-    free(base);
-    return Error::Of(ErrorCode::kSystem, "%LOCALAPPDATA% is not defined");
+  PWSTR known = nullptr;
+  // Query Shell Known Folders instead of %LOCALAPPDATA% so an untrusted environment cannot
+  // redirect the chain store and local device identifier.
+  const HRESULT hr =
+      SHGetKnownFolderPath(FOLDERID_LocalAppData, KF_FLAG_DONT_VERIFY, nullptr, &known);
+  if (FAILED(hr) || !known || !*known) {
+    if (known) CoTaskMemFree(known);
+    return Error::Of(ErrorCode::kSystem,
+                     "SHGetKnownFolderPath(FOLDERID_LocalAppData) failed with " +
+                         std::to_string(hr));
   }
-  out = std::filesystem::path(base) / "HexLM" / util::Widen(ObjectName(software_id));
-  free(base);
+  out = std::filesystem::path(known) / "HexLM" / util::Widen(ObjectName(software_id));
+  CoTaskMemFree(known);
   return Error{};
 }
 

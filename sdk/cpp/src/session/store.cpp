@@ -5,10 +5,14 @@
 
 #pragma comment(lib, "crypt32.lib")
 
+#include <algorithm>
+#include <cstddef>
+#include <cstring>
 #include <fstream>
 #include <iterator>
 #include <system_error>
 #include <utility>
+#include <vector>
 
 #include "crypto/primitives.h"
 #include "util/base64.h"
@@ -72,15 +76,97 @@ class FileStore final : public Store {
     std::error_code ec;
     std::filesystem::create_directories(dir_, ec);
     if (ec) return Error::Of(ErrorCode::kSystem, "cannot create " + dir_.u8string());
-    const std::filesystem::path temp = path_.native() + L".tmp";
-    {
-      std::ofstream out(temp, std::ios::binary | std::ios::trunc);
-      out.write(sealed.data(), static_cast<std::streamsize>(sealed.size()));
-      if (!out.flush()) return Error::Of(ErrorCode::kSystem, "cannot write " + temp.u8string());
+
+    std::filesystem::path target = std::filesystem::absolute(path_, ec);
+    if (ec || target.empty() || target.filename().empty()) {
+      return Error::Of(ErrorCode::kSystem, "invalid chain path " + path_.u8string());
     }
-    if (!MoveFileExW(temp.c_str(), path_.c_str(), MOVEFILE_REPLACE_EXISTING)) {
+    target.make_preferred();
+
+    // Create a uniquely named sibling file with exclusive access and no reparse-point following,
+    // then rename it into place via the open handle to eliminate close-to-rename TOCTOU.
+    HANDLE handle = INVALID_HANDLE_VALUE;
+    std::wstring temp;
+    static const wchar_t kHex[] = L"0123456789abcdef";
+    for (int attempt = 0; attempt < 16; attempt++) {
+      uint8_t rnd[8] = {};
+      if (!crypto::RandomBytes(rnd, sizeof rnd)) {
+        return Error::Of(ErrorCode::kSystem, "no randomness for chain temp file");
+      }
+      temp = target.native() + L".tmp.";
+      temp.reserve(temp.size() + sizeof(rnd) * 2);
+      for (uint8_t b : rnd) {
+        temp.push_back(kHex[b >> 4]);
+        temp.push_back(kHex[b & 15]);
+      }
+      handle = CreateFileW(temp.c_str(), GENERIC_WRITE | DELETE, 0, nullptr, CREATE_NEW,
+                           FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+      if (handle != INVALID_HANDLE_VALUE) break;
+      const DWORD err = GetLastError();
+      if (err != ERROR_FILE_EXISTS && err != ERROR_ALREADY_EXISTS) {
+        return Error::Of(ErrorCode::kSystem,
+                         "creating chain temp file failed with " + std::to_string(err));
+      }
+    }
+    if (handle == INVALID_HANDLE_VALUE) {
+      return Error::Of(ErrorCode::kSystem, "could not allocate chain temp file");
+    }
+
+    auto abort_temp = [&] {
+      if (handle == INVALID_HANDLE_VALUE) return;
+      FILE_DISPOSITION_INFO disp{TRUE};
+      const bool marked =
+          SetFileInformationByHandle(handle, FileDispositionInfo, &disp, sizeof disp) != 0;
+      CloseHandle(handle);
+      handle = INVALID_HANDLE_VALUE;
+      if (!marked) DeleteFileW(temp.c_str());
+    };
+
+    const char* ptr = sealed.data();
+    size_t remaining = sealed.size();
+    while (remaining > 0) {
+      const DWORD chunk = static_cast<DWORD>(std::min<size_t>(remaining, 1u << 20));
+      DWORD written = 0;
+      if (!WriteFile(handle, ptr, chunk, &written, nullptr) || written == 0) {
+        const DWORD err = GetLastError();
+        abort_temp();
+        return Error::Of(ErrorCode::kSystem,
+                         "writing chain temp file failed with " + std::to_string(err));
+      }
+      ptr += written;
+      remaining -= written;
+    }
+    if (!FlushFileBuffers(handle)) {
+      const DWORD err = GetLastError();
+      abort_temp();
       return Error::Of(ErrorCode::kSystem,
-                       "replacing the chain file failed with " + std::to_string(GetLastError()));
+                       "flushing chain temp file failed with " + std::to_string(err));
+    }
+
+    const std::wstring dest_name = target.native();
+    const DWORD name_bytes = static_cast<DWORD>(dest_name.size() * sizeof(wchar_t));
+    const size_t info_size =
+        std::max<size_t>(sizeof(FILE_RENAME_INFO),
+                         offsetof(FILE_RENAME_INFO, FileName) + static_cast<size_t>(name_bytes) +
+                             sizeof(wchar_t));
+    std::vector<uint8_t> rename_buf(info_size, 0);
+    auto* rename_info = reinterpret_cast<FILE_RENAME_INFO*>(rename_buf.data());
+    rename_info->ReplaceIfExists = TRUE;
+    rename_info->RootDirectory = nullptr;
+    rename_info->FileNameLength = name_bytes;
+    std::memcpy(rename_info->FileName, dest_name.c_str(), name_bytes);
+    if (!SetFileInformationByHandle(handle, FileRenameInfo, rename_info,
+                                    static_cast<DWORD>(rename_buf.size()))) {
+      const DWORD err = GetLastError();
+      abort_temp();
+      return Error::Of(ErrorCode::kSystem,
+                       "replacing the chain file failed with " + std::to_string(err));
+    }
+    HANDLE to_close = handle;
+    handle = INVALID_HANDLE_VALUE;
+    if (!CloseHandle(to_close)) {
+      return Error::Of(ErrorCode::kSystem,
+                       "closing the chain file failed with " + std::to_string(GetLastError()));
     }
     return Error{};
   }
@@ -117,6 +203,14 @@ bool ReadString(const json::Value& v, const char* key, std::string& out) {
   return true;
 }
 
+bool ReadBool(const json::Value& v, const char* key, bool& out) {
+  const json::Value* x = v.Get(key);
+  if (!x || x->IsNull()) return true;
+  if (!x->IsBool()) return false;
+  out = x->AsBool();
+  return true;
+}
+
 }
 
 std::unique_ptr<Store> NewFileStore(const std::filesystem::path& dir,
@@ -134,6 +228,7 @@ std::string EncodeChain(const ChainRecord& r) {
   v.Set("local_ms", json::Value::FromInt(r.local_ms));
   v.Set("offset_ms", json::Value::FromInt(r.offset_ms));
   if (!r.rights.empty()) v.Set("rights", json::Value(util::Base64Encode(r.rights)));
+  if (r.rolled_back) v.Set("rolled_back", json::Value(true));
   return v.Dump();
 }
 
@@ -149,7 +244,7 @@ bool DecodeChain(std::string_view text, ChainRecord& out) {
   if (!ReadString(v, "key_id", r.key_id) || !ReadBytes(v, "key", r.key) ||
       !ReadString(v, "kind", r.kind) || !ReadInt(v, "anchor_ms", r.anchor_ms) ||
       !ReadInt(v, "local_ms", r.local_ms) || !ReadInt(v, "offset_ms", r.offset_ms) ||
-      !ReadBytes(v, "rights", r.rights)) {
+      !ReadBytes(v, "rights", r.rights) || !ReadBool(v, "rolled_back", r.rolled_back)) {
     return false;
   }
   out = std::move(r);

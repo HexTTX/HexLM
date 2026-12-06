@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"runtime"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/HexTTX/HexLM/sdk/go/termclient"
@@ -41,18 +40,25 @@ type Client struct {
 	areaMu   sync.RWMutex
 	area     sharedArea
 	areaClosed bool
-	deviceID string
-	jitter   time.Duration
-	offsetMs atomic.Int64 // server time minus local time, from the last response
+	deviceID   string
+	jitter     time.Duration
 
-	mu        sync.Mutex
-	closing   bool
-	closed    bool
-	closeDone chan struct{}
-	gen       uint64              // generation of the shared session this view was built from
-	session   *termclient.Session // nil until a session is adopted
-	heartbeat time.Duration
-	ack       string // message to acknowledge on the next request
+	mu                sync.Mutex
+	closing           bool
+	closed            bool
+	closeDone         chan struct{}
+	gen               uint64              // generation of the shared session this view was built from
+	session           *termclient.Session // nil until a session is adopted
+	heartbeat         time.Duration
+	sessionTTL        time.Duration
+	lastVerifiedMono  time.Time // monotonic timestamp of last cryptographically verified server contact
+	seenBeatMs        int64     // last shared-area beat timestamp already accounted for
+	verifiedOffsetMs  int64     // server minus local ms from the last verified response
+	verifiedSrvTimeMs int64     // exact server Unix ms from the last verified response
+	verifiedLocalMs   int64     // local Unix ms captured alongside verifiedSrvTimeMs
+	skewHintMs        int64     // transient unauthenticated offset hint for retries; never persisted
+	hasSkewHint       bool
+	ack               string // message to acknowledge on the next request
 	shown     map[string]struct{}
 	rights    *termv1.RightsSnapshot
 	release   *termv1.ReleaseOffer
@@ -239,6 +245,10 @@ func (c *Client) Do(ctx context.Context, plain *termv1.DailyPlain) (*termv1.Dail
 		}
 		body, err := c.post(ctx, req.Frame)
 		if err != nil {
+			if c.sessionExpired() {
+				c.expireIfOverdue(gen)
+				return nil, &StatusError{Status: termv1.Status_STATUS_SESSION_EXPIRED}
+			}
 			if isNetwork(err) && try < maxNetworkTries {
 				try++
 				if err := backoff(ctx, try); err != nil {
@@ -439,7 +449,15 @@ func (c *Client) next(ctx context.Context) (*termclient.Session, uint64, uint64,
 			unlock()
 			return nil, 0, 0, err
 		}
-		seq, gen := st.nextSeq(), c.gen
+		c.refreshFromSharedBeatLocked(st, time.Now().UnixMilli())
+		gen := st.generation()
+		if c.sessionExpired() {
+			c.endSessionLocked(st, gen, termv1.Status_STATUS_SESSION_EXPIRED, nil, false)
+			unlock()
+			c.report()
+			return nil, 0, 0, &StatusError{Status: termv1.Status_STATUS_SESSION_EXPIRED}
+		}
+		seq := st.nextSeq()
 		session := c.currentSession()
 		if seq < termcrypto.SeqLimit-seqHeadroom {
 			unlock()
@@ -455,6 +473,18 @@ func (c *Client) next(ctx context.Context) (*termclient.Session, uint64, uint64,
 	return nil, 0, 0, errors.New("hexlm: no sequence numbers left after a rebuild")
 }
 
+// boundedDurationMs converts a millisecond count into a positive time.Duration without int64 wrap.
+func boundedDurationMs(ms uint64, fallback time.Duration) time.Duration {
+	if ms == 0 {
+		return fallback
+	}
+	const maxMs = 100 * 365 * 24 * 3600 * 1000
+	if ms > maxMs {
+		return time.Duration(maxMs) * time.Millisecond
+	}
+	return time.Duration(ms) * time.Millisecond // #nosec G115 -- bounded above
+}
+
 // adoptLocked brings this process's view up to the shared session when its generation moved.
 func (c *Client) adoptLocked(st sharedState) error {
 	if !st.active() {
@@ -466,7 +496,7 @@ func (c *Client) adoptLocked(st sharedState) error {
 	if current {
 		return nil
 	}
-	id, sessionKey, signKey, heartbeatMs, _ := st.session()
+	id, sessionKey, signKey, heartbeatMs, ttlMs := st.session()
 	session, err := termclient.NewSession(id, sessionKey, signKey)
 	clear(sessionKey)
 	clear(signKey)
@@ -483,16 +513,101 @@ func (c *Client) adoptLocked(st sharedState) error {
 			}
 		}
 	}
+	now := time.Now()
+	nowMs := now.UnixMilli()
+	heartbeat := boundedDurationMs(heartbeatMs, termclient.DefaultHeartbeatInterval)
+	sessionTTL := boundedDurationMs(ttlMs, termclient.DefaultSessionTTL)
+	lastBeat := st.lastBeat()
+	verifiedMono := now
+	seenBeat := int64(0)
+	if lastBeat > 0 && nowMs >= lastBeat {
+		seenBeat = lastBeat
+		age := boundedDurationMs(uint64(nowMs-lastBeat), 0) // #nosec G115 -- lastBeat > 0 and nowMs >= lastBeat
+		if age >= sessionTTL {
+			verifiedMono = now.Add(-sessionTTL)
+		} else {
+			verifiedMono = now.Add(-age)
+		}
+	}
 	c.mu.Lock()
 	// Published sessions are immutable because concurrent Do/beat callers may still be signing
 	// with the previous pointer; dropping the reference lets GC reclaim it safely.
 	c.session, c.gen = session, st.generation()
-	c.heartbeat = time.Duration(heartbeatMs) * time.Millisecond // #nosec G115 -- a pace in milliseconds
-	if c.heartbeat <= 0 {
-		c.heartbeat = termclient.DefaultHeartbeatInterval
-	}
+	c.heartbeat = heartbeat
+	c.sessionTTL = sessionTTL
+	c.seenBeatMs = seenBeat
+	c.lastVerifiedMono = verifiedMono
 	c.mu.Unlock()
 	return nil
+}
+
+// refreshFromSharedBeatLocked accounts for a verified heartbeat completed by a sibling instance
+// sharing this session, without trusting wall clocks that stood still or jumped backward.
+func (c *Client) refreshFromSharedBeatLocked(st sharedState, nowMs int64) {
+	last := st.lastBeat()
+	if last <= 0 || nowMs < last {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if last == c.seenBeatMs || c.sessionTTL <= 0 {
+		return
+	}
+	age := boundedDurationMs(uint64(nowMs-last), 0) // #nosec G115 -- last > 0 and nowMs >= last
+	if age >= c.sessionTTL {
+		return
+	}
+	c.seenBeatMs = last
+	c.lastVerifiedMono = time.Now().Add(-age)
+}
+
+func (c *Client) sessionExpired() bool {
+	c.mu.Lock()
+	ttl := c.sessionTTL
+	last := c.lastVerifiedMono
+	c.mu.Unlock()
+	return ttl > 0 && !last.IsZero() && time.Since(last) >= ttl
+}
+
+func (c *Client) remainingTTL() (time.Duration, bool) {
+	c.mu.Lock()
+	ttl := c.sessionTTL
+	last := c.lastVerifiedMono
+	hasSession := c.session != nil
+	c.mu.Unlock()
+	if !hasSession || ttl <= 0 || last.IsZero() {
+		return 0, false
+	}
+	return ttl - time.Since(last), true
+}
+
+func (c *Client) expireIfOverdue(gen uint64) {
+	c.mu.Lock()
+	stopping := c.closing || c.closed
+	ttl := c.sessionTTL
+	last := c.lastVerifiedMono
+	c.mu.Unlock()
+	if stopping || ttl <= 0 || last.IsZero() || time.Since(last) < ttl {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), requestTimeout)
+	defer cancel()
+	st, unlock, err := c.lockArea(ctx)
+	if err != nil {
+		return
+	}
+	if !st.active() || st.generation() != gen {
+		unlock()
+		return
+	}
+	c.refreshFromSharedBeatLocked(st, time.Now().UnixMilli())
+	if !c.sessionExpired() {
+		unlock()
+		return
+	}
+	c.endSessionLocked(st, gen, termv1.Status_STATUS_SESSION_EXPIRED, nil, false)
+	unlock()
+	c.report()
 }
 
 func (c *Client) currentSession() *termclient.Session {
@@ -512,6 +627,8 @@ func (c *Client) rightsMissing() bool {
 func (c *Client) dropSession() {
 	c.mu.Lock()
 	c.session = nil
+	c.lastVerifiedMono = time.Time{}
+	c.seenBeatMs = 0
 	c.mu.Unlock()
 }
 
@@ -718,10 +835,18 @@ func (c *Client) publishLocked(st sharedState, srvTime time.Time, boot *termclie
 		boot.Session.Wipe()
 	}()
 	c.observe(srvTime)
+	c.mu.Lock()
+	anchorMs := c.verifiedSrvTimeMs
+	offsetMs := c.verifiedOffsetMs
+	localMs := c.verifiedLocalMs
+	c.mu.Unlock()
 	now := time.Now()
+	if localMs == 0 {
+		localMs = now.UnixMilli()
+	}
 	record := &chainRecord{
 		KeyID: boot.ReissueKeyID, Key: boot.ReissueKey, Kind: kind, GraceMs: boot.GraceWindowMs,
-		AnchorMs: srvTime.UnixMilli(), OffsetMs: c.offsetMs.Load(), LocalMs: now.UnixMilli(),
+		AnchorMs: anchorMs, OffsetMs: offsetMs, LocalMs: localMs, RolledBack: false,
 	}
 	if boot.Rights != nil {
 		record.Rights, _ = proto.Marshal(boot.Rights)
@@ -845,51 +970,88 @@ func (c *Client) sendEnd(ctx context.Context, session *termclient.Session, seq u
 	_, _ = c.post(ctx, req.Frame)
 }
 
-// now is the local clock moved by the offset the server's clock showed.
+// now is the local clock adjusted by any transient skew hint for retries, or otherwise the last
+// cryptographically verified server offset.
 func (c *Client) now() time.Time {
-	return time.Now().Add(time.Duration(c.offsetMs.Load()) * time.Millisecond)
+	c.mu.Lock()
+	off := c.verifiedOffsetMs
+	if c.hasSkewHint {
+		off = c.skewHintMs
+	}
+	c.mu.Unlock()
+	return time.Now().Add(time.Duration(off) * time.Millisecond)
 }
 
-// observe takes the server time of a verified response: it corrects the clock and moves the
-// offline grace anchor.
+// observe records the server time of a cryptographically verified response: it refreshes the
+// monotonic contact clock, clears any unauthenticated skew hint, and queues an anchor save.
 func (c *Client) observe(srvTime time.Time) {
-	c.calibrate(srvTime)
+	now := time.Now()
+	localMs := now.UnixMilli()
+	srvMs := srvTime.UnixMilli()
 	c.mu.Lock()
-	c.anchorDue = true
+	c.lastVerifiedMono = now
+	c.hasSkewHint = false
+	c.skewHintMs = 0
+	if !srvTime.IsZero() && srvMs > 0 {
+		c.verifiedSrvTimeMs = srvMs
+		c.verifiedLocalMs = localMs
+		c.verifiedOffsetMs = srvMs - localMs
+		c.anchorDue = true
+	}
 	c.mu.Unlock()
 }
 
-// calibrate corrects the clock from a server time. A rejection's time is unauthenticated, so it
-// never moves the grace anchor.
+// calibrate records a temporary offset hint from an unauthenticated rejection for retrying skewed
+// requests and computing RetryAfter waits; it never mutates the verified clock or grace anchor.
 func (c *Client) calibrate(srvTime time.Time) {
-	c.offsetMs.Store(srvTime.UnixMilli() - time.Now().UnixMilli())
+	if srvTime.IsZero() {
+		return
+	}
+	srvMs := srvTime.UnixMilli()
+	if srvMs <= 0 {
+		return
+	}
+	localMs := time.Now().UnixMilli()
+	c.mu.Lock()
+	c.skewHintMs = srvMs - localMs
+	c.hasSkewHint = true
+	c.mu.Unlock()
 }
 
-// saveAnchorsLocked writes the latest server time and snapshot into the stored chain, at most once
-// a minute unless forced, and only for chains that may work offline. It reloads the chain first:
-// another instance may have rotated its key since.
+// saveAnchorsLocked persists the exact verified server timestamp and snapshot into the stored
+// chain, at most once a minute unless forced, and only for hardware-key chains with active grace.
+// It never synthesizes an anchor from the local wall clock.
 func (c *Client) saveAnchorsLocked(force bool) {
 	c.mu.Lock()
 	due := c.anchorDue && (force || time.Since(c.savedAt) >= time.Minute)
+	srvMs := c.verifiedSrvTimeMs
+	offsetMs := c.verifiedOffsetMs
+	localMs := c.verifiedLocalMs
 	rights := c.rights
 	c.mu.Unlock()
-	if !due {
+	if !due || srvMs <= 0 {
 		return
 	}
 	record, err := loadChain(c.store)
-	if err != nil || record == nil || record.GraceMs == 0 {
+	if err != nil || record == nil || record.Kind != kindHardKey || record.GraceMs == 0 || record.RolledBack {
 		return
 	}
-	now := time.Now()
-	record.OffsetMs = c.offsetMs.Load()
-	record.AnchorMs = now.UnixMilli() + record.OffsetMs
-	record.LocalMs = max(record.LocalMs, now.UnixMilli())
+	if srvMs >= record.AnchorMs {
+		record.AnchorMs = srvMs
+		record.OffsetMs = offsetMs
+		if localMs > record.LocalMs {
+			record.LocalMs = localMs
+		}
+	}
 	if rights != nil {
 		record.Rights, _ = proto.Marshal(rights)
 	}
 	if saveChain(c.store, record) == nil {
 		c.mu.Lock()
-		c.anchorDue, c.savedAt = false, now
+		if c.verifiedSrvTimeMs == srvMs {
+			c.anchorDue = false
+		}
+		c.savedAt = time.Now()
 		c.mu.Unlock()
 	}
 }
@@ -999,6 +1161,9 @@ func (c *Client) beatLoop() {
 			interval = termclient.DefaultHeartbeatInterval
 		}
 		wait := interval*9/10 + rand.N(interval/5+1) // #nosec G404 -- pacing, not secrecy
+		if rem, ok := c.remainingTTL(); ok && rem < wait {
+			wait = max(rem, 0)
+		}
 		timer := time.NewTimer(wait)
 		held := false
 	waiting:
@@ -1019,7 +1184,25 @@ func (c *Client) beatLoop() {
 	}
 }
 
-// beat sends one heartbeat unless another instance sent one recently enough.
+// recordSharedBeat publishes the wall-clock timestamp of a verified heartbeat to peer instances
+// and persists pending grace anchors.
+func (c *Client) recordSharedBeat(ctx context.Context, gen uint64, nowMs int64) {
+	st, unlock, err := c.lockArea(ctx)
+	if err != nil {
+		return
+	}
+	if st.active() && st.generation() == gen {
+		st.setLastBeat(nowMs)
+		c.mu.Lock()
+		c.seenBeatMs = nowMs
+		c.mu.Unlock()
+		c.saveAnchorsLocked(false)
+	}
+	unlock()
+}
+
+// beat sends one heartbeat unless another instance sent a verified one recently enough, and
+// terminates the session once monotonic time since last verified contact reaches sessionTTL.
 func (c *Client) beat(ctx context.Context) {
 	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
 	defer cancel()
@@ -1031,44 +1214,79 @@ func (c *Client) beat(ctx context.Context) {
 		unlock()
 		return
 	}
+	nowMs := time.Now().UnixMilli()
+	c.refreshFromSharedBeatLocked(st, nowMs)
+	gen := st.generation()
+	if c.sessionExpired() {
+		c.endSessionLocked(st, gen, termv1.Status_STATUS_SESSION_EXPIRED, nil, false)
+		unlock()
+		c.report()
+		return
+	}
 	c.mu.Lock()
 	interval := c.heartbeat
+	lastVerified := c.lastVerifiedMono
 	c.mu.Unlock()
-	nowMs := time.Now().UnixMilli()
-	if last := st.lastBeat(); last != 0 && nowMs-last < interval.Milliseconds()*8/10 {
+	// Skip only when the shared beat is recent on both wall and monotonic clocks; a wall-clock
+	// rollback (nowMs < last) or frozen wall clock must never suppress heartbeats.
+	if last := st.lastBeat(); last != 0 && nowMs >= last && nowMs-last < interval.Milliseconds()*8/10 &&
+		!lastVerified.IsZero() && time.Since(lastVerified) < interval*8/10 {
 		unlock()
 		return
 	}
-	st.setLastBeat(nowMs)
 	c.saveAnchorsLocked(false)
-	session, gen := c.currentSession(), st.generation()
+	session := c.currentSession()
 	unlock()
 
-	req, err := session.Heartbeat(c.now())
-	if err != nil {
+	if session == nil {
 		return
 	}
-	body, err := c.post(ctx, req.Frame)
+	req, err := session.Heartbeat(c.now())
 	if err != nil {
+		c.expireIfOverdue(gen)
+		return
+	}
+	beatTimeout := requestTimeout
+	if rem, ok := c.remainingTTL(); ok {
+		if rem <= 0 {
+			c.expireIfOverdue(gen)
+			return
+		}
+		if rem < beatTimeout {
+			beatTimeout = rem
+		}
+	}
+	postCtx, postCancel := context.WithTimeout(ctx, beatTimeout)
+	body, err := c.post(postCtx, req.Frame)
+	postCancel()
+	if err != nil {
+		c.expireIfOverdue(gen)
 		return
 	}
 	result, err := session.ReadHeartbeat(req, body)
 	if err != nil {
+		c.expireIfOverdue(gen)
 		return
 	}
 	switch status := result.Status; {
 	case status == termv1.Status_STATUS_SUCCESS:
 		c.observe(result.SrvTime)
+		c.recordSharedBeat(ctx, gen, time.Now().UnixMilli())
 		if result.HintFlag != 0 {
 			c.fetchMessages(ctx)
 		}
 		_ = c.Flush(ctx)
 	case status == termv1.Status_STATUS_CLOCK_SKEW:
 		c.calibrate(result.SrvTime)
+		c.expireIfOverdue(gen)
 	case status == termv1.Status_STATUS_SESSION_EXPIRED || unknownAuthCode(status):
-		_ = c.rebuild(ctx, gen)
+		if c.rebuild(ctx, gen) != nil {
+			c.expireIfOverdue(gen)
+		}
 	case sessionEnding(status):
 		c.endSession(gen, status, result.Reject, false)
+	default:
+		c.expireIfOverdue(gen)
 	}
 }
 

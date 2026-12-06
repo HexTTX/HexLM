@@ -46,9 +46,13 @@ type fakeServer struct {
 	beats       int
 	dailies     int
 	ends        int
-	graceMs     uint64
-	heartbeatMs uint64
-	clockSkew   time.Duration
+	graceMs      uint64
+	heartbeatMs  uint64
+	sessionTtlMs uint64
+	clockSkew    time.Duration
+	fixedSrvTime uint64
+	dropBeats    bool
+	blockBeats   chan struct{}
 
 	// oauthPolls is how many polls a third-party ticket stays pending; quotaFull makes the
 	// authorized sign-in hit a full device quota until it carries the user's consent.
@@ -144,6 +148,9 @@ func (s *fakeServer) counts() (firstAuths, reissues, beats, dailies, ends int) {
 }
 
 func (s *fakeServer) srvTime() uint64 {
+	if s.fixedSrvTime != 0 {
+		return s.fixedSrvTime
+	}
 	return uint64(time.Now().Add(s.clockSkew).UnixMilli()) // #nosec G115 -- a current time
 }
 
@@ -163,6 +170,23 @@ func (s *fakeServer) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	kind, _ := req.Header.Flag.Kind()
+	s.mu.Lock()
+	block := s.blockBeats
+	drop := s.dropBeats
+	s.mu.Unlock()
+	if kind == termwire.KindHeartbeat {
+		if block != nil {
+			select {
+			case <-block:
+			case <-r.Context().Done():
+				return
+			}
+		}
+		if drop {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if queued := s.refusals[kind]; len(queued) > 0 {
@@ -211,7 +235,7 @@ func (s *fakeServer) newSession() []byte {
 	plain, _ := proto.Marshal(&termv1.KeyEnvelopePlain{
 		SignKey: signKey, SessionKey: sessionKey, SessionId: id, NewReissueKeyId: keyID, NewReissueKey: chainKey,
 		RightsSnapshot: &termv1.RightsSnapshot{FeatCodes: []string{"pdf"}}, GraceWindowMs: s.graceMs,
-		HeartbeatIntervalMs: s.heartbeatMs,
+		HeartbeatIntervalMs: s.heartbeatMs, SessionTtlMs: s.sessionTtlMs,
 	})
 	return plain
 }

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <limits>
 #include <utility>
 
 #include "crypto/keys.h"
@@ -74,6 +75,47 @@ bool UnknownAuthCode(pb::Status s) {
 
 Error Cancelled() { return Error::Of(ErrorCode::kCancelled); }
 
+bool DecodeHex(std::string_view hex, std::string& out) {
+  if (hex.size() % 2 != 0) return false;
+  out.clear();
+  out.reserve(hex.size() / 2);
+  auto nibble = [](char c) -> int {
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+    return -1;
+  };
+  for (size_t i = 0; i < hex.size(); i += 2) {
+    const int hi = nibble(hex[i]);
+    const int lo = nibble(hex[i + 1]);
+    if (hi < 0 || lo < 0) return false;
+    out.push_back(static_cast<char>((hi << 4) | lo));
+  }
+  return true;
+}
+
+// Proves the configured hardware key is attached by verifying a fresh random challenge signature.
+bool VerifyDogPresent(const std::shared_ptr<Dog>& dog) {
+  if (!dog || dog->KeyVer() != "ed25519") return false;
+  std::string pub;
+  if (!DecodeHex(dog->PublicKey(), pub) || pub.size() != crypto::kEd25519PublicKeySize) {
+    return false;
+  }
+  std::string challenge(32, '\0');
+  if (!crypto::RandomBytes(challenge.data(), challenge.size())) return false;
+  std::string signature;
+  if (!dog->Sign(challenge, signature) || signature.size() != crypto::kEd25519SignatureSize) {
+    return false;
+  }
+  return crypto::Ed25519Verify(pub, challenge, signature);
+}
+
+int64_t CapDurationMs(uint64_t ms) {
+  // Keep millisecond durations safely within steady_clock's nanosecond int64_t range (~292 years).
+  constexpr uint64_t kMaxMs = 100ULL * 365 * 24 * 3600 * 1000;
+  return static_cast<int64_t>(std::min(ms, kMaxMs));
+}
+
 }
 
 Error Client::Create(Config cfg, std::unique_ptr<Client>& out) {
@@ -145,7 +187,11 @@ bool Client::IsClosed() const {
   return closed_;
 }
 
-int64_t Client::Now() const { return LocalMs() + offset_ms_.load(); }
+int64_t Client::Now() const {
+  std::lock_guard<std::mutex> lock(mu_);
+  const int64_t off = has_skew_hint_ ? skew_hint_ms_ : verified_offset_ms_;
+  return LocalMs() + off;
+}
 
 Error Client::Resume(int64_t timeout_ms) {
   if (IsClosed()) return Error::Of(ErrorCode::kClosed);
@@ -201,6 +247,10 @@ Error Client::DoCtx(const Ctx& ctx, pb::DailyPlain plain, pb::DailyResult& out) 
     if (!err.ok()) return err;
     std::string body;
     if (err = Post(ctx, req.frame, body); !err.ok()) {
+      if (SessionExpired()) {
+        ExpireIfOverdue(gen);
+        return Error::Refused(pb::Status::kSessionExpired, std::nullopt);
+      }
       if (err.code == ErrorCode::kNetwork && attempt < kMaxNetworkTries) {
         attempt++;
         if (!Backoff(ctx, attempt)) return Cancelled();
@@ -354,19 +404,51 @@ Error Client::SignOut(int64_t timeout_ms) {
 
 Error Client::Offline(Grace& out, int64_t timeout_ms) {
   out = Grace{};
+  if (IsClosed()) return Error::Of(ErrorCode::kClosed);
   AreaLock lock;
   if (Error err = area_.Lock(Ctx::WithTimeout(timeout_ms), lock); !err.ok()) return err;
   // The anchor on disk may trail the last contact by up to a minute, which only shortens the
   // window; writing it here would also stamp the local reading this check compares.
   std::optional<ChainRecord> record;
-  if (Error err = LoadChain(*store_, record); !err.ok() || !record || record->grace_ms == 0) {
+  if (Error err = LoadChain(*store_, record); !err.ok() || !record) {
     return err;
   }
+  struct KeyWiper {
+    std::string& key;
+    ~KeyWiper() { crypto::Wipe(key); }
+  } wipe_key{record->key};
+
+  if (record->kind != kKindHardKey) return Error{};
+  if (record->rolled_back) {
+    out.rolled_back = true;
+    return Error{};
+  }
+  if (record->grace_ms == 0) return Error{};
+  if (!VerifyDogPresent(cfg_.dog)) return Error{};
+
+  constexpr int64_t kMaxI64 = std::numeric_limits<int64_t>::max();
+  constexpr int64_t kMinI64 = std::numeric_limits<int64_t>::min();
+  if (record->anchor_ms < 0 ||
+      record->grace_ms > static_cast<uint64_t>(kMaxI64 - record->anchor_ms)) {
+    return Error{};
+  }
   const int64_t now = LocalMs();
+  if ((record->offset_ms > 0 && now > kMaxI64 - record->offset_ms) ||
+      (record->offset_ms < 0 && now < kMinI64 - record->offset_ms)) {
+    return Error{};
+  }
   const int64_t corrected = now + record->offset_ms;
   const int64_t end = record->anchor_ms + static_cast<int64_t>(record->grace_ms);
-  out.until_ms = end - record->offset_ms;
-  if (corrected < record->anchor_ms || now <= record->local_ms) {
+  if ((record->offset_ms < 0 && end > kMaxI64 + record->offset_ms) ||
+      (record->offset_ms > 0 && end < kMinI64 + record->offset_ms)) {
+    return Error{};
+  }
+  const int64_t until_ms = end - record->offset_ms;
+  if (corrected < record->anchor_ms || now < record->local_ms) {
+    // Persist sticky revocation so turning the wall clock forward again cannot restore access.
+    record->rolled_back = true;
+    record->grace_ms = 0;
+    SaveChain(*store_, *record);
     out.rolled_back = true;
     return Error{};
   }
@@ -375,6 +457,7 @@ Error Client::Offline(Grace& out, int64_t timeout_ms) {
     out = Grace{};
     return err;
   }
+  out.until_ms = until_ms;
   out.allowed = corrected < end;
   return Error{};
 }
@@ -384,6 +467,7 @@ Error Client::Next(const Ctx& ctx, std::shared_ptr<const frames::Session>& sessi
   for (int round = 0; round < 2; round++) {
     if (IsClosed()) return Error::Of(ErrorCode::kClosed);
     Error err;
+    bool expired = false;
     {
       AreaLock lock;
       if (err = area_.Lock(ctx, lock); !err.ok()) return err;
@@ -394,16 +478,20 @@ Error Client::Next(const Ctx& ctx, std::shared_ptr<const frames::Session>& sessi
         return Error::Of(ErrorCode::kNotSignedIn);
       }
       if (err = AdoptLocked(st); !err.ok()) return err;
-      seq = st.NextSeq();
-      {
-        std::lock_guard<std::mutex> view(mu_);
-        gen = gen_;
+      RefreshFromSharedBeatLocked(st, LocalMs());
+      gen = st.Generation();
+      if (SessionExpired()) {
+        EndSessionLocked(st, gen, pb::Status::kSessionExpired, std::nullopt, false);
+        expired = true;
+      } else {
+        seq = st.NextSeq();
+        session = CurrentSession();
+        if (seq < crypto::kSeqLimit - kSeqHeadroom) return Error{};
+        err = RebuildLocked(ctx, st, gen);
       }
-      session = CurrentSession();
-      if (seq < crypto::kSeqLimit - kSeqHeadroom) return Error{};
-      err = RebuildLocked(ctx, st, gen);
     }
     Report();
+    if (expired) return Error::Refused(pb::Status::kSessionExpired, std::nullopt);
     if (!err.ok()) return err;
   }
   return Error::Of(ErrorCode::kSystem, "no sequence numbers left after a rebuild");
@@ -426,17 +514,121 @@ Error Client::AdoptLocked(SharedState st) {
   std::optional<pb::RightsSnapshot> stored_rights;
   if (rights_missing) {
     std::optional<ChainRecord> record;
-    if (LoadChain(*store_, record).ok() && record && !record->rights.empty()) {
-      pb::RightsSnapshot rights;
-      if (pb::Parse(rights, record->rights)) stored_rights = std::move(rights);
+    if (LoadChain(*store_, record).ok() && record) {
+      if (!record->rights.empty()) {
+        pb::RightsSnapshot rights;
+        if (pb::Parse(rights, record->rights)) stored_rights = std::move(rights);
+      }
+      crypto::Wipe(record->key);
+    }
+  }
+  const uint64_t heartbeat_ms =
+      shared.heartbeat_ms ? shared.heartbeat_ms : frames::kDefaultHeartbeatMs;
+  const uint64_t session_ttl_ms = shared.ttl_ms ? shared.ttl_ms : frames::kDefaultSessionTtlMs;
+  const auto mono_now = SteadyClock::now();
+  const int64_t now_ms = LocalMs();
+  const int64_t last_beat = st.LastBeatMs();
+  auto verified_mono = mono_now;
+  int64_t seen_beat = 0;
+  if (last_beat > 0 && now_ms >= last_beat) {
+    seen_beat = last_beat;
+    const uint64_t age_ms = static_cast<uint64_t>(now_ms - last_beat);
+    if (age_ms >= session_ttl_ms) {
+      verified_mono = mono_now - std::chrono::milliseconds(CapDurationMs(session_ttl_ms));
+    } else {
+      verified_mono = mono_now - std::chrono::milliseconds(CapDurationMs(age_ms));
     }
   }
   std::lock_guard<std::mutex> lock(mu_);
   if (stored_rights && !rights_) rights_ = std::move(stored_rights);
   session_ = std::move(session);
   gen_ = st.Generation();
-  heartbeat_ms_ = shared.heartbeat_ms ? shared.heartbeat_ms : frames::kDefaultHeartbeatMs;
+  heartbeat_ms_ = heartbeat_ms;
+  session_ttl_ms_ = session_ttl_ms;
+  seen_beat_ms_ = seen_beat;
+  last_verified_mono_ = verified_mono;
   return Error{};
+}
+
+// Accounts for a verified heartbeat completed by a sibling instance sharing this session, without
+// trusting wall clocks that stood still or jumped backward.
+void Client::RefreshFromSharedBeatLocked(SharedState st, int64_t now_ms) {
+  const int64_t last = st.LastBeatMs();
+  if (last <= 0 || now_ms < last) return;
+  std::lock_guard<std::mutex> lock(mu_);
+  if (last == seen_beat_ms_ || session_ttl_ms_ == 0) return;
+  const uint64_t age_ms = static_cast<uint64_t>(now_ms - last);
+  if (age_ms >= session_ttl_ms_) return;
+  seen_beat_ms_ = last;
+  last_verified_mono_ = SteadyClock::now() - std::chrono::milliseconds(CapDurationMs(age_ms));
+}
+
+bool Client::SessionExpired() const {
+  std::lock_guard<std::mutex> lock(mu_);
+  if (session_ttl_ms_ == 0 || last_verified_mono_ == SteadyClock::time_point{}) return false;
+  const auto elapsed =
+      std::chrono::duration_cast<std::chrono::milliseconds>(SteadyClock::now() - last_verified_mono_)
+          .count();
+  return elapsed >= 0 && static_cast<uint64_t>(elapsed) >= session_ttl_ms_;
+}
+
+bool Client::RemainingTtlMs(int64_t& out_ms) const {
+  std::lock_guard<std::mutex> lock(mu_);
+  if (!session_ || session_ttl_ms_ == 0 || last_verified_mono_ == SteadyClock::time_point{}) {
+    return false;
+  }
+  const auto elapsed =
+      std::chrono::duration_cast<std::chrono::milliseconds>(SteadyClock::now() - last_verified_mono_)
+          .count();
+  const int64_t capped_ttl = CapDurationMs(session_ttl_ms_);
+  if (elapsed <= 0) {
+    out_ms = capped_ttl;
+  } else if (elapsed >= capped_ttl) {
+    out_ms = 0;
+  } else {
+    out_ms = capped_ttl - elapsed;
+  }
+  return true;
+}
+
+void Client::ExpireIfOverdue(uint64_t gen) {
+  {
+    std::lock_guard<std::mutex> lock(mu_);
+    if (closing_ || closed_ || session_ttl_ms_ == 0 ||
+        last_verified_mono_ == SteadyClock::time_point{}) {
+      return;
+    }
+    const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
+                             SteadyClock::now() - last_verified_mono_)
+                             .count();
+    if (elapsed < 0 || static_cast<uint64_t>(elapsed) < session_ttl_ms_) return;
+  }
+  bool ended = false;
+  {
+    AreaLock lock;
+    if (!area_.Lock(Ctx::WithTimeout(kRequestTimeoutMs), lock).ok()) return;
+    SharedState st = area_.state();
+    if (!st.Active() || st.Generation() != gen) return;
+    RefreshFromSharedBeatLocked(st, LocalMs());
+    if (!SessionExpired()) return;
+    EndSessionLocked(st, gen, pb::Status::kSessionExpired, std::nullopt, false);
+    ended = true;
+  }
+  if (ended) Report();
+}
+
+void Client::RecordSharedBeat(const Ctx& ctx, uint64_t gen, int64_t now_ms) {
+  AreaLock lock;
+  if (!area_.Lock(ctx, lock).ok()) return;
+  SharedState st = area_.state();
+  if (st.Active() && st.Generation() == gen) {
+    st.SetLastBeatMs(now_ms);
+    {
+      std::lock_guard<std::mutex> view(mu_);
+      seen_beat_ms_ = now_ms;
+    }
+    SaveAnchorsLocked(false);
+  }
 }
 
 std::shared_ptr<const frames::Session> Client::CurrentSession() const {
@@ -450,6 +642,8 @@ void Client::DropSession() {
     std::lock_guard<std::mutex> lock(mu_);
     old = std::move(session_);
     session_.reset();
+    last_verified_mono_ = SteadyClock::time_point{};
+    seen_beat_ms_ = 0;
   }
   // The keys are wiped when the last request holding this session lets go of it.
 }
@@ -601,15 +795,23 @@ Error Client::ReissueLocked(const Ctx& ctx, SharedState st, const ChainRecord& r
 Error Client::PublishLocked(SharedState st, int64_t srv_time_ms, frames::Bootstrap& boot,
                             const std::string& kind) {
   Observe(srv_time_ms);
-  const int64_t now = LocalMs();
+  int64_t anchor_ms = 0, offset_ms = 0, local_ms = 0;
+  {
+    std::lock_guard<std::mutex> lock(mu_);
+    anchor_ms = verified_srv_time_ms_;
+    offset_ms = verified_offset_ms_;
+    local_ms = verified_local_ms_;
+  }
+  if (local_ms == 0) local_ms = LocalMs();
   ChainRecord record;
   record.key_id = boot.reissue_key_id;
   record.key = boot.reissue_key;
   record.kind = kind;
   record.grace_ms = boot.grace_window_ms;
-  record.anchor_ms = srv_time_ms;
-  record.offset_ms = offset_ms_.load();
-  record.local_ms = now;
+  record.anchor_ms = anchor_ms;
+  record.offset_ms = offset_ms;
+  record.local_ms = local_ms;
+  record.rolled_back = false;
   if (boot.rights) record.rights = pb::Serialize(*boot.rights);
   Error err = SaveChain(*store_, record);
   crypto::Wipe(record.key);
@@ -715,39 +917,64 @@ bool Client::SleepRetryAfter(const Ctx& ctx, const std::optional<pb::RejectPaylo
 }
 
 void Client::Observe(int64_t srv_time_ms) {
-  Calibrate(srv_time_ms);
+  const auto mono = SteadyClock::now();
+  const int64_t local_ms = LocalMs();
   std::lock_guard<std::mutex> lock(mu_);
-  anchor_due_ = true;
+  last_verified_mono_ = mono;
+  has_skew_hint_ = false;
+  skew_hint_ms_ = 0;
+  if (srv_time_ms > 0) {
+    verified_srv_time_ms_ = srv_time_ms;
+    verified_local_ms_ = local_ms;
+    verified_offset_ms_ = srv_time_ms - local_ms;
+    anchor_due_ = true;
+  }
 }
 
-// A rejection's time is unauthenticated, so it corrects the clock but never moves the anchor.
-void Client::Calibrate(int64_t srv_time_ms) { offset_ms_.store(srv_time_ms - LocalMs()); }
+// A rejection's time is unauthenticated, so it only sets a transient skew hint for retries and
+// RetryAfter waits without mutating the verified server clock or offline grace anchor.
+void Client::Calibrate(int64_t srv_time_ms) {
+  if (srv_time_ms <= 0) return;
+  const int64_t local_ms = LocalMs();
+  std::lock_guard<std::mutex> lock(mu_);
+  skew_hint_ms_ = srv_time_ms - local_ms;
+  has_skew_hint_ = true;
+}
 
-// Writes the latest server time and snapshot into the stored chain, at most once a minute
-// unless forced, and only for chains that may work offline. Reloads first: another instance may
-// have rotated the key since.
+// Persists the exact verified server timestamp and snapshot into the stored chain, at most once a
+// minute unless forced, and only for hardware-key chains with active grace. Never synthesizes an
+// anchor from the local wall clock.
 void Client::SaveAnchorsLocked(bool force) {
   std::optional<pb::RightsSnapshot> rights;
+  int64_t srv_ms = 0, offset_ms = 0, local_ms = 0;
   {
     std::lock_guard<std::mutex> lock(mu_);
     const bool due =
         anchor_due_ &&
         (force || SteadyClock::now() - saved_at_ >= std::chrono::milliseconds(kAnchorSaveMs));
-    if (!due) return;
+    if (!due || verified_srv_time_ms_ <= 0) return;
+    srv_ms = verified_srv_time_ms_;
+    offset_ms = verified_offset_ms_;
+    local_ms = verified_local_ms_;
     rights = rights_;
   }
   std::optional<ChainRecord> record;
-  if (!LoadChain(*store_, record).ok() || !record || record->grace_ms == 0) return;
-  const int64_t now = LocalMs();
-  record->offset_ms = offset_ms_.load();
-  record->anchor_ms = now + record->offset_ms;
-  record->local_ms = std::max(record->local_ms, now);
+  if (!LoadChain(*store_, record).ok() || !record) return;
+  if (record->kind != kKindHardKey || record->grace_ms == 0 || record->rolled_back) {
+    crypto::Wipe(record->key);
+    return;
+  }
+  if (srv_ms >= record->anchor_ms) {
+    record->anchor_ms = srv_ms;
+    record->offset_ms = offset_ms;
+    if (local_ms > record->local_ms) record->local_ms = local_ms;
+  }
   if (rights) record->rights = pb::Serialize(*rights);
   const bool saved = SaveChain(*store_, *record).ok();
   crypto::Wipe(record->key);
   if (saved) {
     std::lock_guard<std::mutex> lock(mu_);
-    anchor_due_ = false;
+    if (verified_srv_time_ms_ == srv_ms) anchor_due_ = false;
     saved_at_ = SteadyClock::now();
   }
 }
@@ -850,8 +1077,14 @@ void Client::BeatLoop() {
     }
     if (interval == 0) interval = frames::kDefaultHeartbeatMs;
     const auto ms = static_cast<int64_t>(interval);
-    const auto beat_at =
-        SteadyClock::now() + std::chrono::milliseconds(ms * 9 / 10 + RandomBelow(ms / 5 + 1));
+    const auto now_mono = SteadyClock::now();
+    auto beat_at =
+        now_mono + std::chrono::milliseconds(ms * 9 / 10 + RandomBelow(ms / 5 + 1));
+    int64_t rem_ms = 0;
+    if (RemainingTtlMs(rem_ms)) {
+      const auto expire_at = now_mono + std::chrono::milliseconds(std::max<int64_t>(rem_ms, 0));
+      if (expire_at < beat_at) beat_at = expire_at;
+    }
     bool held = false;
     for (;;) {
       bool send = false;
@@ -876,46 +1109,94 @@ Error Client::SendFullBatches() {
   return FlushCtx(Ctx::WithTimeout(kRequestTimeoutMs), true);
 }
 
-// Sends one heartbeat unless another instance sent one recently enough.
+// Sends one heartbeat unless another instance sent a verified one recently enough, and terminates
+// the session once monotonic time since last verified contact reaches session_ttl_ms_.
 void Client::Beat(const Ctx& parent) {
   const Ctx ctx = parent.Shorter(kRequestTimeoutMs);
   std::shared_ptr<const frames::Session> session;
   uint64_t gen = 0;
+  bool expired = false;
   {
     AreaLock lock;
     if (!area_.Lock(ctx, lock).ok()) return;
     SharedState st = area_.state();
     if (!st.Active() || !AdoptLocked(st).ok()) return;
-    uint64_t interval = 0;
-    {
-      std::lock_guard<std::mutex> view(mu_);
-      interval = heartbeat_ms_;
-    }
     const int64_t now = LocalMs();
-    const int64_t last = st.LastBeatMs();
-    if (last != 0 && now - last < static_cast<int64_t>(interval) * 8 / 10) return;
-    st.SetLastBeatMs(now);
-    SaveAnchorsLocked(false);
-    session = CurrentSession();
+    RefreshFromSharedBeatLocked(st, now);
     gen = st.Generation();
+    if (SessionExpired()) {
+      EndSessionLocked(st, gen, pb::Status::kSessionExpired, std::nullopt, false);
+      expired = true;
+    } else {
+      uint64_t interval = 0;
+      SteadyClock::time_point last_verified{};
+      {
+        std::lock_guard<std::mutex> view(mu_);
+        interval = heartbeat_ms_;
+        last_verified = last_verified_mono_;
+      }
+      const int64_t min_gap = static_cast<int64_t>(interval) * 8 / 10;
+      const int64_t last = st.LastBeatMs();
+      const auto mono_elapsed =
+          last_verified == SteadyClock::time_point{}
+              ? int64_t{-1}
+              : std::chrono::duration_cast<std::chrono::milliseconds>(
+                    SteadyClock::now() - last_verified)
+                    .count();
+      // Skip only when the shared beat is recent on both wall and monotonic clocks; a wall-clock
+      // rollback (now < last) or frozen wall clock must never suppress heartbeats.
+      if (last != 0 && now >= last && now - last < min_gap && mono_elapsed >= 0 &&
+          mono_elapsed < min_gap) {
+        return;
+      }
+      SaveAnchorsLocked(false);
+      session = CurrentSession();
+    }
+  }
+  if (expired) {
+    Report();
+    return;
   }
   frames::Request req;
-  if (!session || !session->Heartbeat(Now(), req).ok()) return;
+  if (!session || !session->Heartbeat(Now(), req).ok()) {
+    ExpireIfOverdue(gen);
+    return;
+  }
+  int64_t beat_timeout_ms = kRequestTimeoutMs;
+  int64_t rem_ms = 0;
+  if (RemainingTtlMs(rem_ms)) {
+    if (rem_ms <= 0) {
+      ExpireIfOverdue(gen);
+      return;
+    }
+    if (rem_ms < beat_timeout_ms) beat_timeout_ms = rem_ms;
+  }
+  const Ctx post_ctx = parent.Shorter(beat_timeout_ms);
   std::string body;
-  if (!Post(ctx, req.frame, body).ok()) return;
+  if (!Post(post_ctx, req.frame, body).ok()) {
+    ExpireIfOverdue(gen);
+    return;
+  }
   frames::Result result;
-  if (!session->ReadHeartbeat(req, body, result).ok()) return;
+  if (!session->ReadHeartbeat(req, body, result).ok()) {
+    ExpireIfOverdue(gen);
+    return;
+  }
   const pb::Status status = result.status;
   if (status == pb::Status::kSuccess) {
     Observe(result.srv_time_ms);
+    RecordSharedBeat(ctx, gen, LocalMs());
     if (result.hint_flag != 0) FetchMessages(ctx);
     FlushCtx(ctx, false);
   } else if (status == pb::Status::kClockSkew) {
     Calibrate(result.srv_time_ms);
+    ExpireIfOverdue(gen);
   } else if (status == pb::Status::kSessionExpired || UnknownAuthCode(status)) {
-    Rebuild(ctx, gen);
+    if (!Rebuild(ctx, gen).ok()) ExpireIfOverdue(gen);
   } else if (SessionEnding(status)) {
     EndSession(gen, status, result.reject, false);
+  } else {
+    ExpireIfOverdue(gen);
   }
 }
 

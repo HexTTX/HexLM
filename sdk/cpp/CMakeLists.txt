@@ -19,6 +19,8 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 # Static CRT, so hosts load the SDK without installing the Visual C++ redistributable.
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
+option(HEXLM_ENABLE_SOFTDOG "Expose software key emulator in C ABI (tests/dev only)" OFF)
+
 # What every target built from the core needs. The core and Monocypher are object libraries
 # whose objects each product takes directly: linking object libraries through a static library
 # would hand the same objects to its consumers a second time. System libraries are named by the
@@ -30,6 +32,7 @@ target_compile_definitions(hexlm_build INTERFACE
   MONOCYPHER_CPP_NAMESPACE=hexlm_monocypher)
 target_compile_options(hexlm_build INTERFACE
   $<$<COMPILE_LANGUAGE:CXX>:/permissive- /utf-8 /Zc:__cplusplus /EHsc>)
+target_link_libraries(hexlm_build INTERFACE shell32 ole32)
 
 # Monocypher verifies Ed25519. It is compiled as C++ inside its own namespace so a host that
 # links its own copy gets no duplicate crypto_* symbols from the static library.
@@ -44,7 +47,7 @@ target_link_libraries(hexlm_monocypher PRIVATE hexlm_build)
 # Upstream code, compiled as C++: its deliberate 64-to-32-bit narrowing is not ours to rewrite.
 # MSVC 19.52 (VS 2026) x86 /O2 miscompiles Monocypher's Curve25519 scalar multiplication;
 # cap 32-bit release builds of this vendored target at /O1 to avoid the codegen bug.
-target_compile_options(hexlm_monocypher PRIVATE /W3 /wd4244
+target_compile_options(hexlm_monocypher PRIVATE /W3 /wd4244 /guard:cf
   $<$<AND:$<CONFIG:Release>,$<EQUAL:${CMAKE_SIZEOF_VOID_P},4>>:/O1>)
 
 add_library(hexlm_core OBJECT
@@ -61,7 +64,6 @@ add_library(hexlm_core OBJECT
   src/session/flows.cpp
   src/session/frames.cpp
   src/session/shared_area.cpp
-  src/session/softdog.cpp
   src/session/store.cpp
   src/session/transport.cpp
   src/util/base64.cpp
@@ -69,7 +71,7 @@ add_library(hexlm_core OBJECT
   src/util/text.cpp
   src/wire/frame.cpp)
 target_link_libraries(hexlm_core PRIVATE hexlm_build)
-target_compile_options(hexlm_core PRIVATE /W4 /WX)
+target_compile_options(hexlm_core PRIVATE /W4 /WX /guard:cf)
 
 set(HEXLM_CORE_OBJECTS $<TARGET_OBJECTS:hexlm_core> $<TARGET_OBJECTS:hexlm_monocypher>)
 
@@ -81,16 +83,27 @@ target_link_libraries(hexlm PRIVATE hexlm_build)
 target_include_directories(hexlm PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/generated)
 target_include_directories(hexlm INTERFACE include)
 target_compile_definitions(hexlm PRIVATE HEXLM_BUILDING_DLL)
-target_compile_options(hexlm PRIVATE $<$<COMPILE_LANGUAGE:CXX>:/W4 /WX>)
+target_compile_options(hexlm PRIVATE $<$<COMPILE_LANGUAGE:CXX>:/W4 /WX /guard:cf>)
+# Restrict dependent DLL loads to System32 (0x800) and opt into CFG, CET, ASLR, and DEP.
+target_link_options(hexlm PRIVATE
+  /DEPENDENTLOADFLAG:0x800 /GUARD:CF /CETCOMPAT /DYNAMICBASE /NXCOMPAT)
 
 add_library(hexlm_static STATIC src/capi/capi.cpp ${HEXLM_CORE_OBJECTS})
 target_link_libraries(hexlm_static PRIVATE hexlm_build)
 target_include_directories(hexlm_static INTERFACE include)
 target_compile_definitions(hexlm_static PUBLIC HEXLM_STATIC)
-target_compile_options(hexlm_static PRIVATE /W4 /WX)
+target_compile_options(hexlm_static PRIVATE /W4 /WX /guard:cf)
+
+if(HEXLM_ENABLE_SOFTDOG)
+  target_sources(hexlm PRIVATE src/session/softdog.cpp)
+  target_compile_definitions(hexlm PRIVATE HEXLM_ENABLE_SOFTDOG=1)
+  target_sources(hexlm_static PRIVATE src/session/softdog.cpp)
+  target_compile_definitions(hexlm_static PRIVATE HEXLM_ENABLE_SOFTDOG=1)
+endif()
 
 enable_testing()
 add_executable(hexlm_tests
+  src/session/softdog.cpp
   tests/certpin_test.cpp
   tests/codesign_test.cpp
   tests/crypto_test.cpp
@@ -118,6 +131,7 @@ if(HEXLM_GO)
     COMMENT "Building the terminal test server"
     VERBATIM)
   add_executable(hexlm_e2e_tests
+    src/session/softdog.cpp
     tests/capi_e2e_test.cpp
     tests/e2e_test.cpp
     tests/server_fixture.cpp
@@ -125,6 +139,9 @@ if(HEXLM_GO)
     ${HEXLM_CORE_OBJECTS})
   target_link_libraries(hexlm_e2e_tests PRIVATE hexlm_build hexlm)
   target_compile_options(hexlm_e2e_tests PRIVATE /W4 /WX)
+  if(HEXLM_ENABLE_SOFTDOG)
+    target_compile_definitions(hexlm_e2e_tests PRIVATE HEXLM_ENABLE_SOFTDOG=1)
+  endif()
   add_dependencies(hexlm_e2e_tests hexlm_testserver)
   add_test(NAME hexlm_e2e_tests
            COMMAND hexlm_e2e_tests ${CMAKE_CURRENT_SOURCE_DIR}/../vectors)

@@ -4,9 +4,11 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"math"
 	"net/http"
 	"runtime"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -275,7 +277,10 @@ func TestRefusalsEndTheSessionOrWait(t *testing.T) {
 	if _, err := fetchVar(t, c); err != nil {
 		t.Fatalf("clock skew was not corrected: %v", err)
 	}
-	if off := c.offsetMs.Load(); off < (59 * time.Minute).Milliseconds() {
+	c.mu.Lock()
+	off := c.verifiedOffsetMs
+	c.mu.Unlock()
+	if off < (59 * time.Minute).Milliseconds() {
 		t.Fatalf("offset %d ms", off)
 	}
 	// A newer sign-in elsewhere ends the session here.
@@ -388,21 +393,28 @@ func TestOfflineGraceFollowsTheThreeRules(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// A frozen clock: the reading did not move past the last check.
+	// A rolled-back clock: local time is behind the last persisted check.
 	edit(func(r *chainRecord) { r.LocalMs = time.Now().Add(time.Minute).UnixMilli() })
 	if grace, _ := c.Offline(ctx); grace.Allowed || !grace.RolledBack {
-		t.Fatalf("a frozen clock passed: %+v", grace)
+		t.Fatalf("a rolled-back clock passed: %+v", grace)
 	}
-	// A clock turned back behind the last contact.
+	// A clock turned back behind the last contact (reset sticky state to test independently).
 	edit(func(r *chainRecord) {
+		r.RolledBack = false
+		r.GraceMs = s.graceMs
 		r.LocalMs = 0
 		r.AnchorMs = time.Now().Add(time.Hour).UnixMilli()
 	})
 	if grace, _ := c.Offline(ctx); grace.Allowed || !grace.RolledBack {
 		t.Fatalf("a turned-back clock passed: %+v", grace)
 	}
-	// A window used up.
-	edit(func(r *chainRecord) { r.AnchorMs = time.Now().Add(-2 * time.Hour).UnixMilli() })
+	// A window used up (reset sticky state to test independently).
+	edit(func(r *chainRecord) {
+		r.RolledBack = false
+		r.GraceMs = s.graceMs
+		r.LocalMs = 0
+		r.AnchorMs = time.Now().Add(-2 * time.Hour).UnixMilli()
+	})
 	if grace, _ := c.Offline(ctx); grace.Allowed || grace.RolledBack {
 		t.Fatalf("an expired window passed: %+v", grace)
 	}
@@ -528,5 +540,419 @@ func TestConcurrentDoRotationSignOutAndCloseAreRaceFree(t *testing.T) {
 	}
 	if _, err := c.Offline(context.Background()); !errors.Is(err, ErrClosed) {
 		t.Fatalf("Offline after Close: got %v, want ErrClosed", err)
+	}
+}
+
+type flakyDog struct {
+	d       *termclient.SoftDog
+	fail    atomic.Bool
+	corrupt atomic.Bool
+}
+
+func (d *flakyDog) KeyVer() string    { return d.d.KeyVer }
+func (d *flakyDog) PublicKey() string { return d.d.PublicKey }
+func (d *flakyDog) Sign(message []byte) ([]byte, error) {
+	if d.fail.Load() {
+		return nil, errors.New("dongle unplugged")
+	}
+	sig, err := d.d.Sign(message)
+	if err != nil {
+		return nil, err
+	}
+	if d.corrupt.Load() && len(sig) > 0 {
+		bad := append([]byte(nil), sig...)
+		bad[0] ^= 0xff
+		return bad, nil
+	}
+	return sig, nil
+}
+
+func waitInitialFetch(t *testing.T, s *fakeServer) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		if _, _, _, dailies, _ := s.counts(); dailies > 0 {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("initial message fetch never ran")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+func TestSessionTTLWatchdogExpiresOnFailingAndBlackholedHeartbeats(t *testing.T) {
+	for _, mode := range []string{"http503", "blackhole"} {
+		t.Run(mode, func(t *testing.T) {
+			s := newFakeServer(t)
+			s.heartbeatMs = 80
+			s.sessionTtlMs = 260
+			cfg := newTestConfig(t, s)
+			ended := make(chan SessionEnd, 2)
+			cfg.OnSessionEnd = func(e SessionEnd) { ended <- e }
+			c := mustClient(t, cfg)
+			if err := c.SignIn(context.Background(), account("ttl-user")); err != nil {
+				t.Fatal(err)
+			}
+			waitInitialFetch(t, s)
+
+			s.mu.Lock()
+			if mode == "http503" {
+				s.dropBeats = true
+			} else {
+				s.blockBeats = make(chan struct{})
+				t.Cleanup(func() { close(s.blockBeats) })
+			}
+			s.mu.Unlock()
+
+			select {
+			case e := <-ended:
+				if e.Status != termv1.Status_STATUS_SESSION_EXPIRED || e.SignInRequired {
+					t.Fatalf("unexpected session end: %+v", e)
+				}
+			case <-time.After(3 * time.Second):
+				t.Fatalf("session did not expire at sessionTTL in %s mode", mode)
+			}
+
+			if _, err := fetchVar(t, c); !errors.Is(err, ErrNotSignedIn) {
+				t.Fatalf("expected ErrNotSignedIn after TTL expiry, got %v", err)
+			}
+		})
+	}
+}
+
+func TestNextFailsClosedWhenMonotonicTTLElapsed(t *testing.T) {
+	s := newFakeServer(t)
+	s.heartbeatMs = 60_000
+	s.sessionTtlMs = 200
+	cfg := newTestConfig(t, s)
+	ended := make(chan SessionEnd, 1)
+	cfg.OnSessionEnd = func(e SessionEnd) { ended <- e }
+	c := mustClient(t, cfg)
+	if err := c.SignIn(context.Background(), account("next-ttl")); err != nil {
+		t.Fatal(err)
+	}
+	waitInitialFetch(t, s)
+	// Backdate lastVerifiedMono past sessionTTL while heartbeats are still idle.
+	c.mu.Lock()
+	c.lastVerifiedMono = time.Now().Add(-time.Second)
+	c.mu.Unlock()
+
+	_, _, _, dailiesBefore, _ := s.counts()
+	_, err := fetchVar(t, c)
+	var refusal *StatusError
+	if !errors.As(err, &refusal) || refusal.Status != termv1.Status_STATUS_SESSION_EXPIRED {
+		t.Fatalf("expected STATUS_SESSION_EXPIRED, got %v", err)
+	}
+	_, _, _, dailiesAfter, _ := s.counts()
+	if dailiesAfter != dailiesBefore {
+		t.Fatalf("expired session still sent daily request: before=%d after=%d", dailiesBefore, dailiesAfter)
+	}
+	select {
+	case e := <-ended:
+		if e.Status != termv1.Status_STATUS_SESSION_EXPIRED {
+			t.Fatalf("unexpected session end: %+v", e)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("OnSessionEnd did not fire from next()")
+	}
+}
+
+func TestWallClockRollbackDoesNotSuppressHeartbeats(t *testing.T) {
+	s := newFakeServer(t)
+	s.heartbeatMs = 60_000
+	s.sessionTtlMs = 180_000
+	cfg := newTestConfig(t, s)
+	c := mustClient(t, cfg)
+	ctx := context.Background()
+	if err := c.SignIn(ctx, account("rollback-beat")); err != nil {
+		t.Fatal(err)
+	}
+
+	// Simulate a wall clock rolled back behind the shared lastBeat timestamp.
+	st, unlock, err := c.lockArea(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.setLastBeat(time.Now().Add(time.Hour).UnixMilli())
+	unlock()
+
+	c.beat(ctx)
+	if _, _, beats, _, _ := s.counts(); beats != 1 {
+		t.Fatalf("heartbeat was suppressed on wall-clock rollback: beats=%d", beats)
+	}
+
+	// Failed heartbeats must not advance shared lastBeat.
+	s.mu.Lock()
+	s.dropBeats = true
+	s.mu.Unlock()
+	st, unlock, err = c.lockArea(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.setLastBeat(0)
+	unlock()
+
+	c.beat(ctx)
+	st, unlock, err = c.lockArea(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lastAfterFail := st.lastBeat()
+	unlock()
+	if lastAfterFail != 0 {
+		t.Fatalf("failed heartbeat mutated shared lastBeat to %d", lastAfterFail)
+	}
+}
+
+func TestUnauthenticatedClockSkewDoesNotMutateVerifiedClockOrAnchor(t *testing.T) {
+	s := newFakeServer(t)
+	s.graceMs = uint64(time.Hour.Milliseconds())
+	cfg := newTestConfig(t, s)
+	dog, err := termclient.NewSoftDog(termcrypto.DogKeyEd25519)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.Dog = testDog{dog}
+	c := mustClient(t, cfg)
+	ctx := context.Background()
+	if err := c.SignInDog(ctx, SignInOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	waitInitialFetch(t, s)
+	// Flush the anchor from initial fetchMessages so chain.bin matches the client's current verified clock.
+	_, unlock, err := c.lockArea(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.saveAnchorsLocked(true)
+	unlock()
+
+	beforeRec, err := loadChain(c.store)
+	if err != nil || beforeRec == nil {
+		t.Fatalf("loadChain before: %v", err)
+	}
+	c.mu.Lock()
+	beforeOffset := c.verifiedOffsetMs
+	beforeSrv := c.verifiedSrvTimeMs
+	c.mu.Unlock()
+
+	// Inject forged +24h SrvTime on two consecutive unauthenticated CLOCK_SKEW rejections so the
+	// retry also fails without any verified server response.
+	s.mu.Lock()
+	s.clockSkew = 24 * time.Hour
+	s.mu.Unlock()
+	s.refuse(termwire.KindDaily, termv1.Status_STATUS_CLOCK_SKEW, nil)
+	s.refuse(termwire.KindDaily, termv1.Status_STATUS_CLOCK_SKEW, nil)
+	if _, err := fetchVar(t, c); statusOf(err) != termv1.Status_STATUS_CLOCK_SKEW {
+		t.Fatalf("expected CLOCK_SKEW refusal, got %v", err)
+	}
+
+	c.mu.Lock()
+	afterOffset := c.verifiedOffsetMs
+	afterSrv := c.verifiedSrvTimeMs
+	hasHint := c.hasSkewHint
+	c.mu.Unlock()
+	if afterOffset != beforeOffset || afterSrv != beforeSrv {
+		t.Fatalf("unauthenticated CLOCK_SKEW mutated verified clock: offset %d->%d srv %d->%d",
+			beforeOffset, afterOffset, beforeSrv, afterSrv)
+	}
+	if !hasHint {
+		t.Fatal("expected temporary skew hint to be recorded for retries")
+	}
+
+	// Forcing anchor save must not persist the forged skew hint into chain.bin.
+	if err := c.Close(); err != nil {
+		t.Fatal(err)
+	}
+	afterRec, err := loadChain(c.store)
+	if err != nil || afterRec == nil {
+		t.Fatalf("loadChain after: %v", err)
+	}
+	if afterRec.AnchorMs != beforeRec.AnchorMs || afterRec.OffsetMs != beforeRec.OffsetMs {
+		t.Fatalf("forged CLOCK_SKEW polluted chain anchor: before=(%d,%d) after=(%d,%d)",
+			beforeRec.AnchorMs, beforeRec.OffsetMs, afterRec.AnchorMs, afterRec.OffsetMs)
+	}
+}
+
+func TestSaveAnchorsPreservesExactVerifiedServerTime(t *testing.T) {
+	s := newFakeServer(t)
+	s.graceMs = uint64(time.Hour.Milliseconds())
+	cfg := newTestConfig(t, s)
+	dog, err := termclient.NewSoftDog(termcrypto.DogKeyEd25519)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.Dog = testDog{dog}
+	c := mustClient(t, cfg)
+	ctx := context.Background()
+	if err := c.SignInDog(ctx, SignInOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	waitInitialFetch(t, s)
+
+	fixedSrv := time.Now().Add(5 * time.Second).UnixMilli()
+	s.mu.Lock()
+	s.fixedSrvTime = uint64(fixedSrv)
+	s.mu.Unlock()
+	if _, err := fetchVar(t, c); err != nil {
+		t.Fatal(err)
+	}
+	// Let local wall clock move forward offline before forcing anchor persistence.
+	time.Sleep(60 * time.Millisecond)
+	st, unlock, err := c.lockArea(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = st
+	c.saveAnchorsLocked(true)
+	unlock()
+
+	rec, err := loadChain(c.store)
+	if err != nil || rec == nil {
+		t.Fatalf("loadChain: %v", err)
+	}
+	if rec.AnchorMs != fixedSrv {
+		t.Fatalf("saveAnchorsLocked synthesized anchor: got %d, want exact verified %d", rec.AnchorMs, fixedSrv)
+	}
+
+	// When verifiedSrvTimeMs == 0, saveAnchorsLocked must never overwrite record.AnchorMs.
+	c.mu.Lock()
+	c.verifiedSrvTimeMs = 0
+	c.anchorDue = true
+	c.mu.Unlock()
+	st, unlock, err = c.lockArea(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = st
+	c.saveAnchorsLocked(true)
+	unlock()
+
+	rec2, err := loadChain(c.store)
+	if err != nil || rec2 == nil {
+		t.Fatalf("loadChain after zero srvTime: %v", err)
+	}
+	if rec2.AnchorMs != fixedSrv {
+		t.Fatalf("anchor overwritten with zero verifiedSrvTimeMs: got %d, want %d", rec2.AnchorMs, fixedSrv)
+	}
+}
+
+func TestOfflineGraceHardening(t *testing.T) {
+	s := newFakeServer(t)
+	s.graceMs = uint64(time.Hour.Milliseconds())
+	cfg := newTestConfig(t, s)
+	soft, err := termclient.NewSoftDog(termcrypto.DogKeyEd25519)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dog := &flakyDog{d: soft}
+	cfg.Dog = dog
+	c := mustClient(t, cfg)
+	ctx := context.Background()
+	if err := c.SignInDog(ctx, SignInOptions{}); err != nil {
+		t.Fatal(err)
+	}
+
+	edit := func(change func(*chainRecord)) {
+		t.Helper()
+		record, err := loadChain(c.store)
+		if err != nil || record == nil {
+			t.Fatal(err)
+		}
+		change(record)
+		if err := saveChain(c.store, record); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Same-millisecond check (now == LocalMs) must not false-trigger rollback.
+	for range 5 {
+		grace, err := c.Offline(ctx)
+		if err != nil || !grace.Allowed || grace.RolledBack {
+			t.Fatalf("same-ms Offline false rollback: grace=%+v err=%v", grace, err)
+		}
+	}
+
+	// Unplugged dongle (Sign fails) must fail closed.
+	dog.fail.Store(true)
+	if grace, err := c.Offline(ctx); err != nil || grace.Allowed || grace.RolledBack {
+		t.Fatalf("unplugged dog allowed offline: grace=%+v err=%v", grace, err)
+	}
+	dog.fail.Store(false)
+
+	// Forged signature from dog must fail closed.
+	dog.corrupt.Store(true)
+	if grace, err := c.Offline(ctx); err != nil || grace.Allowed || grace.RolledBack {
+		t.Fatalf("corrupt dog signature allowed offline: grace=%+v err=%v", grace, err)
+	}
+	dog.corrupt.Store(false)
+
+	// Nil Dog on a separate client sharing the same hard_key store must fail closed.
+	noDogCfg := cfg
+	noDogCfg.Dog = nil
+	if runtime.GOOS == "windows" {
+		noDog := mustClient(t, noDogCfg)
+		if grace, err := noDog.Offline(ctx); err != nil || grace.Allowed {
+			t.Fatalf("nil dog allowed offline: grace=%+v err=%v", grace, err)
+		}
+		if err := noDog.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Non-hard_key kind must be rejected even if GraceMs > 0 in store.
+	edit(func(r *chainRecord) { r.Kind = kindAccount })
+	if grace, err := c.Offline(ctx); err != nil || grace.Allowed || grace.RolledBack {
+		t.Fatalf("non-hard_key chain allowed offline: grace=%+v err=%v", grace, err)
+	}
+	edit(func(r *chainRecord) { r.Kind = kindHardKey })
+
+	// Overflowing GraceMs must be rejected cleanly.
+	for _, huge := range []uint64{math.MaxUint64, uint64(math.MaxInt64)} {
+		edit(func(r *chainRecord) { r.GraceMs = huge })
+		if grace, err := c.Offline(ctx); err != nil || grace.Allowed || grace.RolledBack {
+			t.Fatalf("overflowing GraceMs=%d allowed offline: grace=%+v err=%v", huge, grace, err)
+		}
+	}
+	edit(func(r *chainRecord) { r.GraceMs = s.graceMs })
+
+	// Sticky rollback: once rolled back, advancing clock past LocalMs must NOT restore access.
+	edit(func(r *chainRecord) { r.LocalMs = time.Now().Add(time.Minute).UnixMilli() })
+	if grace, err := c.Offline(ctx); err != nil || grace.Allowed || !grace.RolledBack {
+		t.Fatalf("rollback not detected: grace=%+v err=%v", grace, err)
+	}
+	persisted, err := loadChain(c.store)
+	if err != nil || persisted == nil || !persisted.RolledBack || persisted.GraceMs != 0 {
+		t.Fatalf("sticky rollback not persisted: %+v err=%v", persisted, err)
+	}
+	// Simulate user turning wall clock forward again (making LocalMs older than now).
+	edit(func(r *chainRecord) { r.LocalMs = time.Now().Add(-time.Minute).UnixMilli() })
+	if grace, err := c.Offline(ctx); err != nil || grace.Allowed || !grace.RolledBack {
+		t.Fatalf("sticky rollback did not survive clock advance: grace=%+v err=%v", grace, err)
+	}
+
+	// Fresh online SignIn resets RolledBack and restores offline grace.
+	if err := c.SignInDog(ctx, SignInOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if grace, err := c.Offline(ctx); err != nil || !grace.Allowed || grace.RolledBack {
+		t.Fatalf("fresh online SignIn did not reset sticky rollback: grace=%+v err=%v", grace, err)
+	}
+
+	// Reissue via Resume also resets sticky rollback once the client reconnects online.
+	edit(func(r *chainRecord) { r.LocalMs = time.Now().Add(time.Minute).UnixMilli() })
+	if grace, err := c.Offline(ctx); err != nil || grace.Allowed || !grace.RolledBack {
+		t.Fatalf("second rollback not detected: grace=%+v err=%v", grace, err)
+	}
+	if err := c.Close(); err != nil {
+		t.Fatal(err)
+	}
+	resumed := mustClient(t, cfg)
+	if err := resumed.Resume(ctx); err != nil {
+		t.Fatalf("Resume after rollback failed: %v", err)
+	}
+	if grace, err := resumed.Offline(ctx); err != nil || !grace.Allowed || grace.RolledBack {
+		t.Fatalf("fresh online Reissue did not reset sticky rollback: grace=%+v err=%v", grace, err)
 	}
 }

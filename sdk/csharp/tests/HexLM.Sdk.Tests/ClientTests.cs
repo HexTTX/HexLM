@@ -3,6 +3,7 @@ using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using System.Text;
@@ -33,6 +34,55 @@ internal static class ClientTests
             VersionKey = "hlmv1:AAAA",
         });
         Check.That(!bad.Ok && bad.Error!.Code == "invalid_argument" && bad.Error.ReturnCode == -1, "bad version key: " + bad);
+    }
+
+    [Test]
+    public static void NativeLibraryGuardVerifiesSha256AndDelegate()
+    {
+        using var dir = new TempDir();
+        var probe = dir.File("probe.dll");
+        var bytes = Encoding.UTF8.GetBytes("hexlm-native-guard-probe");
+        File.WriteAllBytes(probe, bytes);
+        var digest = Hex(Sha256(bytes));
+
+        try
+        {
+            NativeLibraryGuard.ExpectedSha256 = digest.ToUpperInvariant();
+            NativeLibraryGuard.VerifyLibrary = p => string.Equals(p, probe, StringComparison.OrdinalIgnoreCase);
+            NativeLibraryGuard.VerifyOrThrow(probe);
+
+            NativeLibraryGuard.ExpectedSha256 = new string('0', 64);
+            var threwHash = false;
+            try
+            {
+                NativeLibraryGuard.VerifyOrThrow(probe);
+            }
+            catch (BadImageFormatException)
+            {
+                threwHash = true;
+            }
+
+            Check.That(threwHash, "mismatched SHA-256 must throw BadImageFormatException");
+
+            NativeLibraryGuard.ExpectedSha256 = digest;
+            NativeLibraryGuard.VerifyLibrary = _ => false;
+            var threwDelegate = false;
+            try
+            {
+                NativeLibraryGuard.VerifyOrThrow(probe);
+            }
+            catch (BadImageFormatException)
+            {
+                threwDelegate = true;
+            }
+
+            Check.That(threwDelegate, "rejected VerifyLibrary delegate must throw BadImageFormatException");
+        }
+        finally
+        {
+            NativeLibraryGuard.ExpectedSha256 = null;
+            NativeLibraryGuard.VerifyLibrary = null;
+        }
     }
 
     [Test]
@@ -196,16 +246,23 @@ internal static class ClientTests
     {
         using var server = new TestServer();
         using var dir = new TempDir();
+
+        // Release builds gate out soft_dog so callers must supply a host hardware-key callback.
+        var softCfg = server.Config(dir.Path);
+        softCfg.SoftDog = new SoftDog("ed25519", Enumerable.Repeat((byte)0x42, 32).ToArray());
+        var softRefused = HexlmClient.Create(softCfg);
+        Check.That(!softRefused.Ok && softRefused.Error!.Code == "invalid_argument", "soft_dog disabled in release: " + softRefused);
+
         var config = server.Config(dir.Path);
         config.Platform = "windows";
         config.VersionCode = 1;
         config.CodeSignKey = server.CodeSignKey;
-        config.SoftDog = new SoftDog("ed25519", Enumerable.Repeat((byte)0x42, 32).ToArray());
+        config.Dog = new HostEd25519Dog(Enumerable.Repeat((byte)0x42, 32).ToArray());
         using (var client = Check.Ok(HexlmClient.Create(config), "create"))
         {
             // RFC 8032's key for the seed, as Go's ed25519.NewKeyFromSeed makes it.
             var dog = client.Dog();
-            Check.Require(dog != null && dog.KeyVer == "ed25519", "soft dog");
+            Check.Require(dog != null && dog.KeyVer == "ed25519", "host ed25519 dog");
             Check.That(dog!.PublicKey == "2152f8d19b791d24453242e15f2eab6cb7cffa7b6a5ed30097960e069881db12", "public key " + dog.PublicKey);
             RegisterDog(server, dog.KeyVer, dog.PublicKey, "SN-ED");
             Check.Ok(await client.SignInDogAsync(), "sign in with the dog");
@@ -222,19 +279,30 @@ internal static class ClientTests
             var package = dir.File("package.bin");
             Check.Ok(await client.DownloadReleaseAsync(offer!, package), "download release");
             Check.That(Hex(Sha256(File.ReadAllBytes(package))) == sha, "package digest");
-            Check.That(!File.Exists(package + ".part"), "no partial file left");
+            Check.That(!Directory.EnumerateFiles(dir.Path, "*.part*").Any(), "no partial file left");
 
             // A manifest altered after signing is refused.
             Check.Require(ReleaseOffer.TryFromJson(offer!.ToJson(), out var tampered), "copy offer");
             tampered.Manifest = tampered.Manifest.Concat(new[] { (byte)' ' }).ToArray();
             var refused = client.VerifyRelease(tampered);
             Check.That(!refused.Ok && refused.Error!.Code == "release_rejected", "tampered manifest: " + refused);
+
+            // VersionCode == 0 must fail closed on VerifyRelease.
+            using var zeroDir = new TempDir();
+            var zeroCfg = server.Config(zeroDir.Path);
+            zeroCfg.Platform = "windows";
+            zeroCfg.VersionCode = 0;
+            zeroCfg.CodeSignKey = server.CodeSignKey;
+            using var zeroClient = Check.Ok(HexlmClient.Create(zeroCfg), "create zero version code");
+            var zeroRes = zeroClient.VerifyRelease(offer!);
+            Check.That(!zeroRes.Ok && zeroRes.Error!.Code == "invalid_argument", "zero version code refused: " + zeroRes);
         }
 
         // A P-256 dog signs r||s over SHA-256, which the server checks the same way.
         using var p256Dir = new TempDir();
+        using var hostP256 = new HostP256Dog();
         var p256Config = server.Config(p256Dir.Path);
-        p256Config.SoftDog = new SoftDog("p256");
+        p256Config.Dog = hostP256;
         using var p256 = Check.Ok(HexlmClient.Create(p256Config), "create p256");
         var key = p256.Dog();
         Check.Require(key != null && key.PublicKey.Length == 66 && (key.PublicKey.StartsWith("02", StringComparison.Ordinal) || key.PublicKey.StartsWith("03", StringComparison.Ordinal)), "compressed p256 key");
@@ -432,5 +500,146 @@ internal static class ClientTests
         public void Dispose() => _key.Dispose();
 
         private static string Compressed(byte[] x, byte[] y) => ((y[31] & 1) == 0 ? "02" : "03") + Hex(x);
+    }
+
+    /// <summary>RFC 8032 Ed25519 host key for tests on both net462 and net8.0 without soft_dog.</summary>
+    private sealed class HostEd25519Dog : IHexlmDog
+    {
+        private static readonly BigInteger P = (BigInteger.One << 255) - 19;
+        private static readonly BigInteger L = (BigInteger.One << 252) + BigInteger.Parse("27742317777372353535851937790883648493");
+        private static readonly BigInteger D = Mod(-121665 * BigInteger.ModPow(121666, P - 2, P), P);
+        private static readonly BigInteger Bx = BigInteger.Parse("15112221349535400772501151409588531511454012693041857206046113283949847762202");
+        private static readonly BigInteger By = BigInteger.Parse("46316835694926478169428394003475163141307993866256225615783033603165251855960");
+        private readonly struct Point
+        {
+            public readonly BigInteger X;
+            public readonly BigInteger Y;
+            public readonly BigInteger Z;
+            public readonly BigInteger T;
+
+            public Point(BigInteger x, BigInteger y, BigInteger z, BigInteger t)
+            {
+                X = x;
+                Y = y;
+                Z = z;
+                T = t;
+            }
+        }
+
+        private static readonly Point BasePoint = new(Bx, By, BigInteger.One, Mod(Bx * By, P));
+
+        private readonly BigInteger _scalar;
+        private readonly byte[] _prefix;
+        private readonly byte[] _publicBytes;
+
+        public HostEd25519Dog(byte[] seed)
+        {
+            var h = Sha512(seed);
+            h[0] &= 248;
+            h[31] &= 127;
+            h[31] |= 64;
+            _scalar = FromLittleEndian(h, 0, 32);
+            _prefix = new byte[32];
+            Buffer.BlockCopy(h, 32, _prefix, 0, 32);
+            _publicBytes = EncodePoint(Mul(_scalar, BasePoint));
+            PublicKey = Hex(_publicBytes);
+        }
+
+        public string KeyVer => "ed25519";
+
+        public string PublicKey { get; }
+
+        public byte[]? Sign(byte[] message)
+        {
+            var r = Mod(FromLittleEndian(Sha512(_prefix, message), 0, 64), L);
+            var rBytes = EncodePoint(Mul(r, BasePoint));
+            var k = Mod(FromLittleEndian(Sha512(rBytes, _publicBytes, message), 0, 64), L);
+            var s = Mod(r + (k * _scalar), L);
+            var sig = new byte[64];
+            Buffer.BlockCopy(rBytes, 0, sig, 0, 32);
+            Buffer.BlockCopy(ToLittleEndian32(s), 0, sig, 32, 32);
+            return sig;
+        }
+
+        private static BigInteger Mod(BigInteger x, BigInteger m)
+        {
+            var r = x % m;
+            return r.Sign < 0 ? r + m : r;
+        }
+
+        private static byte[] Sha512(params byte[][] parts)
+        {
+            using var sha = SHA512.Create();
+            var total = parts.Sum(p => p.Length);
+            var buf = new byte[total];
+            var off = 0;
+            foreach (var part in parts)
+            {
+                Buffer.BlockCopy(part, 0, buf, off, part.Length);
+                off += part.Length;
+            }
+
+            return sha.ComputeHash(buf);
+        }
+
+        private static BigInteger FromLittleEndian(byte[] src, int offset, int count)
+        {
+            var buf = new byte[count + 1];
+            Buffer.BlockCopy(src, offset, buf, 0, count);
+            return new BigInteger(buf);
+        }
+
+        private static byte[] ToLittleEndian32(BigInteger value)
+        {
+            var raw = value.ToByteArray();
+            var outBuf = new byte[32];
+            Buffer.BlockCopy(raw, 0, outBuf, 0, Math.Min(32, raw.Length));
+            return outBuf;
+        }
+
+        private static Point Add(Point p1, Point p2)
+        {
+            var a = Mod((p1.Y - p1.X) * (p2.Y - p2.X), P);
+            var b = Mod((p1.Y + p1.X) * (p2.Y + p2.X), P);
+            var c = Mod(p1.T * 2 * D * p2.T, P);
+            var d = Mod(p1.Z * 2 * p2.Z, P);
+            var e = Mod(b - a, P);
+            var f = Mod(d - c, P);
+            var g = Mod(d + c, P);
+            var h = Mod(b + a, P);
+            return new Point(Mod(e * f, P), Mod(g * h, P), Mod(f * g, P), Mod(e * h, P));
+        }
+
+        private static Point Mul(BigInteger k, Point point)
+        {
+            var res = new Point(BigInteger.Zero, BigInteger.One, BigInteger.One, BigInteger.Zero);
+            var addend = point;
+            while (k > 0)
+            {
+                if (!k.IsEven)
+                {
+                    res = Add(res, addend);
+                }
+
+                addend = Add(addend, addend);
+                k >>= 1;
+            }
+
+            return res;
+        }
+
+        private static byte[] EncodePoint(Point pt)
+        {
+            var zinv = BigInteger.ModPow(pt.Z, P - 2, P);
+            var x = Mod(pt.X * zinv, P);
+            var y = Mod(pt.Y * zinv, P);
+            var enc = ToLittleEndian32(y);
+            if (!x.IsEven)
+            {
+                enc[31] |= 0x80;
+            }
+
+            return enc;
+        }
     }
 }

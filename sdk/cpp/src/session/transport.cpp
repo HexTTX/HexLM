@@ -375,7 +375,7 @@ Error WinHttpTransport::Send(std::string_view method, std::string_view url,
                         available);
     if (!result.ok()) break;
     if (available == 0) break;
-    if (!streaming && response.size() + available > kMaxResponseBytes) {
+    if (!streaming && available > kMaxResponseBytes - response.size()) {
       result = Error::Of(ErrorCode::kNetwork, "response larger than the SDK accepts");
       break;
     }

@@ -299,6 +299,11 @@ class Client {
   Error Next(const Ctx& ctx, std::shared_ptr<const frames::Session>& session, uint64_t& gen,
              uint64_t& seq);
   Error AdoptLocked(SharedState st);
+  void RefreshFromSharedBeatLocked(SharedState st, int64_t now_ms);
+  bool SessionExpired() const;
+  bool RemainingTtlMs(int64_t& out_ms) const;
+  void ExpireIfOverdue(uint64_t gen);
+  void RecordSharedBeat(const Ctx& ctx, uint64_t gen, int64_t now_ms);
   std::shared_ptr<const frames::Session> CurrentSession() const;
   void DropSession();
   Error IdentityKind(pb::IdentityPlain& plain, std::string& kind);
@@ -355,7 +360,6 @@ class Client {
   SharedArea area_;
   std::string device_id_;
   int64_t jitter_ms_ = 0;
-  std::atomic<int64_t> offset_ms_{0};  // Server time minus local time, from the last response.
   Canceller stop_;                     // Ends the heartbeat loop.
   std::mutex join_mu_;                 // Serializes joining beater_.
   std::thread beater_;
@@ -370,6 +374,14 @@ class Client {
   uint64_t gen_ = 0;  // Generation of the shared session the view was built from.
   std::shared_ptr<const frames::Session> session_;
   uint64_t heartbeat_ms_ = 0;
+  uint64_t session_ttl_ms_ = 0;
+  std::chrono::steady_clock::time_point last_verified_mono_{};  // Monotonic last verified contact.
+  int64_t seen_beat_ms_ = 0;          // Last shared-area beat timestamp already accounted for.
+  int64_t verified_offset_ms_ = 0;    // Server minus local ms from the last verified response.
+  int64_t verified_srv_time_ms_ = 0;  // Exact server Unix ms from the last verified response.
+  int64_t verified_local_ms_ = 0;     // Local Unix ms captured alongside verified_srv_time_ms_.
+  int64_t skew_hint_ms_ = 0;          // Transient unauthenticated offset hint; never persisted.
+  bool has_skew_hint_ = false;
   std::string ack_;  // Message to acknowledge on the next request.
   std::set<std::string> shown_;
   std::optional<pb::RightsSnapshot> rights_;

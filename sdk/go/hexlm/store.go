@@ -1,8 +1,11 @@
 package hexlm
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -35,6 +38,8 @@ type chainRecord struct {
 	OffsetMs int64 `json:"offset_ms"`
 	// Rights is the last entitlement snapshot, marshaled.
 	Rights []byte `json:"rights,omitempty"`
+	// RolledBack latches once offline clock rollback is detected and clears on the next verified bootstrap.
+	RolledBack bool `json:"rolled_back,omitempty"`
 }
 
 func loadChain(s Store) (*chainRecord, error) {
@@ -42,6 +47,7 @@ func loadChain(s Store) (*chainRecord, error) {
 	if err != nil || raw == nil {
 		return nil, err
 	}
+	defer clear(raw)
 	var record chainRecord
 	if err := json.Unmarshal(raw, &record); err != nil {
 		return nil, err
@@ -80,6 +86,26 @@ func (f *fileStore) Load() ([]byte, error) {
 	return f.open(sealed)
 }
 
+// createExclusiveTemp allocates a uniquely named sibling file with O_CREATE|O_EXCL so a
+// pre-planted symlink or fixed temp filename cannot hijack the write target.
+func createExclusiveTemp(prefix string) (*os.File, string, error) {
+	var suffix [8]byte
+	for range 16 {
+		if _, err := rand.Read(suffix[:]); err != nil {
+			return nil, "", err
+		}
+		name := prefix + hex.EncodeToString(suffix[:])
+		file, err := os.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600) // #nosec G304 -- caller controls target directory
+		if err == nil {
+			return file, name, nil
+		}
+		if !errors.Is(err, fs.ErrExist) {
+			return nil, "", err
+		}
+	}
+	return nil, "", fmt.Errorf("hexlm: could not allocate temporary file for %s", prefix)
+}
+
 // Save writes beside the file and renames over it, so a crash never leaves half a chain.
 func (f *fileStore) Save(data []byte) error {
 	sealed, err := f.seal(data)
@@ -89,11 +115,32 @@ func (f *fileStore) Save(data []byte) error {
 	if err := os.MkdirAll(filepath.Dir(f.path), 0o700); err != nil {
 		return err
 	}
-	temp := f.path + ".tmp"
-	if err := os.WriteFile(temp, sealed, 0o600); err != nil {
+	file, temp, err := createExclusiveTemp(f.path + ".tmp.")
+	if err != nil {
 		return err
 	}
-	return os.Rename(temp, f.path)
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = os.Remove(temp)
+		}
+	}()
+	if _, err := file.Write(sealed); err != nil {
+		_ = file.Close()
+		return err
+	}
+	if err := file.Sync(); err != nil {
+		_ = file.Close()
+		return err
+	}
+	if err := file.Close(); err != nil {
+		return err
+	}
+	if err := os.Rename(temp, f.path); err != nil {
+		return err
+	}
+	cleanup = false
+	return nil
 }
 
 func (f *fileStore) Delete() error {
