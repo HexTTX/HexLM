@@ -48,7 +48,7 @@ const inputClass = ['app-control-panel h-9 w-full min-w-0 rounded-md sm:h-8', di
 const lockOptions = computed(() => {
     const codes = new Set(props.features);
     if (props.entry?.required_feat) codes.add(props.entry.required_feat);
-    return [...codes].sort();
+    return [...codes].sort((a, b) => a.localeCompare(b));
 });
 const urlInvalid = computed(() => form.url.trim() !== '' && !linkUrlValid(form.url.trim(), props.limits.max_url_chars));
 

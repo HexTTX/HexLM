@@ -168,12 +168,20 @@ const handleSidebarClick = async (item: MenuItem) => {
     await nextTick();
     const firstChild = item.children?.[0];
     if (firstChild) {
-      router.push(firstChild.path);
+      await router.push(firstChild.path);
     } else {
-      router.push(item.path);
+      await router.push(item.path);
     }
   } catch (error) {
     console.error('Navigation error:', error);
+  }
+};
+
+const navigateToPath = async (path: string, label: string) => {
+  try {
+    await router.push(path);
+  } catch (error) {
+    console.error(label, error);
   }
 };
 
@@ -184,11 +192,7 @@ const mobileTabSwipeNavigation = useMobileTabSwipeNavigation({
     return (activeParentMenu.value?.children?.length ?? 0) > 1 && isMobileViewport();
   },
   navigate: (path) => {
-    try {
-      router.push(path);
-    } catch (error) {
-      console.error('Mobile tab navigation error:', error);
-    }
+    void navigateToPath(path, 'Mobile tab navigation error:');
   },
 });
 

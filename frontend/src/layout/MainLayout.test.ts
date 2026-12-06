@@ -721,7 +721,7 @@ describe('MainLayout', () => {
     const header = wrapper.get('[data-testid="admin-layout-header"]')
 
     expect(header.find('[data-page-tabs-list]').exists()).toBe(true)
-    expect(header.find('#app-selector').exists()).toBe(true)
+    expect(header.find('#header-app-selector').exists()).toBe(true)
     expect(wrapper.find('[data-testid="admin-page-toolbar"]').exists()).toBe(false)
   })
 

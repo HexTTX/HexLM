@@ -257,14 +257,19 @@ jobs:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
           SONAR_HOST_URL: ${{ secrets.SONAR_HOST_URL }}
         run: |
-          sonar_test_inclusions='**/*_test.go,frontend/e2e/**/*.ts,frontend/src/**/*.test.ts,frontend/src/test/**/*.ts,scripts/**/*.test.mjs,sdk/cpp/tests/**,sdk/csharp/tests/**,sdk/python/tests/**'
+          sonar_project_version="$(node -p "require('./frontend/package.json').version")"
+          sonar_test_inclusions='**/*_test.go,frontend/e2e/**/*.ts,frontend/src/**/*.test.ts,frontend/src/test/**/*.ts,internal/sdktest/**,scripts/**/*.test.mjs,sdk/cpp/tests/**,sdk/csharp/tests/**,sdk/python/tests/**'
+          sonar_exclusions='frontend/public/fonts/**,sdk/cpp/third_party/**,sdk/cpp/src/pb/**,sdk/csharp/src/HexLM.Sdk/Messages.g.cs,sdk/go/termv1/term.pb.go,sdk/python/src/hexlm/messages.py'
+          sonar_coverage_exclusions='sdk/*/gen/**,sdk/cpp/src/**,sdk/csharp/src/**,sdk/python/src/**'
           sonar_javascript_lcov='frontend/coverage/lcov.info,coverage/node-scripts.lcov'
           sonar-scanner \
             -Dsonar.projectKey=HexLM \
+            -Dsonar.projectVersion="$sonar_project_version" \
             -Dsonar.sources=. \
             -Dsonar.tests=. \
             -Dsonar.test.inclusions="$sonar_test_inclusions" \
-            -Dsonar.exclusions='frontend/public/fonts/**,sdk/cpp/third_party/**' \
+            -Dsonar.exclusions="$sonar_exclusions" \
+            -Dsonar.coverage.exclusions="$sonar_coverage_exclusions" \
             -Dsonar.javascript.lcov.reportPaths="$sonar_javascript_lcov" \
             -Dsonar.go.coverage.reportPaths=coverage.out
 

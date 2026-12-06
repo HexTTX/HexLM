@@ -61,5 +61,5 @@ export function jsonState(value: string): 'valid' | 'invalid' | null {
 // its tier bundles and its single feature sales, so a code sold on its own can also lock a key.
 export function lineFeatureCodes(response: { feat_codes?: unknown }): string[] {
     const codes = Array.isArray(response.feat_codes) ? response.feat_codes : [];
-    return [...new Set(codes.filter((code): code is string => typeof code === 'string' && code !== ''))].sort();
+    return [...new Set(codes.filter((code): code is string => typeof code === 'string' && code !== ''))].sort((a, b) => a.localeCompare(b));
 }

@@ -31,7 +31,7 @@ export const TELEMETRY_RANGES: ReadonlyArray<{ value: string; label: string }> =
 
 // telemetryExtraText puts the event's own fields on one line as key=value pairs, in key order.
 export function telemetryExtraText(extra: Record<string, string>): string {
-    return Object.keys(extra).sort().map(key => `${key}=${extra[key]}`).join(' ');
+    return Object.keys(extra).sort((a, b) => a.localeCompare(b)).map(key => `${key}=${extra[key]}`).join(' ');
 }
 
 // formatEventTime shows when an event happened to the second, without the year.

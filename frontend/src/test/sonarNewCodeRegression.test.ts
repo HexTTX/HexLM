@@ -88,19 +88,23 @@ describe('SonarQube new-code regressions', () => {
     expect(workflow).toContain('test -s frontend/coverage/lcov.info')
     expect(workflow).toContain('test -s coverage/node-scripts.lcov')
     expect(workflow).toContain('test -s coverage.out')
+    expect(workflow).toContain("sonar_project_version=\"$(node -p \"require('./frontend/package.json').version\")\"")
+    expect(workflow).toContain('-Dsonar.projectVersion="$sonar_project_version"')
     expect(workflow).toContain("sonar_javascript_lcov='frontend/coverage/lcov.info,coverage/node-scripts.lcov'")
     expect(workflow).toContain('-Dsonar.javascript.lcov.reportPaths="$sonar_javascript_lcov"')
     expect(workflow).toContain('-Dsonar.go.coverage.reportPaths=coverage.out')
-    expect(workflow).toContain("-Dsonar.exclusions='frontend/public/fonts/**,sdk/cpp/third_party/**'")
+    expect(workflow).toContain("sonar_exclusions='frontend/public/fonts/**,sdk/cpp/third_party/**,sdk/cpp/src/pb/**,sdk/csharp/src/HexLM.Sdk/Messages.g.cs,sdk/go/termv1/term.pb.go,sdk/python/src/hexlm/messages.py'")
+    expect(workflow).toContain('-Dsonar.exclusions="$sonar_exclusions"')
   })
 
-  it('classifies test-only files outside production coverage', () => {
+  it('classifies test-only files and non-Linux native SDKs outside production coverage', () => {
     const workflow = readRepositorySource('.gitea/workflows/sonarqube.yml')
 
     expect(workflow).toContain('-Dsonar.tests=.')
-    expect(workflow).toContain("sonar_test_inclusions='**/*_test.go,frontend/e2e/**/*.ts,frontend/src/**/*.test.ts,frontend/src/test/**/*.ts,scripts/**/*.test.mjs,sdk/cpp/tests/**,sdk/csharp/tests/**,sdk/python/tests/**'")
+    expect(workflow).toContain("sonar_test_inclusions='**/*_test.go,frontend/e2e/**/*.ts,frontend/src/**/*.test.ts,frontend/src/test/**/*.ts,internal/sdktest/**,scripts/**/*.test.mjs,sdk/cpp/tests/**,sdk/csharp/tests/**,sdk/python/tests/**'")
     expect(workflow).toContain('-Dsonar.test.inclusions="$sonar_test_inclusions"')
-    expect(workflow).not.toContain('sonar.coverage.exclusions')
+    expect(workflow).toContain("sonar_coverage_exclusions='sdk/*/gen/**,sdk/cpp/src/**,sdk/csharp/src/**,sdk/python/src/**'")
+    expect(workflow).toContain('-Dsonar.coverage.exclusions="$sonar_coverage_exclusions"')
   })
 
   it('fails the workflow when the uploaded analysis does not pass the quality gate', () => {
