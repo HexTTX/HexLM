@@ -129,24 +129,24 @@ func TestTheFirstPaymentOfAnInviteeRewardsItsInviterOnce(t *testing.T) {
 	nextMonth := identityTestNow.AddDate(0, 1, 0)
 	require.Equal(t, models.InviteRewardSameDevice, pay("erin", nextMonth).Status)
 
-	// A full trial cap records the reward it could not give.
+	// A full trial cap does not block or forfeit a paid referral's invite reward.
 	config.ConfigData.CardIssue.TrialCap = 1
 	_, err = NewTrialCardService(db).Issue(IssueTrialCardsInput{AppID: "line-1", ItemCode: models.TimeTierCustom + ":60", Count: 1, Now: nextMonth})
 	require.NoError(t, err)
-	require.Equal(t, models.InviteRewardCapFull, pay("frank", nextMonth).Status)
+	require.Equal(t, models.InviteRewardIssued, pay("frank", nextMonth).Status)
 
 	info, err = NewInviteService(db).Info(amy, identityTestNow)
 	require.NoError(t, err)
 	require.EqualValues(t, 5, info.Invited)
-	require.EqualValues(t, 2, info.Rewarded)
-	require.EqualValues(t, 3, info.Skipped)
+	require.EqualValues(t, 3, info.Rewarded)
+	require.EqualValues(t, 2, info.Skipped)
 	require.Zero(t, info.MonthLeft)
-	require.Len(t, info.Cards, 2, "the reward cards it can still redeem")
+	require.Len(t, info.Cards, 3, "the reward cards it can still redeem")
 
 	counts, err := NewEndUserAdminService(db).InvitesOf("line-1", amy.EndUser.EndUserID, identityTestNow)
 	require.NoError(t, err)
 	require.EqualValues(t, 5, counts.Invited)
-	require.EqualValues(t, 2, counts.Rewarded)
+	require.EqualValues(t, 3, counts.Rewarded)
 	require.Nil(t, counts.InvitedBy)
 	counts, err = NewEndUserAdminService(db).InvitesOf("line-1", invitees["bob"].EndUser.EndUserID, identityTestNow)
 	require.NoError(t, err)
@@ -170,4 +170,45 @@ func TestAnInviteRewardFollowsTheLinesBillingAxis(t *testing.T) {
 	require.EqualValues(t, 90*60, grant.Seconds)
 	_, _, ok = inviteRewardItem(models.SignupPolicy{}, models.BillingModeTime)
 	require.False(t, ok, "no amount, no reward")
+}
+
+func TestPaidInviteRewardIsNotBlockedByOldOrFullCoinSignupGifts(t *testing.T) {
+	db, _ := setupSignUpTest(t, 2, models.SignupPolicy{GiftEnabled: true, GiftCoin: 50, InviteEnabled: true, InviteCoin: 40, InviteMonthlyCap: 5})
+	require.NoError(t, db.AutoMigrate(&models.Purchase{}, &models.RedeemCode{}, &models.InviteReward{}, &models.Appeal{}, &models.ReissueCredential{}))
+
+	// Fill coin-line with 210 old (>30d) unspent coin gifts and 2 live recent gifts (hitting cap=2).
+	oldTime := identityTestNow.AddDate(0, 0, -45)
+	for i := range 210 {
+		id := "dormant-coin-" + strings.Repeat("0", 3-len(string(rune('0'+i%10)))) + string(rune('a'+i/26)) + string(rune('a'+i%26))
+		require.NoError(t, db.Create(&models.Entitlement{
+			EntitlementID: "ent-" + id, AppID: "coin-line", EndUserID: id,
+			CoinBalance: 50, TrialGrant: true, CreatedAt: oldTime, UpdatedAt: oldTime,
+		}).Error)
+	}
+	inviter, gifted := signUp(t, db, "coin-line", "inviter@example.com", identityTestNow)
+	require.True(t, gifted)
+	info, err := NewInviteService(db).Info(inviter, identityTestNow)
+	require.NoError(t, err)
+
+	contact, err := NewCodeContact(kit.ContactEmail, "buyer@example.com")
+	require.NoError(t, err)
+	var coinApp models.App
+	require.NoError(t, db.Take(&coinApp, "app_id = ?", "coin-line").Error)
+	invitee, gifted, err := NewIdentityService(db).SignUp(SignUpInput{
+		App: &coinApp, Contact: contact, Password: "Correct-Horse-9", InviteCode: info.Code, Now: identityTestNow,
+	})
+	require.NoError(t, err)
+	require.True(t, gifted, "cap=2 now full with 2 recent gifts")
+
+	// Even with TrialCap completely saturated by recent signup gifts, a paid referral still issues
+	// its InviteReward and records TriggerPurchaseID.
+	triggerID := "puTriggerCoin00001"
+	require.NoError(t, db.Transaction(func(tx *gorm.DB) error {
+		return rewardInviterInTx(tx, "coin-line", invitee.EndUser.EndUserID, identityTestNow, triggerID)
+	}))
+	reward := rewardOf(t, db, invitee.EndUser.EndUserID)
+	require.Equal(t, models.InviteRewardIssued, reward.Status)
+	require.NotNil(t, reward.TriggerPurchaseID)
+	require.Equal(t, triggerID, *reward.TriggerPurchaseID)
+	require.NotNil(t, reward.PurchaseID)
 }

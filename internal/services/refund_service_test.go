@@ -421,3 +421,119 @@ func TestRefundSweepSettlesOrphanedAskWhenPurchaseIsMissing(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, RefundSweepResult{}, again)
 }
+
+func TestRefundClawsBackInviteRewardCardsAndRedeemedTime(t *testing.T) {
+	f := setupRefunds(t)
+	require.NoError(t, f.db.AutoMigrate(&models.SignupPolicy{}, &models.ReissueCredential{}))
+	require.NoError(t, f.db.Create(&models.SignupPolicy{
+		AppID: "line-1", InviteEnabled: true, InviteMinutes: 120, InviteMonthlyCap: 5,
+	}).Error)
+	f.gateway.refundAnswer = &payment.RefundResponse{Status: payment.RefundStatusSuccess}
+
+	// Create inviter and invitee (setupInApp only seeds alice's entitlement, not an end_users row).
+	inviterID := "inviter-1"
+	inviteeID := f.alice.EndUser.EndUserID
+	require.NoError(t, f.db.Create(&models.EndUser{
+		EndUserID: inviterID, AppID: "line-1", Mode: models.EndUserModeAccount, CreatedAt: flowNow,
+	}).Error)
+	require.NoError(t, f.db.Create(&models.Entitlement{
+		EntitlementID: uuid.NewString(), AppID: "line-1", EndUserID: inviterID, CreatedAt: flowNow, UpdatedAt: flowNow,
+	}).Error)
+	require.NoError(t, f.db.Create(&models.EndUser{
+		EndUserID: inviteeID, AppID: "line-1", Mode: models.EndUserModeAccount, InvitedBy: &inviterID, CreatedAt: flowNow,
+	}).Error)
+
+	// In-app purchase triggers InviteReward with TriggerPurchaseID populated.
+	inApp := f.buy(t, models.ItemTypeTime, models.TimeTierWeek)
+	f.paid(t, inApp)
+	var reward models.InviteReward
+	require.NoError(t, f.db.Take(&reward, "invitee_id = ?", inviteeID).Error)
+	require.Equal(t, models.InviteRewardIssued, reward.Status)
+	require.NotNil(t, reward.TriggerPurchaseID)
+	require.Equal(t, inApp.PurchaseID, *reward.TriggerPurchaseID)
+	require.NotNil(t, reward.PurchaseID)
+
+	// Inviter redeems the reward card before the invitee refunds, gaining 120 minutes.
+	var rewardCard models.RedeemCode
+	require.NoError(t, f.db.Take(&rewardCard, "purchase_id = ?", *reward.PurchaseID).Error)
+	require.Nil(t, rewardCard.RevokedAt)
+	rewardCodes, err := NewRedeemCodeService(nil, f.db).LiveCodesByPurchase("line-1", []string{*reward.PurchaseID}, flowNow)
+	require.NoError(t, err)
+	require.Len(t, rewardCodes[*reward.PurchaseID], 1)
+	_, err = NewPurchaseRedeemCodeService(f.db).Redeem(RedeemInput{
+		AppID: "line-1", Code: rewardCodes[*reward.PurchaseID][0], EndUserID: inviterID, Now: flowNow,
+	})
+	require.NoError(t, err)
+	inviterBefore, err := NewEntitlementService(f.db).Get("line-1", inviterID)
+	require.NoError(t, err)
+	requireSameTime(t, flowNow.Add(120*time.Minute), inviterBefore.ExpiresAt)
+
+	// Refunding the invitee's in-app order revokes the reward card and reclaims the inviter's 120m.
+	now := flowNow.Add(10 * time.Minute)
+	storedInApp := f.reload(t, inApp.PurchaseID)
+	ask, err := f.refunds.Start(storedInApp.PurchaseID, "退款", f.owner(storedInApp.DisplayCode), now)
+	require.NoError(t, err)
+	require.Equal(t, models.RefundAskRefunded, ask.Status)
+
+	require.NoError(t, f.db.Take(&rewardCard, "redeem_code_id = ?", rewardCard.RedeemCodeID).Error)
+	require.NotNil(t, rewardCard.RevokedAt, "reward card must be revoked on invitee refund")
+	inviterAfter, err := NewEntitlementService(f.db).Get("line-1", inviterID)
+	require.NoError(t, err)
+	requireSameTime(t, now, inviterAfter.ExpiresAt)
+
+	// Store-card referral: invitee redeems a paid store card (unredeemed reward card for inviter),
+	// then store order is refunded -> unredeemed reward card is revoked.
+	invitee2ID := "invitee-store-2"
+	require.NoError(t, f.db.Create(&models.EndUser{
+		EndUserID: invitee2ID, AppID: "line-1", Mode: models.EndUserModeAccount, InvitedBy: &inviterID, CreatedAt: flowNow,
+	}).Error)
+	require.NoError(t, f.db.Create(&models.Entitlement{
+		EntitlementID: uuid.NewString(), AppID: "line-1", EndUserID: invitee2ID, CreatedAt: flowNow, UpdatedAt: flowNow,
+	}).Error)
+	storeOrder := f.paidStoreMonth(t)
+	storeCodes, err := NewRedeemCodeService(nil, f.db).LiveCodesByPurchase("line-1", []string{storeOrder.PurchaseID}, flowNow)
+	require.NoError(t, err)
+	require.Len(t, storeCodes[storeOrder.PurchaseID], 1)
+	_, err = NewPurchaseRedeemCodeService(f.db).Redeem(RedeemInput{
+		AppID: "line-1", Code: storeCodes[storeOrder.PurchaseID][0], EndUserID: invitee2ID, Now: flowNow,
+	})
+	require.NoError(t, err)
+	var storeReward models.InviteReward
+	require.NoError(t, f.db.Take(&storeReward, "invitee_id = ?", invitee2ID).Error)
+	require.NotNil(t, storeReward.TriggerPurchaseID)
+	require.Equal(t, storeOrder.PurchaseID, *storeReward.TriggerPurchaseID)
+
+	ask2, err := f.refunds.Start(storeOrder.PurchaseID, "退款", f.owner(storeOrder.DisplayCode), now)
+	require.NoError(t, err)
+	require.Equal(t, models.RefundAskRefunded, ask2.Status)
+	var storeRewardCard models.RedeemCode
+	require.NoError(t, f.db.Take(&storeRewardCard, "purchase_id = ?", *storeReward.PurchaseID).Error)
+	require.NotNil(t, storeRewardCard.RevokedAt, "unredeemed store referral reward card must be revoked")
+
+	// Legacy reward (TriggerPurchaseID == nil) is also clawed back when the refunded order was the
+	// invitee's only paid purchase.
+	invitee3ID := "invitee-legacy-3"
+	require.NoError(t, f.db.Create(&models.EndUser{
+		EndUserID: invitee3ID, AppID: "line-1", Mode: models.EndUserModeAccount, InvitedBy: &inviterID, CreatedAt: flowNow,
+	}).Error)
+	require.NoError(t, f.db.Create(&models.Entitlement{
+		EntitlementID: uuid.NewString(), AppID: "line-1", EndUserID: invitee3ID, CreatedAt: flowNow, UpdatedAt: flowNow,
+	}).Error)
+	legacyOrder := f.paidStoreMonth(t)
+	legacyCodes, err := NewRedeemCodeService(nil, f.db).LiveCodesByPurchase("line-1", []string{legacyOrder.PurchaseID}, flowNow)
+	require.NoError(t, err)
+	_, err = NewPurchaseRedeemCodeService(f.db).Redeem(RedeemInput{
+		AppID: "line-1", Code: legacyCodes[legacyOrder.PurchaseID][0], EndUserID: invitee3ID, Now: flowNow,
+	})
+	require.NoError(t, err)
+	var legacyReward models.InviteReward
+	require.NoError(t, f.db.Take(&legacyReward, "invitee_id = ?", invitee3ID).Error)
+	require.NoError(t, f.db.Model(&models.InviteReward{}).Where("reward_id = ?", legacyReward.RewardID).Update("trigger_purchase_id", nil).Error)
+
+	ask3, err := f.refunds.Start(legacyOrder.PurchaseID, "退款", f.owner(legacyOrder.DisplayCode), now)
+	require.NoError(t, err)
+	require.Equal(t, models.RefundAskRefunded, ask3.Status)
+	var legacyRewardCard models.RedeemCode
+	require.NoError(t, f.db.Take(&legacyRewardCard, "purchase_id = ?", *legacyReward.PurchaseID).Error)
+	require.NotNil(t, legacyRewardCard.RevokedAt, "legacy nil-trigger reward card must be revoked for sole paid purchase")
+}

@@ -8,7 +8,6 @@ import (
 	"strings"
 	"time"
 
-	"hexlm/config"
 	"hexlm/database/models"
 	"hexlm/internal/biztime"
 
@@ -95,9 +94,9 @@ func issuedInvitesSinceInTx(tx *gorm.DB, inviterID string, since time.Time) (int
 
 // rewardInviterInTx rewards the inviter of an identity that just paid.
 // Only the first payment counts: the invitee's row is unique, so a later payment, or
-// one racing this, writes nothing. A shared device, a full month or a full trial cap is recorded
+// one racing this, writes nothing. A shared device or a full monthly invite cap is recorded
 // instead of a card; a line with invites off records nothing.
-func rewardInviterInTx(tx *gorm.DB, appID, inviteeID string, now time.Time) error {
+func rewardInviterInTx(tx *gorm.DB, appID, inviteeID string, now time.Time, triggerPurchaseID ...string) error {
 	var invitee models.EndUser
 	err := tx.Select("end_user_id", "invited_by").Where("app_id = ? AND end_user_id = ?", appID, inviteeID).Take(&invitee).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) || (err == nil && invitee.InvitedBy == nil) {
@@ -122,7 +121,26 @@ func rewardInviterInTx(tx *gorm.DB, appID, inviteeID string, now time.Time) erro
 	if !policy.InviteEnabled || !ok {
 		return nil
 	}
-	reward := models.InviteReward{RewardID: uuid.NewString(), AppID: appID, InviterID: *invitee.InvitedBy, InviteeID: inviteeID, CreatedAt: now}
+	var triggerID *string
+	if len(triggerPurchaseID) > 0 && strings.TrimSpace(triggerPurchaseID[0]) != "" {
+		id := strings.TrimSpace(triggerPurchaseID[0])
+		triggerID = &id
+	} else {
+		// In-app fulfillment calls rewardInviterInTx without the optional purchase ID; infer the
+		// currently paid in-app order for this invitee so refund clawback can locate it directly.
+		var paidPurchase models.Purchase
+		if err := tx.Select("purchase_id").
+			Where("app_id = ? AND end_user_id = ? AND channel = ? AND amount_minor > 0 AND status IN ?",
+				appID, inviteeID, models.PurchaseChannelInApp, []string{models.PurchaseStatusPaid, models.PurchaseStatusFulfilled}).
+			Order("paid_at DESC, purchased_at DESC").Take(&paidPurchase).Error; err == nil && paidPurchase.PurchaseID != "" {
+			id := paidPurchase.PurchaseID
+			triggerID = &id
+		}
+	}
+	reward := models.InviteReward{
+		RewardID: uuid.NewString(), AppID: appID, InviterID: *invitee.InvitedBy, InviteeID: inviteeID,
+		TriggerPurchaseID: triggerID, CreatedAt: now,
+	}
 	if reward.Status, err = inviteRewardStatusInTx(tx, appID, reward.InviterID, inviteeID, policy, now); err != nil {
 		return err
 	}
@@ -149,7 +167,8 @@ func rewardInviterInTx(tx *gorm.DB, appID, inviteeID string, now time.Time) erro
 }
 
 // inviteRewardStatusInTx decides whether a reward goes out: not when the two ever signed in on one
-// device, not past the inviter's monthly cap, not past the line's trial cap.
+// device and not past the inviter's monthly cap. Paid referral rewards are decoupled from the
+// unpaid trial/signup-gift cap because they require a real payment and have their own monthly cap.
 func inviteRewardStatusInTx(tx *gorm.DB, appID, inviterID, inviteeID string, policy models.SignupPolicy, now time.Time) (string, error) {
 	var shared int64
 	inviteeDevices := tx.Model(&models.ReissueCredential{}).Select("device_id").Where("end_user_id = ?", inviteeID)
@@ -166,17 +185,6 @@ func inviteRewardStatusInTx(tx *gorm.DB, appID, inviterID, inviteeID string, pol
 	}
 	if issued >= int64(max(policy.InviteMonthlyCap, 1)) {
 		return models.InviteRewardMonthFull, nil
-	}
-	cards, err := countLiveTrialCardsInTx(tx, appID, now)
-	if err != nil {
-		return "", err
-	}
-	gifts, err := countLiveGiftsInTx(tx, appID, now)
-	if err != nil {
-		return "", err
-	}
-	if cards+gifts >= int64(config.GetTrialCap()) {
-		return models.InviteRewardCapFull, nil
 	}
 	return models.InviteRewardIssued, nil
 }
@@ -206,7 +214,7 @@ func rewardInviterForCardInTx(tx *gorm.DB, card *models.RedeemCode, endUserID st
 	if purchase.Channel != models.PurchaseChannelStore || purchase.AmountMinor <= 0 {
 		return nil
 	}
-	return rewardInviterInTx(tx, card.AppID, endUserID, now)
+	return rewardInviterInTx(tx, card.AppID, endUserID, now, purchase.PurchaseID)
 }
 
 // InviteInfo is what the client's "my invites" shows: the identity's code, how many signed up with

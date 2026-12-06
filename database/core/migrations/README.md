@@ -64,13 +64,14 @@ Upgrade Flow). Backups are best-effort and never block startup.
 `migrations/<driver>/000001_baseline.sql` captures the initial schema.
 `000002_unique_order_payment_no.sql` is the first incremental migration and is
 present for SQLite, MySQL, and PostgreSQL. The current latest migration is
-`000106_reissue_credentials_app_device_index.sql` (106 versioned migrations aligned across SQLite,
+`000107_invite_reward_trigger_purchase.sql` (107 versioned migrations aligned across SQLite,
 MySQL, and PostgreSQL). Major milestones include the unified identity,
 entitlement, device-chain, and binary terminal protocol tables (`000058`–`000080`),
 commerce/payment/storefront/promotion/alert/level/appeal/enterprise-org schemas
 (`000081`–`000102`), JWT keyrings (`000103`), console Passkey/TOTP MFA
 credentials (`000104_console_mfa.sql`), hot-query retention/dashboard indexes
-(`000105_hot_query_indexes.sql`), and the `reissue_credentials(app_id, device_id, end_user_id)`
-covering index for `ObserveAuth` link-density checks (`000106_reissue_credentials_app_device_index.sql`). Keep the sequence, `expectedMigrationCount`
+(`000105_hot_query_indexes.sql`), the `reissue_credentials(app_id, device_id, end_user_id)`
+covering index (`000106_reissue_credentials_app_device_index.sql`), and
+`invite_rewards.trigger_purchase_id` for refund clawback (`000107_invite_reward_trigger_purchase.sql`). Keep the sequence, `expectedMigrationCount`
 in `versioned_migrations_test.go`, and driver parity aligned whenever adding a
 new migration.

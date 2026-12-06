@@ -38,6 +38,9 @@ var (
 	ErrCoinAmountInvalid = errors.New("coin amount must be positive")
 	// ErrOpIDInvalid rejects an empty or overlong operation ID.
 	ErrOpIDInvalid = errors.New("invalid operation id")
+	// ErrCoinSpendOpIDConflict rejects a retried OpID that carries a different deduction amount
+	// than the spend already recorded under it.
+	ErrCoinSpendOpIDConflict = errors.New("coin spend op_id already used with a different amount")
 )
 
 // maxOpIDLength is the longest operation ID a client may choose: the terminal protocol caps it at
@@ -332,7 +335,7 @@ func (s *EntitlementService) DeductCoins(input CoinDeductInput) (*CoinDeductResu
 	if now.IsZero() {
 		now = time.Now()
 	}
-	if replayed, err := s.replayedSpend(input.AppID, input.EndUserID, opID); err != nil || replayed != nil {
+	if replayed, err := s.replayedSpend(input.AppID, input.EndUserID, opID, input.Amount); err != nil || replayed != nil {
 		return replayed, err
 	}
 
@@ -360,7 +363,7 @@ func (s *EntitlementService) DeductCoins(input CoinDeductInput) (*CoinDeductResu
 	})
 	if isUniqueViolationOn(err, "coin_spends", "idx_coin_spends_op", "op_id") {
 		// A concurrent request with the same OpID won; the rollback undid this deduction.
-		return s.replayedSpend(input.AppID, input.EndUserID, opID)
+		return s.replayedSpend(input.AppID, input.EndUserID, opID, input.Amount)
 	}
 	if err != nil {
 		return nil, err
@@ -372,12 +375,17 @@ func (s *EntitlementService) DeductCoins(input CoinDeductInput) (*CoinDeductResu
 	return &CoinDeductResult{Balance: entitlement.CoinBalance}, nil
 }
 
-func (s *EntitlementService) replayedSpend(appID, endUserID, opID string) (*CoinDeductResult, error) {
-	var count int64
-	err := s.db.Model(&models.CoinSpend{}).
-		Where("end_user_id = ? AND app_id = ? AND op_id = ?", endUserID, appID, opID).Count(&count).Error
-	if err != nil || count == 0 {
+func (s *EntitlementService) replayedSpend(appID, endUserID, opID string, amount int64) (*CoinDeductResult, error) {
+	var spend models.CoinSpend
+	err := s.db.Where("end_user_id = ? AND app_id = ? AND op_id = ?", endUserID, appID, opID).Take(&spend).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, nil
+	}
+	if err != nil {
 		return nil, err
+	}
+	if spend.Amount != amount {
+		return nil, ErrCoinSpendOpIDConflict
 	}
 	entitlement, err := s.Get(appID, endUserID)
 	if err != nil {

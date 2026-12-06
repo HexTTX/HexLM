@@ -214,3 +214,68 @@ func TestApplyTimeAndFreezeGrantRejectDurationOverflow(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, second.ExpiresAt.After(*first.ExpiresAt), "sequential Add must advance expiry without int64 wrap")
 }
+
+func TestEditionTimeRatioPrefersCanonicalMonthOrLongestSharedTierOverShortCard(t *testing.T) {
+	db, service, id := setupEditionLine(t)
+	// Add skewed short-tier Days prices (500 vs 600 -> 5/6) alongside Month (2000 vs 6000 -> 1/3).
+	for _, row := range []struct {
+		edition string
+		amount  int64
+	}{
+		{"", 500},
+		{"ed-max", 600},
+	} {
+		require.NoError(t, db.Create(&models.Pricing{
+			PriceID: uuid.NewString(), AppID: "line-1", ItemType: models.ItemTypeTime,
+			ItemCode: models.TimeTierDays, EditionID: row.edition, AmountMinor: row.amount,
+			Currency: models.CurrencyCNY, CreatedAt: identityTestNow, UpdatedAt: identityTestNow,
+		}).Error)
+	}
+
+	// Hold 30 main-line days, then upgrade with a 1-day ed-max card. Conversion must use Month
+	// (2000/6000 = 1/3 -> 10 days), NOT Days (500/600 -> 25 days).
+	_, err := service.ApplyGrant("line-1", id, monthGrant, identityTestNow)
+	require.NoError(t, err)
+	dayGrant := Grant{Kind: GrantTime, Tier: models.TimeTierDays, Seconds: day}
+	entitlement, err := service.ApplyGrant("line-1", id, editionGrant(dayGrant, "ed-max"), identityTestNow)
+	require.NoError(t, err)
+	requireEdition(t, "ed-max", entitlement)
+	requireSameTime(t, identityTestNow.Add(10*24*time.Hour+24*time.Hour), entitlement.ExpiresAt)
+
+	// Without Month on either side, Year (20000/50000 = 2/5) must still beat Days (500/600).
+	require.NoError(t, db.Where("app_id = ? AND item_code = ?", "line-1", models.TimeTierMonth).Delete(&models.Pricing{}).Error)
+	id2 := newOAuthIdentity(t, db, "line-1").EndUser.EndUserID
+	_, err = service.ApplyGrant("line-1", id2, monthGrant, identityTestNow)
+	require.NoError(t, err)
+	entitlement, err = service.ApplyGrant("line-1", id2, editionGrant(dayGrant, "ed-max"), identityTestNow)
+	require.NoError(t, err)
+	requireSameTime(t, identityTestNow.Add(12*24*time.Hour+24*time.Hour), entitlement.ExpiresAt)
+}
+
+func TestEditionTimeRatioUsesUnitPriceWhenEditionsHaveDisjointTiers(t *testing.T) {
+	db, service, id := setupEditionLine(t)
+	require.NoError(t, db.Where("app_id = ?", "line-1").Delete(&models.Pricing{}).Error)
+	// Main line only sells Week at 700 fen (100 fen/day); ed-pro only sells Month at 6000 fen (200 fen/day).
+	// Disjoint tiers must convert by per-second unit price ratio (1/2), not blindly 1:1.
+	for _, row := range []struct {
+		edition, code string
+		amount        int64
+	}{
+		{"", models.TimeTierWeek, 700},
+		{"ed-pro", models.TimeTierMonth, 6000},
+	} {
+		require.NoError(t, db.Create(&models.Pricing{
+			PriceID: uuid.NewString(), AppID: "line-1", ItemType: models.ItemTypeTime,
+			ItemCode: row.code, EditionID: row.edition, AmountMinor: row.amount,
+			Currency: models.CurrencyCNY, CreatedAt: identityTestNow, UpdatedAt: identityTestNow,
+		}).Error)
+	}
+
+	_, err := service.ApplyGrant("line-1", id, Grant{Kind: GrantTime, Tier: models.TimeTierCustom, Seconds: 10 * day}, identityTestNow)
+	require.NoError(t, err)
+	entitlement, err := service.ApplyGrant("line-1", id, editionGrant(monthGrant, "ed-pro"), identityTestNow)
+	require.NoError(t, err)
+	requireEdition(t, "ed-pro", entitlement)
+	// 10 base days * (1/2) = 5 pro days + 30 pro days = 35 days.
+	requireSameTime(t, identityTestNow.Add(35*24*time.Hour), entitlement.ExpiresAt)
+}

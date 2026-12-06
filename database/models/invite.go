@@ -26,8 +26,11 @@ type InviteReward struct {
 	InviteeID string `gorm:"size:36;not null;uniqueIndex:idx_invite_rewards_invitee;column:invitee_id" json:"invitee_id"`
 	Status    string `gorm:"size:16;not null;column:status" json:"status"`
 	// PurchaseID is the zero-amount purchase that batches the reward card; issued rewards only.
-	PurchaseID *string   `gorm:"size:18;column:purchase_id" json:"purchase_id,omitempty"`
-	CreatedAt  time.Time `gorm:"not null;index:idx_invite_rewards_inviter_created,priority:2;column:created_at" json:"created_at"`
+	PurchaseID *string `gorm:"size:18;column:purchase_id" json:"purchase_id,omitempty"`
+	// TriggerPurchaseID is the invitee's paid purchase that triggered this reward, allowing a
+	// refund of that purchase to claw back the reward card.
+	TriggerPurchaseID *string   `gorm:"size:36;index:idx_invite_rewards_trigger_purchase_id;column:trigger_purchase_id" json:"trigger_purchase_id,omitempty"`
+	CreatedAt         time.Time `gorm:"not null;index:idx_invite_rewards_inviter_created,priority:2;column:created_at" json:"created_at"`
 }
 
 // TableName returns the table of invite rewards.

@@ -274,6 +274,13 @@ func TestCoinSpendTakesAllOrNothingOncePerOpID(t *testing.T) {
 	require.EqualValues(t, 70, body.GetCoinSpend().GetCoinBalance())
 	require.EqualValues(t, 70, h.entitlement(alice.EndUser.EndUserID).CoinBalance)
 
+	// Even with the OpID cache empty, replaying the same OpID with a different amount must reject
+	// with STATUS_OP_ID_CONFLICT rather than succeeding or deducting again.
+	h.cache.values = map[string]string{}
+	result, _ = h.act(session, spend("spend-1", 50))
+	require.Equal(t, termv1.Status_STATUS_OP_ID_CONFLICT, result.Status)
+	require.EqualValues(t, 70, h.entitlement(alice.EndUser.EndUserID).CoinBalance)
+
 	for _, amount := range []int64{0, -5} {
 		result, _ = h.act(session, spend("spend-bad", amount))
 		require.Equal(t, termv1.Status_STATUS_AMOUNT_INVALID, result.Status, "amount %d", amount)

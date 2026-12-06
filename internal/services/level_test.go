@@ -291,6 +291,77 @@ func TestSettlementCatchesUpAtMostAWeekAndStartsWithYesterday(t *testing.T) {
 	require.True(t, levelDay(*stored.SettledThrough).Equal(levelTestDay(time.October, 4)))
 }
 
+func TestRenewalPointsSkipZeroPaymentAndRespectMonthlyCap(t *testing.T) {
+	db := levelTestDB(t)
+	policy := levelTestPolicy()
+	policy.RenewalPoints = 50
+	policy.YuanPerPoint = 1
+	require.NoError(t, db.Create(&policy).Error)
+
+	day1 := levelTestDay(time.October, 2)
+	day3 := levelTestDay(time.October, 4)
+	nextMonthDay := levelTestDay(time.November, 2)
+	running := day1.AddDate(0, 0, 10)
+	longAgo := day1.AddDate(-1, 0, 0)
+
+	require.NoError(t, db.Create(&models.EndUser{
+		EndUserID: "farmer", AppID: "line-1", Mode: models.EndUserModeAccount, CreatedAt: longAgo,
+	}).Error)
+	require.NoError(t, db.Create(&models.Entitlement{
+		EntitlementID: "ent-farmer", AppID: "line-1", EndUserID: "farmer",
+		ActiveTier: models.TimeTierMonth, ExpiresAt: &running, CreatedAt: longAgo, UpdatedAt: longAgo,
+	}).Error)
+
+	// Zero-payment renewal must not be flagged as a renewal and must earn zero renewal points.
+	require.NoError(t, recordLevelCreditInTx(db, levelCreditInput{
+		appID: "line-1", endUserID: "farmer", purchaseID: "p-free", paidMinor: 0, timeGrant: true,
+		before: &models.Entitlement{ExpiresAt: &running, ActiveTier: models.TimeTierMonth},
+	}, day1.Add(time.Hour)))
+	var freeCredit models.LevelCredit
+	require.NoError(t, db.Take(&freeCredit, "purchase_id = ?", "p-free").Error)
+	require.False(t, freeCredit.Renewal, "zero-payment purchases must not earn RenewalPoints")
+
+	// Even if a zero-payment row has Renewal=true directly in storage, settlement must skip RenewalPoints.
+	require.NoError(t, db.Create(&models.LevelCredit{
+		CreditID: "c-free-forced", AppID: "line-1", EndUserID: "farmer", PurchaseID: "p-free-2",
+		PaidMinor: 0, Renewal: true, CreatedAt: day1.Add(2 * time.Hour),
+	}).Error)
+
+	// Four paid micro-renewals (100 fen = 1 point each) on day1: only the first 2 earn RenewalPoints.
+	for i := range 4 {
+		require.NoError(t, db.Create(&models.LevelCredit{
+			CreditID: "c-d1-" + string(rune('1'+i)), AppID: "line-1", EndUserID: "farmer",
+			PurchaseID: "p-d1-" + string(rune('1'+i)), PaidMinor: 100, Renewal: true,
+			CreatedAt: day1.Add(time.Duration(3+i) * time.Hour),
+		}).Error)
+	}
+	service := NewLevelService(db)
+	require.NoError(t, service.SettleDay(&policy, day1, day1.AddDate(0, 0, 1)))
+
+	var farmer models.EndUser
+	require.NoError(t, db.Take(&farmer, "end_user_id = ?", "farmer").Error)
+	// 4 spend points + 2 * 50 renewal points = 104 (zero-payment credits earn 0; 3rd & 4th earn spend only).
+	require.EqualValues(t, 104, farmer.LevelPoints)
+
+	// Another paid renewal later in the same business month gets spend points only, no RenewalPoints.
+	require.NoError(t, db.Create(&models.LevelCredit{
+		CreditID: "c-d3-1", AppID: "line-1", EndUserID: "farmer", PurchaseID: "p-d3-1",
+		PaidMinor: 100, Renewal: true, CreatedAt: day3.Add(time.Hour),
+	}).Error)
+	require.NoError(t, service.SettleDay(&policy, day3, day3.AddDate(0, 0, 1)))
+	require.NoError(t, db.Take(&farmer, "end_user_id = ?", "farmer").Error)
+	require.EqualValues(t, 105, farmer.LevelPoints, "monthly renewal cap holds across days in the same month")
+
+	// Next business month resets the monthly renewal cap.
+	require.NoError(t, db.Create(&models.LevelCredit{
+		CreditID: "c-next-1", AppID: "line-1", EndUserID: "farmer", PurchaseID: "p-next-1",
+		PaidMinor: 100, Renewal: true, CreatedAt: nextMonthDay.Add(time.Hour),
+	}).Error)
+	require.NoError(t, service.SettleDay(&policy, nextMonthDay, nextMonthDay.AddDate(0, 0, 1)))
+	require.NoError(t, db.Take(&farmer, "end_user_id = ?", "farmer").Error)
+	require.EqualValues(t, 156, farmer.LevelPoints, "next month earns 1 spend + 50 renewal points again")
+}
+
 func ptrTime(t time.Time) *time.Time {
 	return &t
 }

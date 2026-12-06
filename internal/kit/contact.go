@@ -80,12 +80,45 @@ func NationalPhone(normalized string) string {
 	return strings.TrimPrefix(normalized, mainlandPrefix)
 }
 
+// CanonicalEmail returns an alias-folded email address for anti-farming deduplication: it
+// lowercases, drops "+subaddress" tags from the local part, and strips dots in the local part
+// (folding googlemail.com onto gmail.com) for Gmail addresses.
+func CanonicalEmail(raw string) string {
+	s := strings.ToLower(strings.TrimSpace(raw))
+	local, domain, ok := strings.Cut(s, "@")
+	if !ok || local == "" || domain == "" {
+		return s
+	}
+	if plus := strings.IndexByte(local, '+'); plus >= 0 {
+		local = local[:plus]
+	}
+	if domain == "gmail.com" || domain == "googlemail.com" {
+		local = strings.ReplaceAll(local, ".", "")
+		domain = "gmail.com"
+	}
+	return local + "@" + domain
+}
+
 // ContactDigest is the peppered fast hash that EmailDigest and PhoneDigest store. Duplicate
 // checks and login lookups go through it; the ciphertext column is never indexed.
 func ContactDigest(kind ContactKind, value string) (string, error) {
 	normalized, err := NormalizeContact(kind, value)
 	if err != nil {
 		return "", err
+	}
+	return contactDigestNormalized(kind, normalized)
+}
+
+// CanonicalContactDigest returns the peppered digest of the canonical contact form, folding email
+// subaddress aliases and Gmail dot variants onto a single digest while keeping existing phone
+// normalization.
+func CanonicalContactDigest(kind ContactKind, value string) (string, error) {
+	normalized, err := NormalizeContact(kind, value)
+	if err != nil {
+		return "", err
+	}
+	if kind == ContactEmail {
+		normalized = CanonicalEmail(normalized)
 	}
 	return contactDigestNormalized(kind, normalized)
 }

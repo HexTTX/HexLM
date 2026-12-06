@@ -20,9 +20,11 @@ import (
 )
 
 const (
-	orderWindow  = time.Minute
-	payWindow    = time.Minute
-	lookupWindow = 10 * time.Minute
+	orderWindow       = time.Minute
+	payWindow         = time.Minute
+	quoteWindow       = time.Minute
+	couponOrderWindow = 15 * time.Minute
+	lookupWindow      = 10 * time.Minute
 	// seenTTL is how long an order a source found stays open to it without a check, so the order
 	// page can keep asking while the buyer pays.
 	seenTTL = time.Hour
@@ -73,11 +75,18 @@ const (
 	PageFull
 )
 
+type reservedWindow struct {
+	count int
+	ends  time.Time
+}
+
 // Guard applies the limits.
 //
 // Concurrency: Safe for concurrent use.
 type Guard struct {
-	opts Options
+	opts          Options
+	mu            sync.Mutex
+	inAppReserved map[string]reservedWindow
 }
 
 // New builds a Guard.
@@ -107,7 +116,7 @@ func New(opts Options) *Guard {
 	if opts.Counter == nil {
 		opts.Counter = sharedCounter{}
 	}
-	return &Guard{opts: opts}
+	return &Guard{opts: opts, inAppReserved: map[string]reservedWindow{}}
 }
 
 var (
@@ -161,6 +170,10 @@ func (g *Guard) limitOf(kind, ip string) limit {
 		l.window, l.max = orderWindow, limits.OrderPerMinute
 	case "pay":
 		l.window, l.max = payWindow, limits.PayPerMinute
+	case "quote":
+		l.window, l.max = quoteWindow, limits.PayPerMinute
+	case "coupon_order":
+		l.window, l.max = couponOrderWindow, limits.OrderPerMinute
 	default:
 		l.window, l.max = lookupWindow, limits.LookupMissPer10Minutes
 	}
@@ -192,8 +205,9 @@ func (g *Guard) down(what string, err error) Verdict {
 	return refused(g.opts.Now().Add(downRetry))
 }
 
-// gate reads a count: full refuses, past half asks the question unless proof answers one.
-func (g *Guard) gate(ctx context.Context, kind, ip, proof string) Verdict {
+// gateAtomic checks a window cap with a human check past half and reserves a slot atomically
+// before the caller executes database work, preventing concurrent bursts from bypassing the cap.
+func (g *Guard) gateAtomic(ctx context.Context, kind, ip, proof string) Verdict {
 	l := g.limitOf(kind, ip)
 	key, ends := g.window(l, ip)
 	n, err := g.opts.Counter.Count(ctx, key)
@@ -203,10 +217,26 @@ func (g *Guard) gate(ctx context.Context, kind, ip, proof string) Verdict {
 	if n >= l.max {
 		return refused(ends)
 	}
-	if n*2 < l.max {
-		return Verdict{}
+	proved := false
+	if n*2 >= l.max {
+		verdict := g.check(ctx, proof)
+		if !verdict.Passed() {
+			return verdict
+		}
+		proved = true
 	}
-	return g.check(ctx, proof)
+	after, err := g.opts.Counter.Add(ctx, key, l.window+time.Minute)
+	if err != nil {
+		return g.down("count "+kind, err)
+	}
+	if after > l.max {
+		return refused(ends)
+	}
+	if !proved && (after-1)*2 >= l.max {
+		// Concurrent unproved requests raced past half the limit between Count and Add.
+		return g.check(ctx, proof)
+	}
+	return Verdict{}
 }
 
 // check lets a right answer through and gives anything else a new question.
@@ -234,9 +264,65 @@ func (g *Guard) add(ctx context.Context, kind, ip string) (int, limit, time.Time
 	return n, l, ends, err
 }
 
-// Order is asked before an order is placed; proof answers a question asked before.
+func (g *Guard) markInAppReserved(key string, ends time.Time) {
+	now := g.opts.Now()
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.inAppReserved == nil {
+		g.inAppReserved = map[string]reservedWindow{}
+	}
+	if len(g.inAppReserved) >= 1024 {
+		for k, entry := range g.inAppReserved {
+			if !now.Before(entry.ends) {
+				delete(g.inAppReserved, k)
+			}
+		}
+	}
+	entry := g.inAppReserved[key]
+	entry.count++
+	entry.ends = ends
+	g.inAppReserved[key] = entry
+}
+
+func (g *Guard) consumeInAppReserved(key string) bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	entry, ok := g.inAppReserved[key]
+	if !ok || entry.count <= 0 {
+		return false
+	}
+	entry.count--
+	if entry.count == 0 {
+		delete(g.inAppReserved, key)
+	} else {
+		g.inAppReserved[key] = entry
+	}
+	return true
+}
+
+// Quote throttles store quote calls per source to prevent coupon enumeration, asking a human
+// check past half the limit and refusing at the limit.
+func (g *Guard) Quote(ctx context.Context, ip, proof string) Verdict {
+	return g.gateAtomic(ctx, "quote", ip, proof)
+}
+
+// Order atomically reserves an order slot before an order is placed; proof answers a question
+// asked before.
 func (g *Guard) Order(ctx context.Context, ip, proof string) Verdict {
-	return g.gate(ctx, "order", ip, proof)
+	return g.gateAtomic(ctx, "order", ip, proof)
+}
+
+// CouponOrder bounds coupon-bearing orders from one source across the payment window so a single
+// IP cannot hoard a coupon's TotalLimit with unpaid orders across consecutive minutes.
+func (g *Guard) CouponOrder(ctx context.Context, ip string) Verdict {
+	n, l, ends, err := g.add(ctx, "coupon_order", ip)
+	if err != nil {
+		return g.down("count coupon order", err)
+	}
+	if n > l.max {
+		return refused(ends)
+	}
+	return Verdict{}
 }
 
 // Ordered counts an order the source placed.
@@ -250,26 +336,34 @@ func inAppSource(appID, endUserID string) string {
 	return "inapp:" + appID + ":" + endUserID
 }
 
-// InAppOrder checks an identity's in-app orders against the per-minute order limit. The identity
-// is known from its session, so no question is asked and no shared exit applies; only a full
-// limit refuses (parameter registry StoreRate).
+// InAppOrder atomically reserves an identity's in-app order against the per-minute order limit.
+// The identity is known from its session, so no question is asked and no shared exit applies; only
+// a full limit refuses (parameter registry StoreRate).
 func (g *Guard) InAppOrder(ctx context.Context, appID, endUserID string) Verdict {
 	source := inAppSource(appID, endUserID)
 	l := g.limitOf("order", source)
 	key, ends := g.window(l, source)
-	n, err := g.opts.Counter.Count(ctx, key)
+	n, err := g.opts.Counter.Add(ctx, key, l.window+time.Minute)
 	if err != nil {
 		return g.down("count in-app order", err)
 	}
-	if n >= l.max {
+	if n > l.max {
 		return refused(ends)
 	}
+	g.markInAppReserved(key, ends)
 	return Verdict{}
 }
 
-// InAppOrdered counts an in-app order the identity placed.
+// InAppOrdered counts an in-app order when the caller did not already reserve a slot through
+// InAppOrder.
 func (g *Guard) InAppOrdered(ctx context.Context, appID, endUserID string) {
-	if _, _, _, err := g.add(ctx, "order", inAppSource(appID, endUserID)); err != nil {
+	source := inAppSource(appID, endUserID)
+	l := g.limitOf("order", source)
+	key, _ := g.window(l, source)
+	if g.consumeInAppReserved(key) {
+		return
+	}
+	if _, _, _, err := g.add(ctx, "order", source); err != nil {
 		g.down("count in-app order", err)
 	}
 }
@@ -300,12 +394,13 @@ func (g *Guard) seen(ctx context.Context, ip, purchaseID string) bool {
 }
 
 // Lookup is asked before an order is read or paid by its address. An order the source found
-// before goes through; otherwise lookups that found nothing decide.
+// before goes through; otherwise an unseen lookup atomically reserves a slot against the miss
+// limit before hitting storage.
 func (g *Guard) Lookup(ctx context.Context, ip, purchaseID, proof string) Verdict {
 	if g.seen(ctx, ip, purchaseID) {
 		return Verdict{}
 	}
-	return g.gate(ctx, "lookup", ip, proof)
+	return g.gateAtomic(ctx, "lookup", ip, proof)
 }
 
 // Found remembers that the source found the order.

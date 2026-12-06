@@ -92,3 +92,31 @@ func TestMaskContactHidesTheMiddle(t *testing.T) {
 	require.Equal(t, "138****8000", MaskContact(ContactPhone, "+8613800138000"))
 	require.Equal(t, "****", MaskContact(ContactPhone, "1234567"))
 }
+
+func TestCanonicalEmailAndCanonicalContactDigestFoldAliases(t *testing.T) {
+	require.Equal(t, "alice@example.com", CanonicalEmail(" Alice+promo@EXAMPLE.com "))
+	require.Equal(t, "alice.smith@example.com", CanonicalEmail("Alice.Smith+tag@example.com"), "dots stay on non-Gmail domains")
+	require.Equal(t, "alicesmith@gmail.com", CanonicalEmail("A.l.i.c.e.Smith+123@gmail.com"))
+	require.Equal(t, "alicesmith@gmail.com", CanonicalEmail("alice.smith+tag@googlemail.com"))
+
+	base, err := CanonicalContactDigest(ContactEmail, "alice@example.com")
+	require.NoError(t, err)
+	alias, err := CanonicalContactDigest(ContactEmail, "ALICE+farm99@example.com")
+	require.NoError(t, err)
+	require.Equal(t, base, alias)
+	plain, err := ContactDigest(ContactEmail, "alice@example.com")
+	require.NoError(t, err)
+	require.Equal(t, plain, base)
+
+	gmailBase, err := CanonicalContactDigest(ContactEmail, "alice@gmail.com")
+	require.NoError(t, err)
+	gmailDotAlias, err := CanonicalContactDigest(ContactEmail, "a.l.i.c.e+gift@googlemail.com")
+	require.NoError(t, err)
+	require.Equal(t, gmailBase, gmailDotAlias)
+
+	phoneA, err := CanonicalContactDigest(ContactPhone, "138 0013 8000")
+	require.NoError(t, err)
+	phoneB, err := CanonicalContactDigest(ContactPhone, "+8613800138000")
+	require.NoError(t, err)
+	require.Equal(t, phoneA, phoneB)
+}

@@ -104,14 +104,17 @@ func NotifyURL(merchantConfigID string) string {
 
 // Start pins the purchase to the config its line uses for the wallet, takes room on today's caps
 // and opens the order at the channel. Pinning and taking room commit before the channel is
-// called: if the channel then refuses, the purchase stays pinned and the payment window closes
-// it, releasing the room. A purchase is pinned once; another way to pay is another purchase.
+// called; if opening the gateway or creating the channel order fails, the held cap room is
+// released immediately so gateway failures do not leak capacity across the payment window. A
+// purchase is pinned once; another way to pay is another purchase.
 func (s *PaymentFlowService) Start(input StartPaymentInput, now time.Time) (*PayEntry, error) {
 	if config.GetAppPublicBaseURL() == "" {
 		return nil, fmt.Errorf("%w: app.public_base_url is not set, so the channel has nowhere to call back", ErrPayUnavailable)
 	}
+	window := config.GetPayWindow()
 	var purchase models.Purchase
 	var merchant *models.MerchantConfig
+	var holdToken uint64
 	err := s.db.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Where("purchase_id = ?", input.PurchaseID).Take(&purchase).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -137,6 +140,11 @@ func (s *PaymentFlowService) Start(input StartPaymentInput, now time.Time) (*Pay
 			return fmt.Errorf("%w: line %s collects no %s", ErrPayUnavailable, app.AppID, input.Wallet)
 		}
 		merchant = found
+		allowed, token := reserveSourceHold(s.db, merchant, purchase.PurchaseID, input.ClientIP, purchase.AmountMinor, now, window)
+		if !allowed {
+			return fmt.Errorf("%w: %w", ErrPayUnavailable, ErrPayCapReached)
+		}
+		holdToken = token
 		holds := payCapHoldsFor(&purchase, merchant, config.GetBuyerDayCapMinor())
 		if err := holdPayCap(tx, holds, biztime.ToBizDateStr(now), purchase.AmountMinor, now); err != nil {
 			if errors.Is(err, ErrPayCapReached) {
@@ -157,16 +165,20 @@ func (s *PaymentFlowService) Start(input StartPaymentInput, now time.Time) (*Pay
 		if result.RowsAffected != 1 {
 			return ErrPaymentStarted
 		}
-		purchase.OutTradeNo, purchase.PayStartedAt = &outTradeNo, &now
+		merchantID := merchant.MerchantConfigID
+		purchase.MerchantConfigID, purchase.PayChannel = &merchantID, merchant.PayChannel
+		purchase.OutTradeNo, purchase.PayStartedAt, purchase.CapState = &outTradeNo, &now, models.CapStateHeld
 		return nil
 	})
 	if err != nil {
+		releaseSourceHoldToken(s.db, input.PurchaseID, holdToken)
 		return nil, err
 	}
 
-	expireAt := now.Add(config.GetPayWindow())
+	expireAt := now.Add(window)
 	gateway, err := openMerchantGateway(merchant, NotifyURL(merchant.MerchantConfigID))
 	if err != nil {
+		s.releaseFailedStart(&purchase, merchant, holdToken, now)
 		return nil, fmt.Errorf("%w: %w", ErrPayUnavailable, err)
 	}
 	created, err := gateway.Create(&payment.CreatePaymentRequest{
@@ -175,12 +187,27 @@ func (s *PaymentFlowService) Start(input StartPaymentInput, now time.Time) (*Pay
 		ReturnURL: input.ReturnURL, ClientIP: input.ClientIP, ExpireAt: &expireAt,
 	})
 	if err != nil {
+		s.releaseFailedStart(&purchase, merchant, holdToken, now)
 		return nil, fmt.Errorf("%w: %w", ErrPayUnavailable, err)
 	}
 	return &PayEntry{
 		OutTradeNo: *purchase.OutTradeNo, MerchantConfigID: merchant.MerchantConfigID, PayChannel: merchant.PayChannel,
 		QRCode: created.QRCode, PayURL: created.PayURL, ExpireAt: expireAt,
 	}, nil
+}
+
+// releaseFailedStart immediately returns daily cap room when gateway initialization or order
+// creation fails after Start pinned the purchase.
+func (s *PaymentFlowService) releaseFailedStart(purchase *models.Purchase, merchant *models.MerchantConfig, holdToken uint64, now time.Time) {
+	releaseSourceHoldToken(s.db, purchase.PurchaseID, holdToken)
+	if merchant == nil {
+		return
+	}
+	if err := s.db.Transaction(func(tx *gorm.DB) error {
+		return movePayCap(tx, purchase, payCapHoldsFor(purchase, merchant, 0), models.CapStateReleased, now)
+	}); err != nil && kit.SugaredLogger != nil {
+		kit.SugaredLogger.Warnf("releasing held cap room for failed start %s failed: %v", purchase.PurchaseID, err)
+	}
 }
 
 // MerchantForNotify loads the config a callback path names; callbacks carry no owner.
@@ -286,6 +313,7 @@ func (s *PaymentFlowService) confirmPaid(merchant *models.MerchantConfig, outTra
 	if err != nil || moved == nil {
 		return outcome, err
 	}
+	releaseSourceHold(s.db, moved.PurchaseID)
 	outcome.booked = true
 	s.fulfill(moved, now)
 	return outcome, nil
@@ -438,6 +466,9 @@ func (s *PaymentFlowService) closeLocally(purchase *models.Purchase, merchant *m
 		}
 		return movePayCap(tx, purchase, payCapHoldsFor(purchase, merchant, 0), models.CapStateReleased, now)
 	})
+	if closed && err == nil {
+		releaseSourceHold(s.db, purchase.PurchaseID)
+	}
 	return closed, err
 }
 

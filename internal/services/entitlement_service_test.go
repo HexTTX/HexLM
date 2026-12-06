@@ -235,6 +235,14 @@ func TestDeductCoinsIsConditionalAndIdempotent(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, CoinDeductResult{Balance: 70, Replayed: true}, *result)
 
+	// Reusing an OpID with a different amount must fail with ErrCoinSpendOpIDConflict without
+	// changing the coin balance or creating another CoinSpend record.
+	_, err = service.DeductCoins(CoinDeductInput{AppID: "line-1", EndUserID: id, OpID: "op-1", Amount: 50})
+	require.ErrorIs(t, err, ErrCoinSpendOpIDConflict)
+	afterConflict, err := service.Get("line-1", id)
+	require.NoError(t, err)
+	require.EqualValues(t, 70, afterConflict.CoinBalance)
+
 	_, err = service.DeductCoins(CoinDeductInput{AppID: "line-1", EndUserID: id, OpID: "op-2", Amount: 71})
 	require.ErrorIs(t, err, ErrInsufficientCoins)
 	result, err = service.DeductCoins(CoinDeductInput{AppID: "line-1", EndUserID: id, OpID: "op-2", Amount: 70})

@@ -3,6 +3,7 @@ package services
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -842,7 +843,8 @@ func refundSucceededInTx(tx *gorm.DB, ask *models.RefundAsk, purchase *models.Pu
 // reclaimPurchaseInTx takes back what a fulfilled purchase granted: its cards are
 // revoked, redeemed ones taken back from whoever redeemed them and used rebind cards stop their
 // users' free switches; an in-app or personal console purchase granted straight onto its buyer is
-// taken back there. An ad order granted nothing.
+// taken back there. Any invite reward card triggered by the purchase is also revoked. An ad order
+// granted nothing.
 func reclaimPurchaseInTx(tx *gorm.DB, purchase *models.Purchase, now time.Time) error {
 	if purchase.ItemType == models.ItemTypeSeatPack {
 		return reclaimSeatOrderInTx(tx, purchase, now)
@@ -853,13 +855,15 @@ func reclaimPurchaseInTx(tx *gorm.DB, purchase *models.Purchase, now time.Time) 
 		return err
 	}
 	if len(ids) > 0 {
-		_, err := revokeCardsInTx(tx, purchase.AppID, ids, func() (Grant, error) { return PurchaseGrant(purchase) },
-			models.EnforceTagRefundReclaim, now)
-		return err
+		if _, err := revokeCardsInTx(tx, purchase.AppID, ids, func() (Grant, error) { return PurchaseGrant(purchase) },
+			models.EnforceTagRefundReclaim, now); err != nil {
+			return err
+		}
+		return clawbackInviteRewardsInTx(tx, purchase, now)
 	}
 	grantedOnto := purchase.Channel == models.PurchaseChannelInApp || purchase.Channel == models.PurchaseChannelDirect
 	if !grantedOnto || purchase.EndUserID == nil || purchase.ItemType == models.ItemTypeRebind || purchase.ItemType == models.ItemTypeBizAd {
-		return nil
+		return clawbackInviteRewardsInTx(tx, purchase, now)
 	}
 	grant, err := PurchaseGrant(purchase)
 	if err != nil {
@@ -868,7 +872,111 @@ func reclaimPurchaseInTx(tx *gorm.DB, purchase *models.Purchase, now time.Time) 
 	if _, err := reclaimGrantInTx(tx, purchase.AppID, *purchase.EndUserID, grant, now); err != nil && !errors.Is(err, ErrEntitlementNotFound) {
 		return err
 	}
+	return clawbackInviteRewardsInTx(tx, purchase, now)
+}
+
+// clawbackInviteRewardsInTx revokes any issued invite reward cards triggered by the refunded
+// purchase so refunding an invitee's payment does not leave the inviter with a free minted card.
+func clawbackInviteRewardsInTx(tx *gorm.DB, purchase *models.Purchase, now time.Time) error {
+	var rewards []models.InviteReward
+	if err := tx.Where("app_id = ? AND status = ? AND purchase_id IS NOT NULL AND trigger_purchase_id = ?",
+		purchase.AppID, models.InviteRewardIssued, purchase.PurchaseID).Find(&rewards).Error; err != nil {
+		return err
+	}
+	seen := make(map[string]bool, len(rewards))
+	for _, reward := range rewards {
+		seen[reward.RewardID] = true
+	}
+
+	// Legacy rewards created before trigger_purchase_id existed carry a NULL trigger column; claw
+	// them back if the refunded purchase was the invitee's only paid purchase.
+	inviteeIDs := []string{}
+	if purchase.EndUserID != nil && *purchase.EndUserID != "" {
+		inviteeIDs = append(inviteeIDs, *purchase.EndUserID)
+	}
+	var redeemers []string
+	if err := tx.Model(&models.RedeemCode{}).
+		Where("app_id = ? AND purchase_id = ? AND redeemed_by_end_user_id IS NOT NULL", purchase.AppID, purchase.PurchaseID).
+		Distinct("redeemed_by_end_user_id").Pluck("redeemed_by_end_user_id", &redeemers).Error; err != nil {
+		return err
+	}
+	for _, id := range redeemers {
+		if id != "" && !slices.Contains(inviteeIDs, id) {
+			inviteeIDs = append(inviteeIDs, id)
+		}
+	}
+	if len(inviteeIDs) > 0 {
+		var legacy []models.InviteReward
+		if err := tx.Where("app_id = ? AND status = ? AND purchase_id IS NOT NULL AND trigger_purchase_id IS NULL AND invitee_id IN ?",
+			purchase.AppID, models.InviteRewardIssued, inviteeIDs).Find(&legacy).Error; err != nil {
+			return err
+		}
+		for _, reward := range legacy {
+			if seen[reward.RewardID] {
+				continue
+			}
+			otherPaid, err := inviteeHasOtherPaidPurchaseInTx(tx, purchase.AppID, reward.InviteeID, purchase.PurchaseID)
+			if err != nil {
+				return err
+			}
+			if !otherPaid {
+				rewards = append(rewards, reward)
+				seen[reward.RewardID] = true
+			}
+		}
+	}
+
+	for _, reward := range rewards {
+		if reward.PurchaseID == nil || *reward.PurchaseID == "" {
+			continue
+		}
+		var cardIDs []string
+		if err := tx.Model(&models.RedeemCode{}).
+			Where("app_id = ? AND purchase_id = ? AND revoked_at IS NULL", purchase.AppID, *reward.PurchaseID).
+			Pluck("redeem_code_id", &cardIDs).Error; err != nil {
+			return err
+		}
+		if len(cardIDs) == 0 {
+			continue
+		}
+		var rewardPurchase models.Purchase
+		if err := tx.Where("app_id = ? AND purchase_id = ?", purchase.AppID, *reward.PurchaseID).Take(&rewardPurchase).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				continue
+			}
+			return err
+		}
+		if _, err := revokeCardsInTx(tx, purchase.AppID, cardIDs, func() (Grant, error) { return PurchaseGrant(&rewardPurchase) },
+			models.EnforceTagRefundReclaim, now); err != nil {
+			return err
+		}
+	}
 	return nil
+}
+
+func inviteeHasOtherPaidPurchaseInTx(tx *gorm.DB, appID, inviteeID, excludePurchaseID string) (bool, error) {
+	liveStatuses := []string{models.PurchaseStatusPaid, models.PurchaseStatusFulfilled}
+	var directCount int64
+	if err := tx.Model(&models.Purchase{}).
+		Where("app_id = ? AND end_user_id = ? AND channel = ? AND purchase_id <> ? AND amount_minor > 0 AND status IN ?",
+			appID, inviteeID, models.PurchaseChannelInApp, excludePurchaseID, liveStatuses).
+		Count(&directCount).Error; err != nil {
+		return false, err
+	}
+	if directCount > 0 {
+		return true, nil
+	}
+	otherStorePurchases := tx.Model(&models.Purchase{}).Select("purchase_id").
+		Where("app_id = ? AND channel = ? AND purchase_id <> ? AND amount_minor > 0 AND status IN ?",
+			appID, models.PurchaseChannelStore, excludePurchaseID, liveStatuses)
+	var cardCount int64
+	if err := tx.Model(&models.RedeemCode{}).
+		Where("app_id = ? AND kind = ? AND redeemed_by_end_user_id = ? AND purchase_id IN (?)",
+			appID, models.RedeemCodeKindPaid, inviteeID, otherStorePurchases).
+		Count(&cardCount).Error; err != nil {
+		return false, err
+	}
+	return cardCount > 0, nil
 }
 
 // RefundSweepResult counts what one sweep did.

@@ -325,3 +325,71 @@ func TestSweepAsksClosesAndLeavesWhatItCannotReach(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, models.PurchaseStatusCreated, f.reload(t, unreachable.PurchaseID).Status, "a refused close leaves it open")
 }
+
+func TestStartImmediatelyReleasesDailyCapHoldWhenGatewayFails(t *testing.T) {
+	f := setupPaymentFlow(t)
+	capMinor := int64(3000)
+	require.NoError(t, f.db.Model(&models.MerchantConfig{}).Where("merchant_config_id = ?", f.merchant.MerchantConfigID).Update("daily_cap_minor", capMinor).Error)
+
+	// Gateway Create fails after pinning: held_minor must be released immediately so capacity is
+	// not leaked for 15 minutes.
+	f.gateway.createErr = errors.New("gateway timeout")
+	failed := f.purchase(t, models.PurchaseChannelInApp, 3000, "alice")
+	_, err := f.service.Start(StartPaymentInput{
+		PurchaseID: failed.PurchaseID, Wallet: models.WalletWeChat, PaymentType: payment.PaymentTypeNative, ClientIP: "203.0.113.10",
+	}, flowNow)
+	require.ErrorIs(t, err, ErrPayUnavailable)
+	require.Equal(t, models.CapStateReleased, f.reload(t, failed.PurchaseID).CapState)
+	require.Zero(t, f.bucket(t, models.PayCapScopeMerchant, f.merchant.MerchantConfigID).HeldMinor)
+	require.Zero(t, f.bucket(t, models.PayCapScopeBuyer, "line-1:alice").HeldMinor)
+
+	// Immediately retrying on a new order succeeds without waiting for the payment window to pass.
+	f.gateway.createErr = nil
+	next := f.purchase(t, models.PurchaseChannelInApp, 3000, "alice")
+	entry, err := f.service.Start(StartPaymentInput{
+		PurchaseID: next.PurchaseID, Wallet: models.WalletWeChat, PaymentType: payment.PaymentTypeNative, ClientIP: "203.0.113.10",
+	}, flowNow)
+	require.NoError(t, err)
+	require.NotEmpty(t, entry.OutTradeNo)
+	require.EqualValues(t, 3000, f.bucket(t, models.PayCapScopeMerchant, f.merchant.MerchantConfigID).HeldMinor)
+}
+
+func TestSourceHoldCapPreventsSingleIPDailyCapBlackout(t *testing.T) {
+	f := setupPaymentFlow(t)
+	capMinor := int64(10000)
+	require.NoError(t, f.db.Model(&models.MerchantConfig{}).Where("merchant_config_id = ?", f.merchant.MerchantConfigID).Update("daily_cap_minor", capMinor).Error)
+
+	// Attacker IP starts one unpaid order for 3000 (allowed: first unpaid hold for this source).
+	first := f.purchase(t, models.PurchaseChannelStore, 3000, "")
+	entry1, err := f.service.Start(StartPaymentInput{
+		PurchaseID: first.PurchaseID, Wallet: models.WalletWeChat, PaymentType: payment.PaymentTypeNative, ClientIP: "198.51.100.50",
+	}, flowNow)
+	require.NoError(t, err)
+
+	// Second concurrent unpaid order from the same IP pushes past 25% of DailyCapMinor (2500)
+	// and must be refused so one IP cannot black out the merchant.
+	second := f.purchase(t, models.PurchaseChannelStore, 3000, "")
+	_, err = f.service.Start(StartPaymentInput{
+		PurchaseID: second.PurchaseID, Wallet: models.WalletWeChat, PaymentType: payment.PaymentTypeNative, ClientIP: "198.51.100.50",
+	}, flowNow)
+	require.ErrorIs(t, err, ErrPayUnavailable)
+	require.ErrorIs(t, err, ErrPayCapReached)
+
+	// A legitimate buyer from another IP can still pay.
+	other := f.purchase(t, models.PurchaseChannelStore, 3000, "")
+	_, err = f.service.Start(StartPaymentInput{
+		PurchaseID: other.PurchaseID, Wallet: models.WalletWeChat, PaymentType: payment.PaymentTypeNative, ClientIP: "203.0.113.77",
+	}, flowNow)
+	require.NoError(t, err)
+
+	// Once the first order settles, the first IP's hold is released and it can pay again.
+	paidAt := flowNow.Add(time.Minute)
+	f.gateway.notify = &payment.PaymentNotification{
+		OrderNo: entry1.OutTradeNo, TradeNo: "4200999", AmountMinor: 3000, Status: payment.PaymentStatusPaid, PaidAt: &paidAt,
+	}
+	require.NoError(t, f.service.HandleNotification(&f.merchant, nil, nil, paidAt))
+	_, err = f.service.Start(StartPaymentInput{
+		PurchaseID: second.PurchaseID, Wallet: models.WalletWeChat, PaymentType: payment.PaymentTypeNative, ClientIP: "198.51.100.50",
+	}, paidAt)
+	require.NoError(t, err)
+}

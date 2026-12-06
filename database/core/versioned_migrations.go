@@ -128,6 +128,7 @@ const (
 	consoleMFAMigrationVersion                              int64 = 104
 	hotQueryIndexesMigrationVersion                         int64 = 105
 	reissueAppDeviceIndexMigrationVersion                   int64 = 106
+	inviteRewardTriggerPurchaseMigrationVersion             int64 = 107
 	shopProductMaximumQuantityMigrationVersion              int64 = 32
 )
 
@@ -587,6 +588,7 @@ var migrationStatementSkippers = map[int64]migrationStatementSkipper{
 	consoleMFAMigrationVersion:                              skipRecentMigrationStatement,
 	hotQueryIndexesMigrationVersion:                         skipRecentMigrationStatement,
 	reissueAppDeviceIndexMigrationVersion:                   skipRecentMigrationStatement,
+	inviteRewardTriggerPurchaseMigrationVersion:             skipRecentMigrationStatement,
 	productLegacyRestrictionRecoveryMigrationVersion:        skipRecentMigrationStatement,
 	cloudConfigReconciliationRecoveryMigrationVersion:       skipRecentMigrationStatement,
 	40: skipRecentMigrationStatement,
@@ -681,6 +683,7 @@ var recentMigrationStatementSkippers = map[int64]normalizedMigrationStatementSki
 	consoleMFAMigrationVersion:                              skipColumnPresenceStatement,
 	hotQueryIndexesMigrationVersion:                         skipMigration105Statement,
 	reissueAppDeviceIndexMigrationVersion:                   skipMigration106Statement,
+	inviteRewardTriggerPurchaseMigrationVersion:             skipMigration107Statement,
 	productLegacyRestrictionRecoveryMigrationVersion:        skipMigration43Statement,
 	cloudConfigReconciliationRecoveryMigrationVersion:       skipMigration42Statement,
 	40: skipMigration40Statement,
@@ -1403,6 +1406,15 @@ func skipMigration19Statement(db *gorm.DB, normalized string) bool {
 	}
 	return strings.Contains(normalized, "create unique index idx_cloud_storage_owner_app_path") &&
 		db.Migrator().HasIndex(legacyCloudStorageTable, "idx_cloud_storage_owner_app_path")
+}
+
+// skipMigration107Statement skips the trigger_purchase_id column and index where AutoMigrate
+// already created them; MySQL does not support CREATE INDEX IF NOT EXISTS.
+func skipMigration107Statement(db *gorm.DB, normalized string) bool {
+	if strings.Contains(normalized, " index ") && strings.Contains(normalized, "idx_invite_rewards_trigger_purchase_id") {
+		return !db.Migrator().HasTable("invite_rewards") || db.Migrator().HasIndex("invite_rewards", "idx_invite_rewards_trigger_purchase_id")
+	}
+	return skipColumnPresenceStatement(db, normalized)
 }
 
 // skipMigration106Statement skips the reissue_credentials covering index where AutoMigrate

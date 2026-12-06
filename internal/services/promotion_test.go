@@ -291,3 +291,29 @@ func TestPlaceWithOfferLocksAndReverifiesPerUserLimitStatusAndWindow(t *testing.
 	PreparePurchase(&expired, flowNow.Add(2*time.Hour))
 	require.ErrorIs(t, placeWithOffer(f.db, &expired, flowNow.Add(2*time.Hour)), ErrCouponInvalid)
 }
+
+func TestPerUserLimitCouponIsRejectedOnAnonymousWebStoreOrders(t *testing.T) {
+	f := setupStore(t)
+	coupon := f.coupon(t, CouponInput{
+		Code: "USERONLY", Name: "限每人一次", Kind: models.CouponKindAmount,
+		OffMinor: int64p(300), PerUserLimit: int64p(1),
+	})
+
+	_, err := f.checkout.Quote(f.ownerStore, StoreOrderInput{
+		ItemType: models.ItemTypeTime, ItemCode: models.TimeTierMonth, CouponCode: "USERONLY",
+	}, flowNow)
+	require.ErrorIs(t, err, ErrCouponInvalid, "anonymous quote cannot enforce per-user limit")
+
+	_, err = f.orderWith(f.ownerStore, models.TimeTierMonth, "USERONLY", flowNow)
+	require.ErrorIs(t, err, ErrCouponInvalid, "anonymous store order cannot enforce per-user limit")
+
+	// Direct reservation without EndUserID must also be rejected inside the transaction.
+	anon := models.Purchase{
+		AppID: "line-1", Channel: models.PurchaseChannelStore, ItemType: models.ItemTypeTime,
+		ItemCode: models.TimeTierMonth, AmountMinor: 2690, DiscountMinor: 300, CouponID: &coupon.CouponID,
+		Status: models.PurchaseStatusCreated,
+	}
+	PreparePurchase(&anon, flowNow)
+	require.ErrorIs(t, placeWithOffer(f.db, &anon, flowNow), ErrCouponInvalid)
+	require.Zero(t, f.usedCount(t, coupon.CouponID))
+}

@@ -6,6 +6,7 @@ import (
 	"math"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/HexTTX/HexLM/sdk/go/termv1"
@@ -151,6 +152,11 @@ func QuoteStoreOrder(c *gin.Context) {
 		respondStoreError(c, termv1.Status_STATUS_FRAME_MALFORMED, "请先选一件商品")
 		return
 	}
+	guard, ctx, ip := storeguard.Default(), c.Request.Context(), c.ClientIP()
+	if verdict := guard.Quote(ctx, ip, c.GetHeader(HumanProofHeader)); !verdict.Passed() {
+		respondStoreVerdict(c, verdict)
+		return
+	}
 	quote, err := serviceProvider().StoreCheckout().Quote(c.Param("storeId"), services.StoreOrderInput{
 		ItemType: req.ItemType, ItemCode: req.ItemCode, Edition: req.Edition, CouponCode: req.CouponCode,
 	}, time.Now())
@@ -174,6 +180,12 @@ func CreateStoreOrder(c *gin.Context) {
 		respondStoreVerdict(c, verdict)
 		return
 	}
+	if strings.TrimSpace(req.CouponCode) != "" {
+		if verdict := guard.CouponOrder(ctx, ip); !verdict.Passed() {
+			respondStoreVerdict(c, verdict)
+			return
+		}
+	}
 	purchase, err := serviceProvider().StoreCheckout().CreateOrder(c.Param("storeId"), services.StoreOrderInput{
 		ItemType: req.ItemType, ItemCode: req.ItemCode, Edition: req.Edition, Email: req.Email, CouponCode: req.CouponCode,
 	}, time.Now())
@@ -181,14 +193,14 @@ func CreateStoreOrder(c *gin.Context) {
 		respondStoreCheckoutError(c, err)
 		return
 	}
-	guard.Ordered(ctx, ip)
 	guard.Found(ctx, ip, purchase.PurchaseID)
 	keepOrderPrivate(c)
 	c.JSON(http.StatusOK, gin.H{"purchase_id": purchase.PurchaseID})
 }
 
 // lookupOrder runs read, which finds an order by its address, under the store guard: an order
-// the source found before goes through, and a miss counts against the source.
+// the source found before goes through, and unseen lookups atomically reserve against the guard
+// before querying storage.
 func lookupOrder(c *gin.Context, read func() error) {
 	guard, ctx, ip, purchaseID := storeguard.Default(), c.Request.Context(), c.ClientIP(), c.Param("purchaseId")
 	if verdict := guard.Lookup(ctx, ip, purchaseID, c.GetHeader(HumanProofHeader)); !verdict.Passed() {
@@ -197,7 +209,6 @@ func lookupOrder(c *gin.Context, read func() error) {
 	}
 	switch err := read(); {
 	case errors.Is(err, services.ErrPurchaseNotFound):
-		guard.Missed(ctx, ip)
 		respondStoreCheckoutError(c, err)
 	case err != nil:
 		guard.Found(ctx, ip, purchaseID)

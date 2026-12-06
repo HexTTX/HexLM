@@ -96,7 +96,6 @@ func TestOrdersAskAQuestionFromHalfTheLimitAndStopAtIt(t *testing.T) {
 	ctx := context.Background()
 	for range 3 {
 		require.True(t, f.Order(ctx, "203.0.113.7", "").Passed())
-		f.Ordered(ctx, "203.0.113.7")
 	}
 
 	asked := f.Order(ctx, "203.0.113.7", "")
@@ -110,7 +109,7 @@ func TestOrdersAskAQuestionFromHalfTheLimitAndStopAtIt(t *testing.T) {
 	require.False(t, f.Order(ctx, "203.0.113.7", "q1:ok-q1").Passed(), "a question takes one answer")
 	require.True(t, f.Order(ctx, "203.0.113.7", "q2:ok-q2").Passed())
 
-	for range 3 {
+	for range 2 {
 		f.Ordered(ctx, "203.0.113.7")
 	}
 	full := f.Order(ctx, "203.0.113.7", "")
@@ -143,7 +142,6 @@ func TestLookupsCountOnlyMissesAndLetFoundOrdersThrough(t *testing.T) {
 	f.Found(ctx, ip, "puMine")
 	for range 10 {
 		require.True(t, f.Lookup(ctx, ip, "puGuess", "").Passed())
-		f.Missed(ctx, ip)
 	}
 	require.Equal(t, PageDefer, f.OrderPage(ctx, ip, "puGuess"), "past half the page leaves it to the API")
 	require.Equal(t, termv1.Status_STATUS_HUMAN_CHECK_FAILED, f.Lookup(ctx, ip, "puGuess", "").Status)
@@ -244,4 +242,87 @@ func TestTheMemoryCounterRefusesWhenFull(t *testing.T) {
 	down := f.Pay(ctx, "203.0.113.7")
 	require.Equal(t, termv1.Status_STATUS_RATE_LIMITED, down.Status, "counts that cannot be kept refuse")
 	require.Equal(t, guardNow.Add(time.Minute), down.RetryAfter)
+}
+
+func TestQuoteThrottlesWithHumanCheckAndRateLimit(t *testing.T) {
+	limits := defaultLimits()
+	limits.PayPerMinute = 4
+	f := newGuardFixture(t, limits, memoryCounterFor)
+	ctx := context.Background()
+	ip := "203.0.113.9"
+
+	// First half of quote budget passes without a challenge.
+	require.True(t, f.Quote(ctx, ip, "").Passed())
+	require.True(t, f.Quote(ctx, ip, "").Passed())
+
+	// Past half requires a human check, and a valid proof lets the quote proceed.
+	asked := f.Quote(ctx, ip, "")
+	require.Equal(t, termv1.Status_STATUS_HUMAN_CHECK_FAILED, asked.Status)
+	require.True(t, f.Quote(ctx, ip, asked.HumanID+":ok-"+asked.HumanID).Passed())
+	asked2 := f.Quote(ctx, ip, "")
+	require.Equal(t, termv1.Status_STATUS_HUMAN_CHECK_FAILED, asked2.Status)
+	require.True(t, f.Quote(ctx, ip, asked2.HumanID+":ok-"+asked2.HumanID).Passed())
+
+	// At full limit, further quotes are rate limited until the next minute.
+	full := f.Quote(ctx, ip, "")
+	require.Equal(t, termv1.Status_STATUS_RATE_LIMITED, full.Status)
+	require.Equal(t, guardNow.Add(time.Minute), full.RetryAfter)
+}
+
+func TestAtomicReservationBlocksConcurrentBurstBypass(t *testing.T) {
+	f := newGuardFixture(t, defaultLimits(), memoryCounterFor)
+	ctx := context.Background()
+
+	runBurst := func(n int, fn func() Verdict) (passed, challenged, limited int) {
+		var wg sync.WaitGroup
+		var mu sync.Mutex
+		start := make(chan struct{})
+		for range n {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				<-start
+				v := fn()
+				mu.Lock()
+				switch v.Status {
+				case termv1.Status_STATUS_SUCCESS:
+					passed++
+				case termv1.Status_STATUS_HUMAN_CHECK_FAILED:
+					challenged++
+				case termv1.Status_STATUS_RATE_LIMITED:
+					limited++
+				}
+				mu.Unlock()
+			}()
+		}
+		close(start)
+		wg.Wait()
+		return passed, challenged, limited
+	}
+
+	// OrderPerMinute = 6 -> at most half (3) unproved orders pass even under 20 concurrent requests;
+	// every remaining request is either challenged or rate limited depending on scheduling order.
+	p, ch, lim := runBurst(20, func() Verdict { return f.Order(ctx, "198.51.100.20", "") })
+	require.Equal(t, 3, p, "at most half the order limit passes without proof")
+	require.Equal(t, 17, ch+lim)
+
+	// InAppOrder has no challenge: at most 6 pass out of 20 concurrent requests.
+	p, ch, lim = runBurst(20, func() Verdict { return f.InAppOrder(ctx, "line-1", "burst-user") })
+	require.Equal(t, 6, p)
+	require.Zero(t, ch)
+	require.Equal(t, 14, lim)
+
+	// LookupMissPer10Minutes = 20 -> at most half (10) unproved lookups pass under 30 concurrent requests.
+	p, ch, lim = runBurst(30, func() Verdict { return f.Lookup(ctx, "198.51.100.21", "puUnknown0000001", "") })
+	require.Equal(t, 10, p)
+	require.Equal(t, 20, ch+lim)
+
+	// CouponOrder bounds coupon hoarding across consecutive minutes within the 15-min window.
+	for range 6 {
+		require.True(t, f.CouponOrder(ctx, "198.51.100.22").Passed())
+	}
+	f.now = guardNow.Add(2 * time.Minute)
+	require.Equal(t, termv1.Status_STATUS_RATE_LIMITED, f.CouponOrder(ctx, "198.51.100.22").Status)
+	f.now = guardNow.Add(15 * time.Minute)
+	require.True(t, f.CouponOrder(ctx, "198.51.100.22").Passed())
 }

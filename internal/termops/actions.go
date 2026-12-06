@@ -110,6 +110,8 @@ func (d *Dispatcher) coinSpend(c *call) termserver.Outcome {
 		AppID: c.req.Session.AppID, EndUserID: c.req.Session.EndUserID, OpID: c.plain.GetOpId(), Amount: amount, Now: c.req.Now,
 	})
 	switch {
+	case errors.Is(err, services.ErrCoinSpendOpIDConflict):
+		return reject(termv1.Status_STATUS_OP_ID_CONFLICT)
 	case errors.Is(err, services.ErrInsufficientCoins):
 		return reject(termv1.Status_STATUS_COIN_NOT_ENOUGH)
 	case errors.Is(err, services.ErrCoinAmountInvalid):

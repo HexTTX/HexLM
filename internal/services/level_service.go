@@ -32,6 +32,9 @@ const (
 	levelPageSize  = 200
 	// levelLedgerShown is how many ledger rows the console shows of one identity.
 	levelLedgerShown = 30
+	// levelRenewalMonthlyLimit caps how many paid renewals earn RenewalPoints per user per
+	// business month, preventing cheap micro-renewal farming from bypassing spending progression.
+	levelRenewalMonthlyLimit = 2
 )
 
 // levelDay is the start of the business day that t falls on, in UTC so every row of a day is
@@ -196,7 +199,7 @@ func recordLevelCreditInTx(tx *gorm.DB, input levelCreditInput, now time.Time) e
 		return err
 	}
 	renewal := false
-	if before := input.before; input.timeGrant && before != nil && before.ExpiresAt != nil && before.ActiveTier != models.TimeTierLife {
+	if before := input.before; input.paidMinor > 0 && input.timeGrant && before != nil && before.ExpiresAt != nil && before.ActiveTier != models.TimeTierLife {
 		renewal = before.ExpiresAt.After(now.AddDate(0, 0, -policy.LapseResetDays))
 	}
 	return tx.Create(&models.LevelCredit{
@@ -223,7 +226,7 @@ func recordCardCreditInTx(tx *gorm.DB, card *models.RedeemCode, endUserID string
 		}
 		return err
 	}
-	if purchase.Channel != models.PurchaseChannelStore {
+	if purchase.Channel != models.PurchaseChannelStore || purchase.AmountMinor <= 0 {
 		return nil
 	}
 	var cards int64
@@ -348,21 +351,22 @@ func (s *LevelService) SettleDay(policy *models.LevelPolicy, day, now time.Time)
 
 // levelPage is what one page of identities brings to the settlement, keyed by identity.
 type levelPage struct {
-	done         map[string]bool
-	entitlements map[string]*models.Entitlement
-	active       map[string]map[int64]bool
-	credits      map[string][]models.LevelCredit
-	clawbacks    map[string][]models.LevelCredit
-	month        map[string]*models.LevelLedger
-	uses         map[string][]models.TelemetryEvent
-	trials       map[string][]models.LevelTrial
+	done          map[string]bool
+	entitlements  map[string]*models.Entitlement
+	active        map[string]map[int64]bool
+	credits       map[string][]models.LevelCredit
+	clawbacks     map[string][]models.LevelCredit
+	month         map[string]*models.LevelLedger
+	monthRenewals map[string]int64
+	uses          map[string][]models.TelemetryEvent
+	trials        map[string][]models.LevelTrial
 }
 
 func (s *LevelService) loadPage(line *levelLine, ids []string) (*levelPage, error) {
 	page := &levelPage{
 		done: map[string]bool{}, entitlements: map[string]*models.Entitlement{}, active: map[string]map[int64]bool{},
 		credits: map[string][]models.LevelCredit{}, clawbacks: map[string][]models.LevelCredit{}, month: map[string]*models.LevelLedger{},
-		uses: map[string][]models.TelemetryEvent{}, trials: map[string][]models.LevelTrial{},
+		monthRenewals: map[string]int64{}, uses: map[string][]models.TelemetryEvent{}, trials: map[string][]models.LevelTrial{},
 	}
 	var done []string
 	condition, value := instantCondition(s.db, "settle_day", "=", line.day)
@@ -395,7 +399,7 @@ func (s *LevelService) loadPage(line *levelLine, ids []string) (*levelPage, erro
 	from, fromValue := instantCondition(s.db, "created_at", ">=", line.day)
 	to, toValue := instantCondition(s.db, "created_at", "<", line.dayEnd)
 	if err := s.db.Where("end_user_id IN ? AND settled_day IS NULL AND revoked_at IS NULL", ids).
-		Where(from, fromValue).Where(to, toValue).Find(&credits).Error; err != nil {
+		Where(from, fromValue).Where(to, toValue).Order("created_at, credit_id").Find(&credits).Error; err != nil {
 		return nil, err
 	}
 	for _, credit := range credits {
@@ -424,6 +428,23 @@ func (s *LevelService) loadPage(line *levelLine, ids []string) (*levelPage, erro
 	}
 	for _, row := range month {
 		page.month[row.EndUserID] = &models.LevelLedger{NormalEarned: row.NormalEarned, AdvancedEarned: row.AdvancedEarned, ActiveEarned: row.ActiveEarned}
+	}
+	var renewals []struct {
+		EndUserID string
+		Count     int64
+	}
+	renFrom, renFromValue := instantCondition(s.db, "settled_day", ">=", line.monthStart)
+	renTo, renToValue := instantCondition(s.db, "settled_day", "<", line.day)
+	if err := s.db.Model(&models.LevelCredit{}).
+		Select("end_user_id, COUNT(*) AS count").
+		Where("app_id = ? AND end_user_id IN ? AND renewal = ? AND paid_minor > 0 AND settled_day IS NOT NULL AND revoked_at IS NULL",
+			line.app.AppID, ids, true).
+		Where(renFrom, renFromValue).Where(renTo, renToValue).
+		Group("end_user_id").Scan(&renewals).Error; err != nil {
+		return nil, err
+	}
+	for _, row := range renewals {
+		page.monthRenewals[row.EndUserID] = row.Count
 	}
 	if line.policy.TelemetryScoring {
 		var uses []models.TelemetryEvent
@@ -588,15 +609,18 @@ func (line *levelLine) settle(page *levelPage, user *models.EndUser) levelOutcom
 	}
 	active = capped(active, int64(policy.ActiveMonthlyCap)-month.ActiveEarned)
 
-	// Payments and renewals: each payment on its own, whole points only.
+	// Payments and renewals: each payment on its own, whole points only; zero-payment credits
+	// never earn renewal points and paid renewals are capped per user per business month.
 	var paid int64
+	renewalsUsed := page.monthRenewals[user.EndUserID]
 	for _, credit := range page.credits[user.EndUserID] {
 		points := int64(0)
-		if policy.YuanPerPoint > 0 {
+		if policy.YuanPerPoint > 0 && credit.PaidMinor > 0 {
 			points = credit.PaidMinor / (int64(policy.YuanPerPoint) * 100)
 		}
-		if credit.Renewal {
+		if credit.Renewal && credit.PaidMinor > 0 && renewalsUsed < levelRenewalMonthlyLimit {
 			points += int64(policy.RenewalPoints)
+			renewalsUsed++
 		}
 		outcome.creditsPaid[credit.CreditID] = points
 		paid += points

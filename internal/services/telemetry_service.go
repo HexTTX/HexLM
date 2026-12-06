@@ -22,6 +22,11 @@ const (
 	telemetrySchedulerName = "telemetry"
 	// telemetryTypeWindow is how far back the event types of a line count against its cap.
 	telemetryTypeWindow = 30 * 24 * time.Hour
+	// MaxUserEventTypes caps how many distinct new event types one identity can introduce on a
+	// line within telemetryTypeWindow, so one terminal cannot fill all line-wide MaxEventTypes.
+	MaxUserEventTypes = 20
+	// telemetryUserCacheMax bounds how many per-user event-type sets stay resident in memory.
+	telemetryUserCacheMax = 10_000
 	// telemetrySweepInterval is how often events past their retention are deleted.
 	telemetrySweepInterval = 24 * time.Hour
 	// telemetryQueueSize bounds the events waiting for the background writer.
@@ -106,7 +111,7 @@ func (s *TelemetryService) Ingest(appID, endUserID string, events []TelemetryInp
 		if !telemetryEventFits(event, limits) {
 			continue
 		}
-		if !telemetryTypes.admit(s.db, appID, event.EventType, limits.MaxEventTypes, now) {
+		if !telemetryTypes.admitForUser(s.db, appID, endUserID, event.EventType, limits.MaxEventTypes, now) {
 			continue
 		}
 		occurred := event.OccurredAt
@@ -139,32 +144,49 @@ func (s *TelemetryService) Ingest(appID, endUserID string, events []TelemetryInp
 	return len(rows)
 }
 
-// telemetryTypeSet tracks the event types each line used within the window, so the cap on types
-// is checked without counting distinct types in the event table on every batch. A line's set is
-// read from the table once, then kept up to date by the types admitted since: in Redis, shared by
-// every instance, when Redis is configured; in this process otherwise.
+// telemetryTypeSet tracks the event types each line used within the window and how many distinct
+// new types each identity introduced, so neither line-wide nor per-user caps query the event table
+// on every batch. A set is read from the table once, then kept up to date by admitted types: in
+// Redis, shared by every instance, when Redis is configured; in this process otherwise.
 //
-// Concurrency: Safe for concurrent use; mu guards lines.
+// Concurrency: Safe for concurrent use; mu guards lines and users.
 type telemetryTypeSet struct {
 	mu    sync.Mutex
 	lines map[string]map[string]time.Time // Guarded by mu: app ID to event type to last use
+	users map[string]map[string]time.Time // Guarded by mu: appID\x00endUserID to event type to last use
 }
 
-var telemetryTypes = &telemetryTypeSet{lines: map[string]map[string]time.Time{}}
+var telemetryTypes = &telemetryTypeSet{
+	lines: map[string]map[string]time.Time{},
+	users: map[string]map[string]time.Time{},
+}
 
-// admit reports whether an event of eventType may be taken in for the line, recording the use.
-// A failure to read the line's types admits the event: losing data over a lookup is worse than
-// one batch going past the cap.
+// admit reports whether an event of eventType may be taken in for the line without a per-user
+// quota, recording the use.
 func (t *telemetryTypeSet) admit(db *gorm.DB, appID, eventType string, maxTypes int, now time.Time) bool {
+	return t.admitForUser(db, appID, "", eventType, maxTypes, now)
+}
+
+// admitForUser reports whether an event of eventType may be taken in for the line and identity,
+// recording the use. Already-known line types pass without consuming a user's new-type quota. A
+// failure to read types admits the event: losing data over a lookup is worse than one batch going
+// past the cap.
+func (t *telemetryTypeSet) admitForUser(db *gorm.DB, appID, endUserID, eventType string, maxTypes int, now time.Time) bool {
 	backend := kit.Shared()
 	if client, err := backend.Client(); client != nil || err != nil {
 		if err != nil {
 			return true
 		}
-		return admitSharedTelemetryType(backend, client, db, appID, eventType, maxTypes, now)
+		return admitSharedTelemetryTypeForUser(backend, client, db, appID, endUserID, eventType, maxTypes, now)
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	if t.lines == nil {
+		t.lines = map[string]map[string]time.Time{}
+	}
+	if t.users == nil {
+		t.users = map[string]map[string]time.Time{}
+	}
 	types, loaded := t.lines[appID]
 	if !loaded {
 		types = loadTelemetryTypes(db, appID, now)
@@ -186,19 +208,69 @@ func (t *telemetryTypeSet) admit(db *gorm.DB, appID, eventType string, maxTypes 
 	if live >= maxTypes {
 		return false
 	}
+	if endUserID != "" {
+		userKey := appID + "\x00" + endUserID
+		userTypes, loadedUser := t.users[userKey]
+		if !loadedUser {
+			if len(t.users) >= telemetryUserCacheMax {
+				t.pruneUsersLocked(since)
+			}
+			userTypes = loadUserTelemetryTypes(db, appID, endUserID, now)
+			t.users[userKey] = userTypes
+		}
+		userLive := 0
+		for name, last := range userTypes {
+			if last.After(since) {
+				userLive++
+			} else {
+				delete(userTypes, name)
+			}
+		}
+		if _, knownByUser := userTypes[eventType]; !knownByUser && userLive >= MaxUserEventTypes {
+			return false
+		}
+		userTypes[eventType] = now
+	}
 	types[eventType] = now
 	return true
 }
 
+func (t *telemetryTypeSet) pruneUsersLocked(since time.Time) {
+	for key, entries := range t.users {
+		live := false
+		for name, last := range entries {
+			if last.After(since) {
+				live = true
+			} else {
+				delete(entries, name)
+			}
+		}
+		if !live {
+			delete(t.users, key)
+		}
+	}
+}
+
 func loadTelemetryTypes(db *gorm.DB, appID string, now time.Time) map[string]time.Time {
+	return loadScopedTelemetryTypes(db, appID, "", now)
+}
+
+func loadUserTelemetryTypes(db *gorm.DB, appID, endUserID string, now time.Time) map[string]time.Time {
+	return loadScopedTelemetryTypes(db, appID, endUserID, now)
+}
+
+func loadScopedTelemetryTypes(db *gorm.DB, appID, endUserID string, now time.Time) map[string]time.Time {
 	types := map[string]time.Time{}
 	if db == nil {
 		return types
 	}
 	sinceCond, sinceVal := instantCondition(db, "ingested_at", ">", now.Add(-telemetryTypeWindow).UTC())
-	rows, err := db.Model(&models.TelemetryEvent{}).Select("event_type, MAX(ingested_at)").
-		Where("app_id = ?", appID).Where(sinceCond, sinceVal).
-		Group("event_type").Rows()
+	query := db.Model(&models.TelemetryEvent{}).Select("event_type, MAX(ingested_at)").
+		Where("app_id = ?", appID).Where(sinceCond, sinceVal)
+	if endUserID != "" {
+		query = query.Where("end_user_id = ?", endUserID)
+	}
+	rows, err := query.Group("event_type").Rows()
 	if err == nil {
 		defer func() { _ = rows.Close() }()
 		for rows.Next() {
@@ -408,8 +480,10 @@ func (s *telemetryScheduler) stop() {
 	s.stopOnce.Do(func() { close(s.stopChan) })
 }
 
-// telemetryTypeScript admits a type for a line: a type used within the window is renewed, a new one
-// only while the line has room. ARGV: since, now, type, max types, window in milliseconds.
+// telemetryTypeScript admits a type for a line and optional user quota: a type already active on
+// the line is renewed without consuming a user slot; a new type is admitted only while both the
+// line and the submitting user have room. ARGV: since, now, type, max line types, window ms, max
+// per-user types.
 var telemetryTypeScript = redis.NewScript(`
 redis.call('ZREMRANGEBYSCORE', KEYS[1], '-inf', ARGV[1])
 if redis.call('ZSCORE', KEYS[1], ARGV[3]) then
@@ -417,14 +491,28 @@ if redis.call('ZSCORE', KEYS[1], ARGV[3]) then
 	return 1
 end
 if redis.call('ZCARD', KEYS[1]) >= tonumber(ARGV[4]) then return 0 end
+if KEYS[2] and KEYS[2] ~= '' then
+	redis.call('ZREMRANGEBYSCORE', KEYS[2], '-inf', ARGV[1])
+	if not redis.call('ZSCORE', KEYS[2], ARGV[3]) and redis.call('ZCARD', KEYS[2]) >= tonumber(ARGV[6]) then
+		return 0
+	end
+	redis.call('ZADD', KEYS[2], ARGV[2], ARGV[3])
+	redis.call('PEXPIRE', KEYS[2], ARGV[5])
+end
 redis.call('ZADD', KEYS[1], ARGV[2], ARGV[3])
 redis.call('PEXPIRE', KEYS[1], ARGV[5])
 return 1
 `)
 
-// admitSharedTelemetryType runs admit in Redis, seeding a line's types from the table the first
-// time any instance meets the line within the window. A failure admits, as in memory.
+// admitSharedTelemetryType runs line-level admit in Redis without a per-user quota.
 func admitSharedTelemetryType(backend *kit.SharedBackend, client *redis.Client, db *gorm.DB, appID, eventType string, maxTypes int, now time.Time) bool {
+	return admitSharedTelemetryTypeForUser(backend, client, db, appID, "", eventType, maxTypes, now)
+}
+
+// admitSharedTelemetryTypeForUser runs admit in Redis with per-user new-type isolation, seeding
+// sets from the table the first time any instance meets the line or user within the window. A
+// failure admits, as in memory.
+func admitSharedTelemetryTypeForUser(backend *kit.SharedBackend, client *redis.Client, db *gorm.DB, appID, endUserID, eventType string, maxTypes int, now time.Time) bool {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	key := kit.SharedKeyPrefix + "tt:" + appID
@@ -443,8 +531,28 @@ func admitSharedTelemetryType(backend *kit.SharedBackend, client *redis.Client, 
 			}
 		}
 	}
-	admitted, err := telemetryTypeScript.Run(ctx, client, []string{key},
-		now.Add(-telemetryTypeWindow).UnixMilli(), now.UnixMilli(), eventType, maxTypes, telemetryTypeWindow.Milliseconds()).Int()
+	keys := []string{key}
+	if endUserID != "" {
+		userKey := kit.SharedKeyPrefix + "ttu:" + appID + ":" + endUserID
+		userSeeded, err := client.SetNX(ctx, userKey+":seeded", "1", telemetryTypeWindow).Result()
+		if backend.Report(err) != nil {
+			return true
+		}
+		if userSeeded {
+			members := []redis.Z{}
+			for name, last := range loadUserTelemetryTypes(db, appID, endUserID, now) {
+				members = append(members, redis.Z{Score: float64(last.UnixMilli()), Member: name})
+			}
+			if len(members) > 0 {
+				if backend.Report(client.ZAdd(ctx, userKey, members...).Err()) != nil {
+					return true
+				}
+			}
+		}
+		keys = append(keys, userKey)
+	}
+	admitted, err := telemetryTypeScript.Run(ctx, client, keys,
+		now.Add(-telemetryTypeWindow).UnixMilli(), now.UnixMilli(), eventType, maxTypes, telemetryTypeWindow.Milliseconds(), MaxUserEventTypes).Int()
 	if backend.Report(err) != nil {
 		return true
 	}

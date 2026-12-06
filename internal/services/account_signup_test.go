@@ -1,6 +1,7 @@
 package services
 
 import (
+	"fmt"
 	"testing"
 	"time"
 
@@ -141,4 +142,82 @@ func TestRecoverPasswordNeedsAVerifiedContactAndRevokesEveryChain(t *testing.T) 
 	matched, err := NewIdentityService(db).VerifyPassword(found, "New-Horse-42")
 	require.NoError(t, err)
 	require.True(t, matched)
+}
+
+func TestSignUpWithholdsGiftForEmailAliasAndSameDeviceWithoutBlockingRegistration(t *testing.T) {
+	db, _ := setupSignUpTest(t, 10, models.SignupPolicy{GiftEnabled: true, GiftMinutes: 90})
+
+	// Base email gets the gift; +subaddress aliases still register cleanly but receive no gift.
+	first, gifted := signUp(t, db, "line-1", "amy@example.com", identityTestNow)
+	require.True(t, gifted)
+	require.True(t, first.Entitlement.TrialGrant)
+
+	alias1, gifted := signUp(t, db, "line-1", "amy+farm1@example.com", identityTestNow)
+	require.False(t, gifted, "+alias must not receive a second sign-up gift")
+	require.False(t, alias1.Entitlement.TrialGrant)
+	require.Nil(t, alias1.Entitlement.ExpiresAt)
+
+	// Gmail dot + subaddress + googlemail.com folding also blocks repeat gifts even across restarts.
+	gmail1, gifted := signUp(t, db, "line-1", "a.l.i.c.e+one@gmail.com", identityTestNow)
+	require.True(t, gifted)
+	require.True(t, gmail1.Entitlement.TrialGrant)
+
+	// Clear the per-DB in-memory dedup store to simulate a process restart.
+	if sqlDB, err := db.DB(); err == nil {
+		signupGiftDedupByDB.Delete(sqlDB)
+	}
+	gmail2, gifted := signUp(t, db, "line-1", "alice+two@googlemail.com", identityTestNow)
+	require.False(t, gifted, "folded Gmail alias must not receive a second gift after restart")
+	require.False(t, gmail2.Entitlement.TrialGrant)
+
+	// Same device fingerprint with a brand-new email still registers, but gets no second gift.
+	var app models.App
+	require.NoError(t, db.Take(&app, "app_id = ?", "line-1").Error)
+	devContact1, err := NewCodeContact(kit.ContactEmail, "dev1@example.com")
+	require.NoError(t, err)
+	_, gifted, err = NewIdentityService(db).SignUp(SignUpInput{
+		App: &app, Contact: devContact1, Password: "Correct-Horse-9", DeviceID: "device-fp-1", Now: identityTestNow,
+	})
+	require.NoError(t, err)
+	require.True(t, gifted)
+
+	devContact2, err := NewCodeContact(kit.ContactEmail, "dev2@example.com")
+	require.NoError(t, err)
+	dev2, gifted, err := NewIdentityService(db).SignUp(SignUpInput{
+		App: &app, Contact: devContact2, Password: "Correct-Horse-9", DeviceID: "device-fp-1", Now: identityTestNow,
+	})
+	require.NoError(t, err)
+	require.False(t, gifted, "same device must not farm multiple sign-up gifts")
+	require.False(t, dev2.Entitlement.TrialGrant)
+}
+
+func TestOldUnspentCoinGiftsDoNotSaturateDefaultTrialCap(t *testing.T) {
+	db, _ := setupSignUpTest(t, 200, models.SignupPolicy{GiftEnabled: true, GiftCoin: 50})
+	require.NoError(t, db.AutoMigrate(&models.Purchase{}))
+
+	// Seed 210 dormant coin sign-up gifts older than 30 days with unspent balances.
+	oldTime := identityTestNow.AddDate(0, 0, -31)
+	for i := range 210 {
+		id := fmt.Sprintf("old-coin-%03d", i)
+		require.NoError(t, db.Create(&models.Entitlement{
+			EntitlementID: "ent-" + id, AppID: "coin-line", EndUserID: id,
+			CoinBalance: 50, TrialGrant: true, CreatedAt: oldTime, UpdatedAt: oldTime,
+		}).Error)
+	}
+
+	// Recent unspent coin gift (<30d) still counts, while the 210 old ones do not.
+	recent, gifted := signUp(t, db, "coin-line", "recent@example.com", identityTestNow)
+	require.True(t, gifted)
+	require.EqualValues(t, 50, recent.Entitlement.CoinBalance)
+
+	allowance, err := NewTrialCardService(db).Allowance("coin-line", identityTestNow)
+	require.NoError(t, err)
+	require.EqualValues(t, 1, allowance.Gifts, "only recent unspent coin gifts count toward the trial cap")
+
+	// TrialCardService.Issue succeeds despite 210 old unspent coin gifts.
+	issue, err := NewTrialCardService(db).Issue(IssueTrialCardsInput{
+		AppID: "coin-line", ItemCode: "Coin-Cstm:20", Count: 5, Now: identityTestNow,
+	})
+	require.NoError(t, err)
+	require.Len(t, issue.Cards, 5)
 }

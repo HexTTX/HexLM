@@ -60,9 +60,11 @@ func editionPointer(edition lineEdition) *string {
 	return &id
 }
 
-// editionTimeRatio says what one unit of time on from is worth on to: the two editions' current
-// prices of the same tier. A tier one side lacks falls back to the month card, then to the longest
-// tier both sell, and with nothing in common the ratio is one to one.
+// editionTimeRatio says what one unit of time on from is worth on to. Shared tiers prefer the
+// canonical month card and then the longest shared non-permanent tier before falling back to
+// itemCode, preventing short-tier ratio arbitrage. When the editions share no tier, the ratio is
+// derived from each edition's per-second unit price on its longest priced non-permanent tier,
+// falling back to 1:1 only when either edition has no priced non-permanent tier.
 func editionTimeRatio(tx *gorm.DB, appID string, from, to lineEdition, itemCode string) (num, den int64, err error) {
 	var rows []models.Pricing
 	err = tx.Select("item_code", "edition_id", "amount_minor").
@@ -71,35 +73,71 @@ func editionTimeRatio(tx *gorm.DB, appID string, from, to lineEdition, itemCode 
 	if err != nil {
 		return 0, 0, err
 	}
-	prices := map[string]map[string]int64{from.id: {}, to.id: {}}
+	type tierPrice struct {
+		amount  int64
+		seconds int64
+	}
+	prices := map[string]map[string]tierPrice{from.id: {}, to.id: {}}
 	for _, row := range rows {
-		if grant, err := ParseItemCode(row.ItemCode); err == nil && grant.Kind == GrantTime && !grant.Permanent {
-			prices[row.EditionID][row.ItemCode] = row.AmountMinor
+		if grant, err := ParseItemCode(row.ItemCode); err == nil && grant.Kind == GrantTime && !grant.Permanent && grant.Seconds > 0 {
+			prices[row.EditionID][row.ItemCode] = tierPrice{amount: row.AmountMinor, seconds: grant.Seconds}
 		}
 	}
-	both := func(code string) bool { return prices[from.id][code] > 0 && prices[to.id][code] > 0 }
+	both := func(code string) bool {
+		return prices[from.id][code].amount > 0 && prices[to.id][code].amount > 0
+	}
 	pick := ""
-	switch {
-	case both(itemCode):
-		pick = itemCode
-	case both(models.TimeTierMonth):
+	if both(models.TimeTierMonth) {
 		pick = models.TimeTierMonth
-	default:
+	} else {
 		longest := int64(0)
-		for code := range prices[from.id] {
+		for code, entry := range prices[from.id] {
 			if !both(code) {
 				continue
 			}
-			grant, _ := ParseItemCode(code)
-			if grant.Seconds > longest || (grant.Seconds == longest && code < pick) {
-				pick, longest = code, grant.Seconds
+			if entry.seconds > longest || (entry.seconds == longest && code < pick) {
+				pick, longest = code, entry.seconds
 			}
 		}
+		if pick == "" && both(itemCode) {
+			pick = itemCode
+		}
 	}
-	if pick == "" {
+	if pick != "" {
+		return prices[from.id][pick].amount, prices[to.id][pick].amount, nil
+	}
+	longestOf := func(entries map[string]tierPrice) (tierPrice, bool) {
+		var best tierPrice
+		bestCode := ""
+		for code, entry := range entries {
+			if entry.amount <= 0 || entry.seconds <= 0 {
+				continue
+			}
+			if entry.seconds > best.seconds || (entry.seconds == best.seconds && (bestCode == "" || code < bestCode)) {
+				best, bestCode = entry, code
+			}
+		}
+		return best, bestCode != ""
+	}
+	fromBest, okFrom := longestOf(prices[from.id])
+	toBest, okTo := longestOf(prices[to.id])
+	if !okFrom || !okTo {
 		return 1, 1, nil
 	}
-	return prices[from.id][pick], prices[to.id][pick], nil
+	// Ratio of unit prices (fromAmount/fromSeconds) / (toAmount/toSeconds).
+	numBig := new(big.Int).Mul(big.NewInt(fromBest.amount), big.NewInt(toBest.seconds))
+	denBig := new(big.Int).Mul(big.NewInt(toBest.amount), big.NewInt(fromBest.seconds))
+	gcd := new(big.Int).GCD(nil, nil, numBig, denBig)
+	if gcd.Sign() > 0 {
+		numBig.Quo(numBig, gcd)
+		denBig.Quo(denBig, gcd)
+	}
+	if maxBits := max(numBig.BitLen(), denBig.BitLen()); maxBits > 62 {
+		shift := uint(maxBits - 62)
+		numBig.Rsh(numBig, shift)
+		denBig.Rsh(denBig, shift)
+	}
+	return max(numBig.Int64(), 1), max(denBig.Int64(), 1), nil
 }
 
 // maxConvertedTime caps converted time, so a lopsided price ratio cannot overflow an end time.

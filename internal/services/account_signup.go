@@ -2,6 +2,8 @@ package services
 
 import (
 	"errors"
+	"strings"
+	"sync"
 	"time"
 
 	"hexlm/config"
@@ -13,6 +15,60 @@ import (
 	"gorm.io/gorm/clause"
 )
 
+// liveCoinGiftWindow bounds how long an unspent coin sign-up gift counts against the line's
+// trial cap so dormant accounts cannot permanently saturate DefaultTrialCap.
+const liveCoinGiftWindow = 30 * 24 * time.Hour
+
+// signupGiftAliasScanLimit bounds the fallback DB scan for email alias deduplication after a
+// restart so signup latency stays bounded.
+const signupGiftAliasScanLimit = 500
+
+type signupGiftDedupStore struct {
+	mu   sync.Mutex
+	seen map[string]struct{}
+}
+
+var signupGiftDedupByDB sync.Map // *sql.DB -> *signupGiftDedupStore
+
+func signupGiftDedupFor(db *gorm.DB) *signupGiftDedupStore {
+	if db == nil {
+		return nil
+	}
+	sqlDB, err := db.DB()
+	if err != nil || sqlDB == nil {
+		return nil
+	}
+	if existing, ok := signupGiftDedupByDB.Load(sqlDB); ok {
+		return existing.(*signupGiftDedupStore)
+	}
+	created := &signupGiftDedupStore{seen: map[string]struct{}{}}
+	actual, _ := signupGiftDedupByDB.LoadOrStore(sqlDB, created)
+	return actual.(*signupGiftDedupStore)
+}
+
+func (d *signupGiftDedupStore) has(key string) bool {
+	if d == nil || key == "" {
+		return false
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	_, ok := d.seen[key]
+	return ok
+}
+
+func (d *signupGiftDedupStore) mark(keys ...string) {
+	if d == nil {
+		return
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	for _, key := range keys {
+		if key != "" {
+			d.seen[key] = struct{}{}
+		}
+	}
+}
+
 // SignUpInput is an account someone opens for themselves with a contact they just proved they
 // own through a code.
 type SignUpInput struct {
@@ -22,12 +78,16 @@ type SignUpInput struct {
 	PasswordHash string
 	// InviteCode is whose invite code the sign-up carried; empty for none.
 	InviteCode string
-	Now        time.Time
+	// DeviceID is the optional device fingerprint of the signing-up terminal, used to prevent
+	// repeated sign-up gift farming from one device without blocking account creation.
+	DeviceID string
+	Now      time.Time
 }
 
 // SignUp creates the account with its contact marked verified, and grants the sign-up gift when
-// the line offers one today and the trial cap has room. It reports whether the gift went out. A
-// contact already registered answers ErrEmailTaken or ErrPhoneTaken.
+// the line offers one today, the canonical contact/device has not already claimed a gift on this
+// line, and the trial cap has room. It reports whether the gift went out. A contact already
+// registered answers ErrEmailTaken or ErrPhoneTaken.
 func (s *IdentityService) SignUp(input SignUpInput) (*Identity, bool, error) {
 	create := CreateEndUserInput{
 		AppID:        input.App.AppID,
@@ -47,6 +107,16 @@ func (s *IdentityService) SignUp(input SignUpInput) (*Identity, bool, error) {
 	}
 	verifiedAt := input.Now
 	credential.ContactVerifiedAt = &verifiedAt
+	deviceID := strings.TrimSpace(input.DeviceID)
+	if deviceID != "" {
+		credential.DeviceID = &deviceID
+	}
+	var canonicalDigest string
+	if input.Contact.Normalized != "" {
+		if digest, err := kit.CanonicalContactDigest(input.Contact.Kind, input.Contact.Normalized); err == nil {
+			canonicalDigest = digest
+		}
+	}
 	var identity *Identity
 	gifted := false
 	err = s.db.Transaction(func(tx *gorm.DB) error {
@@ -58,13 +128,22 @@ func (s *IdentityService) SignUp(input SignUpInput) (*Identity, bool, error) {
 		if err := recordInviterInTx(tx, input.App.AppID, created.EndUser.EndUserID, input.InviteCode); err != nil {
 			return err
 		}
-		gifted, err = grantSignupGiftInTx(tx, input.App.AppID, created.EndUser.EndUserID, input.Now)
+		gifted, err = grantSignupGiftWithDedupInTx(tx, s.db, input.App.AppID, created.EndUser.EndUserID, input.Contact, canonicalDigest, deviceID, input.Now)
 		return err
 	})
 	if err != nil {
 		return nil, false, err
 	}
 	if gifted {
+		dedup := signupGiftDedupFor(s.db)
+		keys := make([]string, 0, 2)
+		if canonicalDigest != "" {
+			keys = append(keys, input.App.AppID+"\x00c:"+canonicalDigest)
+		}
+		if deviceID != "" {
+			keys = append(keys, input.App.AppID+"\x00d:"+deviceID)
+		}
+		dedup.mark(keys...)
 		if identity, err = s.Get(input.App.AppID, identity.EndUser.EndUserID); err != nil {
 			return nil, false, err
 		}
@@ -72,10 +151,17 @@ func (s *IdentityService) SignUp(input SignUpInput) (*Identity, bool, error) {
 	return identity, gifted, nil
 }
 
-// grantSignupGiftInTx grants the line's sign-up gift to a new self sign-up. The line row is locked
-// while the free grants are counted, the same lock trial card issues take, so the two cannot pass
-// the trial cap together. A full cap means no gift, not a failed sign-up.
+// grantSignupGiftInTx grants the line's sign-up gift to a new self sign-up without contact/device
+// deduplication (used by third-party scan sign-ups).
 func grantSignupGiftInTx(tx *gorm.DB, appID, endUserID string, now time.Time) (bool, error) {
+	return grantSignupGiftWithDedupInTx(tx, tx, appID, endUserID, CodeContact{}, "", "", now)
+}
+
+// grantSignupGiftWithDedupInTx grants the line's sign-up gift to a new self sign-up. The line row
+// is locked while checking prior claims and counting free grants, the same lock trial card issues
+// take, so concurrent sign-ups cannot pass the trial cap or farm alias gifts together. A full cap
+// or prior claim withholds the gift without failing registration.
+func grantSignupGiftWithDedupInTx(tx, rootDB *gorm.DB, appID, endUserID string, contact CodeContact, canonicalDigest, deviceID string, now time.Time) (bool, error) {
 	var app models.App
 	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Select("app_id", "billing_mode").Where("app_id = ?", appID).Take(&app).Error; err != nil {
 		return false, err
@@ -87,6 +173,10 @@ func grantSignupGiftInTx(tx *gorm.DB, appID, endUserID string, now time.Time) (b
 	grant, ok := signupGift(policy, app.BillingMode, now)
 	if !ok {
 		return false, nil
+	}
+	claimed, err := signupGiftClaimedInTx(tx, rootDB, appID, endUserID, contact, canonicalDigest, deviceID)
+	if err != nil || claimed {
+		return false, err
 	}
 	cards, err := countLiveTrialCardsInTx(tx, appID, now)
 	if err != nil {
@@ -103,6 +193,72 @@ func grantSignupGiftInTx(tx *gorm.DB, appID, endUserID string, now time.Time) (b
 		return false, err
 	}
 	return true, nil
+}
+
+func signupGiftClaimedInTx(tx, rootDB *gorm.DB, appID, newEndUserID string, contact CodeContact, canonicalDigest, deviceID string) (bool, error) {
+	dedup := signupGiftDedupFor(rootDB)
+	if canonicalDigest != "" && dedup.has(appID+"\x00c:"+canonicalDigest) {
+		return true, nil
+	}
+	if deviceID != "" && dedup.has(appID+"\x00d:"+deviceID) {
+		return true, nil
+	}
+	if contact.Kind == kit.ContactEmail && contact.Normalized != "" {
+		if canonicalDigest != "" {
+			var exactCount int64
+			if err := tx.Model(&models.Credential{}).
+				Where("app_id = ? AND end_user_id <> ? AND contact_verified_at IS NOT NULL AND email_digest = ?",
+					appID, newEndUserID, canonicalDigest).
+				Count(&exactCount).Error; err != nil {
+				return false, err
+			}
+			if exactCount > 0 {
+				return true, nil
+			}
+		}
+		canonicalEmail := kit.CanonicalEmail(contact.Normalized)
+		var priorEmails []string
+		if err := tx.Model(&models.Credential{}).
+			Where("app_id = ? AND end_user_id <> ? AND contact_verified_at IS NOT NULL AND email IS NOT NULL",
+				appID, newEndUserID).
+			Order("created_at DESC").Limit(signupGiftAliasScanLimit).
+			Pluck("email", &priorEmails).Error; err != nil {
+			return false, err
+		}
+		for _, sealed := range priorEmails {
+			plain, err := kit.OpenContact(sealed)
+			if err == nil && kit.CanonicalEmail(plain) == canonicalEmail {
+				return true, nil
+			}
+		}
+	}
+	if deviceID != "" {
+		var credCount int64
+		if err := tx.Model(&models.Credential{}).
+			Where("app_id = ? AND end_user_id <> ? AND contact_verified_at IS NOT NULL AND device_id = ?",
+				appID, newEndUserID, deviceID).
+			Count(&credCount).Error; err != nil {
+			return false, err
+		}
+		if credCount > 0 {
+			return true, nil
+		}
+		if tx.Migrator().HasTable(&models.ReissueCredential{}) {
+			giftedUsers := tx.Model(&models.Entitlement{}).Select("end_user_id").
+				Where("app_id = ? AND trial_grant = ?", appID, true)
+			var chainCount int64
+			if err := tx.Model(&models.ReissueCredential{}).
+				Where("app_id = ? AND end_user_id <> ? AND device_id = ? AND end_user_id IN (?)",
+					appID, newEndUserID, deviceID, giftedUsers).
+				Count(&chainCount).Error; err != nil {
+				return false, err
+			}
+			if chainCount > 0 {
+				return true, nil
+			}
+		}
+	}
+	return false, nil
 }
 
 // signupGift returns the gift a sign-up gets today under the policy: minutes on a time line,
@@ -128,16 +284,19 @@ func signupGift(policy models.SignupPolicy, billingMode string, now time.Time) (
 }
 
 // countLiveGiftsInTx counts the sign-up gifts of a line still being used: a free grant held by an
-// identity that never redeemed a trial card, with time left or coins left. Together with the live
-// trial cards this is what the trial cap bounds.
+// identity that never redeemed a trial card, with unexpired time or recently granted unspent
+// coins. Bounding coin gifts to liveCoinGiftWindow prevents dormant accounts from permanently
+// saturating DefaultTrialCap. Together with live trial cards this is what the trial cap bounds.
 func countLiveGiftsInTx(tx *gorm.DB, appID string, now time.Time) (int64, error) {
 	redeemedTrial := tx.Model(&models.RedeemCode{}).Select("redeemed_by_end_user_id").
 		Where("app_id = ? AND kind = ? AND redeemed_by_end_user_id IS NOT NULL", appID, models.RedeemCodeKindTrial)
+	expiresCond, expiresVal := instantCondition(tx, "expires_at", ">", now)
+	coinCond, coinVal := instantCondition(tx, "created_at", ">", now.Add(-liveCoinGiftWindow))
 	var count int64
 	err := tx.Model(&models.Entitlement{}).
 		Where("app_id = ? AND trial_grant = ?", appID, true).
 		Where("end_user_id NOT IN (?)", redeemedTrial).
-		Where("(expires_at > ? OR coin_balance > 0)", now).
+		Where("((expires_at IS NOT NULL AND "+expiresCond+") OR (coin_balance > 0 AND "+coinCond+"))", expiresVal, coinVal).
 		Count(&count).Error
 	return count, err
 }

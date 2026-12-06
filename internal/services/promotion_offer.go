@@ -157,7 +157,11 @@ func priceOffer(db *gorm.DB, app *models.App, row *models.Pricing, couponCode, e
 		(coupon.TotalLimit != nil && coupon.UsedCount >= *coupon.TotalLimit) {
 		return offer, ErrCouponInvalid
 	}
-	if endUserID != "" && coupon.PerUserLimit != nil {
+	if coupon.PerUserLimit != nil && *coupon.PerUserLimit > 0 {
+		if endUserID == "" {
+			// Per-user limits cannot be enforced on anonymous web store orders.
+			return offer, ErrCouponInvalid
+		}
 		var used int64
 		if err := db.Model(&models.Purchase{}).Where("coupon_id = ? AND end_user_id = ? AND status <> ?", coupon.CouponID, endUserID, models.PurchaseStatusClosed).
 			Count(&used).Error; err != nil {
@@ -203,7 +207,10 @@ func reserveCouponInTx(tx *gorm.DB, purchase *models.Purchase, now time.Time) er
 		(coupon.TotalLimit != nil && coupon.UsedCount >= *coupon.TotalLimit) {
 		return ErrCouponInvalid
 	}
-	if purchase.EndUserID != nil && *purchase.EndUserID != "" && coupon.PerUserLimit != nil {
+	if coupon.PerUserLimit != nil && *coupon.PerUserLimit > 0 {
+		if purchase.EndUserID == nil || *purchase.EndUserID == "" {
+			return ErrCouponInvalid
+		}
 		var used int64
 		if err := tx.Model(&models.Purchase{}).
 			Where("coupon_id = ? AND end_user_id = ? AND status <> ?", coupon.CouponID, *purchase.EndUserID, models.PurchaseStatusClosed).

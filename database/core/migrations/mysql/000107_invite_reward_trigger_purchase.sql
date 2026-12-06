@@ -1,0 +1,3 @@
+-- Track the invitee's triggering purchase on invite_rewards so refunds can claw back minted reward cards.
+ALTER TABLE invite_rewards ADD COLUMN trigger_purchase_id VARCHAR(36) NULL;
+CREATE INDEX idx_invite_rewards_trigger_purchase_id ON invite_rewards(trigger_purchase_id);
