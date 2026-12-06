@@ -33,7 +33,7 @@ C_safe = 0.7 × min(C_CPU, C_Mem, C_BW, C_Bucket, C_SQLite_Write)
 
 ### 推荐运行参数
 
-| 参数 | 入门：`1C1G-30G-3Mbps-200G` | 均衡：`2C2G-50G-5Mbps-400G` | 双容器/进阶：`2C4G` | 实测基准：`4C4G-40G-3Mbps-300G` |
+| 参数 | 入门：`1C1G-30G-3Mbps-200G` | 均衡：`2C2G-50G-5Mbps-400G` | 进阶：`2C4G` | 实测基准：`4C4G-40G-3Mbps-300G` |
 | --- | --- | --- | --- | --- |
 | `HEXLM_MEM_LIMIT` / `HEXLM_GOMEMLIMIT` | `384m`/`320MiB`（或 `512m`/`420MiB`） | `1400m` / `1200MiB` | `2560m` / `2200MiB`（独享） | `3000m` / `2600MiB` |
 | `ADMISSION_ARGON2_POOL` | `2` | `4` | `4` | `8` |

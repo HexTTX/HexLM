@@ -116,5 +116,5 @@ SQLite 部署只需将 `-f` 参数替换为 `deploy/compose/docker-compose.sqlit
 ## 下一步
 
 - 了解全部环境变量、密钥备份与最新安全开关：[配置与密钥管理](/deploy/configuration)
-- 在一台 2C4G 服务器上同时安全隔离运行生产实例与公开 Demo：[2C4G 生产 + Demo 双容器隔离部署](/deploy/dual-instance)
 - 核对不同规格云主机的真实压测水位与扩容红线：[单机容量边界与扩容](/deploy/capacity)
+- 立即体验官方在线演示控制台：[在线演示与沙箱评估](/demo/)

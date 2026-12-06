@@ -12,6 +12,7 @@ on:
       - main
     paths:
       - 'website/**'
+      - 'assets/changelogs.json'
       - 'docs/CHANGELOG.md'
       - 'docs/screenshots/**'
       - 'api/system_about.go'
@@ -20,6 +21,7 @@ on:
   pull_request:
     paths:
       - 'website/**'
+      - 'assets/changelogs.json'
       - 'docs/CHANGELOG.md'
       - 'docs/screenshots/**'
       - 'api/system_about.go'

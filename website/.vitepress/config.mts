@@ -6,6 +6,7 @@ export default defineConfig({
   titleTemplate: ':title · HexLM',
   description: '面向商业软件的高安全授权、分发与云原语底座 — RFC 9180 HPKE 二进制终端协议、Ed25519 租约验签、四端原生 SDK 与自托管商业计费平台。',
   cleanUrls: true,
+  appearance: true,
   lastUpdated: false,
   sitemap: {
     hostname: 'https://hexlm.org',
@@ -13,7 +14,7 @@ export default defineConfig({
 
   head: [
     ['link', { rel: 'icon', type: 'image/svg+xml', href: '/logo.svg' }],
-    ['meta', { name: 'theme-color', content: '#3b5bdb' }],
+    ['meta', { name: 'theme-color', content: '#10b981' }],
     ['meta', { property: 'og:type', content: 'website' }],
     ['meta', { property: 'og:site_name', content: 'HexLM' }],
     ['meta', { property: 'og:title', content: 'HexLM — 面向商业软件的高安全授权、分发与云原语底座' }],
@@ -37,7 +38,7 @@ export default defineConfig({
       { text: '接入', link: '/integration/', activeMatch: '^/integration/' },
       { text: '文档', link: '/docs/', activeMatch: '^/docs/' },
       { text: '更改', link: '/changelog/', activeMatch: '^/changelog/' },
-      { text: '测试', link: '/demo/', activeMatch: '^/demo/' },
+      { text: '演示', link: '/demo/', activeMatch: '^/demo/' },
     ],
 
     sidebar: {
@@ -47,7 +48,6 @@ export default defineConfig({
           items: [
             { text: '快速部署', link: '/deploy/' },
             { text: '配置与密钥管理', link: '/deploy/configuration' },
-            { text: '生产 + Demo 双容器隔离', link: '/deploy/dual-instance' },
             { text: '单机容量边界与扩容', link: '/deploy/capacity' },
           ],
         },

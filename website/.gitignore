@@ -3,6 +3,6 @@ node_modules/
 .vitepress/cache/
 .vitepress/dist/
 
-# Generated at predev/prebuild time from ../docs/ by scripts/sync-docs.mjs
+# Generated at predev/prebuild time by scripts/sync-docs.mjs
 public/screenshots/
-changelog/index.md
+.vitepress/theme/data/changelogs.generated.json
