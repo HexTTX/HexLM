@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useData } from 'vitepress'
+import ArchitectureLens from './ArchitectureLens.vue'
+import PainPointMatrix from './PainPointMatrix.vue'
 import OriginStoryStage from './OriginStoryStage.vue'
 
 const { isDark } = useData()
@@ -73,51 +75,6 @@ const activeImage = computed(() => {
 })
 
 const canToggleTheme = computed(() => Boolean(activeView.value.imageLight))
-
-const capabilities = [
-  {
-    title: '加密二进制协议 /term',
-    desc: '70 字节紧凑帧头、RFC 9180 HPKE 密钥引导、双向会话密钥与服务端 Ed25519 离线租约验签。',
-    link: '/docs/architecture',
-    linkText: '协议规范',
-    icon: 'shield',
-  },
-  {
-    title: '四端原生 SDK 与加壳防护',
-    desc: 'Go、C++（支持静态链接入壳）、C# 与 Python 共享统一语义，内建 SPKI 证书锁定与防降级校验。',
-    link: '/integration/packed-host-security',
-    linkText: '加壳接入清单',
-    icon: 'code',
-  },
-  {
-    title: '卡密、网店与三级游商',
-    desc: '原生支持时卡、点卡与永久授权，内置自助网店、多通道收款对账、批发阶梯与佣金账本。',
-    link: '/docs/cloud-and-commerce',
-    linkText: '商业体系',
-    icon: 'card',
-  },
-  {
-    title: '五大云原语付费门控',
-    desc: '云变量、云函数短期 STS、云链接、云推送与托管直传均实时校验有效权益与版本锁。',
-    link: '/docs/cloud-and-commerce',
-    linkText: '云原语文档',
-    icon: 'cloud',
-  },
-  {
-    title: '企业席位与安全治理',
-    desc: '独立 /org-portal 企业门户管理共享/独享席位；后台配备四角色 RBAC、Passkey/TOTP 与 Redis 原子风控。',
-    link: '/docs/security-and-ops',
-    linkText: '安全与运维',
-    icon: 'users',
-  },
-  {
-    title: '单二进制交付与平滑扩容',
-    desc: '前端控制台静态嵌入 Go 二进制，SQLite 单机即开即用，增长后经 dbmigrate 平滑迁至 MySQL / PG + Redis。',
-    link: '/deploy/capacity',
-    linkText: '容量水位',
-    icon: 'server',
-  },
-]
 
 const sdkSnippets = [
   {
@@ -394,54 +351,14 @@ onBeforeUnmount(() => {
       </div>
     </section>
 
-    <!-- 2. Restrained 2x3 Architectural Capabilities Grid -->
+    <!-- 2. Interactive Boundary & Station-Dispatch Architecture Lens -->
+    <ArchitectureLens />
+
+    <!-- 3. Traditional Licensing Pain Points vs HexLM Landed Breakthroughs -->
+    <PainPointMatrix />
+
+    <!-- 4. Clean Console-Style SDK Quickstart -->
     <section class="hx-sec hx-sec-muted">
-      <div class="hx-wrap">
-        <div class="hx-sec-head">
-          <h2>核心能力</h2>
-          <p>围绕真实商业软件交付与防破解需求设计，不堆砌花哨概念，每一项均已在生产落地。</p>
-        </div>
-
-        <div class="hx-cap-grid">
-          <article v-for="cap in capabilities" :key="cap.title" class="hx-cap-card">
-            <div class="hx-cap-icon" aria-hidden="true">
-              <svg v-if="cap.icon === 'shield'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65">
-                <path d="M12 3l7 4v5c0 5-3.5 8.5-7 9-3.5-.5-7-4-7-9V7l7-4z" />
-                <path d="M9.5 12l1.8 1.8L15 10" stroke-linecap="round" stroke-linejoin="round" />
-              </svg>
-              <svg v-else-if="cap.icon === 'code'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65">
-                <path d="M8 9l-3 3 3 3M16 9l3 3-3 3M14 5l-4 14" stroke-linecap="round" stroke-linejoin="round" />
-              </svg>
-              <svg v-else-if="cap.icon === 'card'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65">
-                <rect x="3" y="5" width="18" height="14" rx="2" />
-                <path d="M3 10h18M7 15h4" stroke-linecap="round" />
-              </svg>
-              <svg v-else-if="cap.icon === 'cloud'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65">
-                <path d="M7 18a4 4 0 0 1-.8-7.92A5.5 5.5 0 0 1 17 8.5a4.5 4.5 0 0 1 1 8.88" stroke-linecap="round" stroke-linejoin="round" />
-                <path d="M12 12v8m0-8l-2.5 2.5M12 12l2.5 2.5" stroke-linecap="round" stroke-linejoin="round" />
-              </svg>
-              <svg v-else-if="cap.icon === 'users'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65">
-                <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
-                <circle cx="9" cy="7" r="4" />
-                <path d="M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75" stroke-linecap="round" />
-              </svg>
-              <svg v-else viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65">
-                <rect x="3" y="4" width="18" height="6" rx="1.5" />
-                <rect x="3" y="14" width="18" height="6" rx="1.5" />
-                <circle cx="7" cy="7" r="0.8" fill="currentColor" />
-                <circle cx="7" cy="17" r="0.8" fill="currentColor" />
-              </svg>
-            </div>
-            <h3>{{ cap.title }}</h3>
-            <p>{{ cap.desc }}</p>
-            <a class="hx-cap-link" :href="cap.link">{{ cap.linkText }} →</a>
-          </article>
-        </div>
-      </div>
-    </section>
-
-    <!-- 3. Clean Console-Style SDK Quickstart -->
-    <section class="hx-sec">
       <div class="hx-wrap hx-sdk-layout">
         <div class="hx-sdk-info">
           <span class="hx-kicker">客户端接入</span>
@@ -994,71 +911,6 @@ onBeforeUnmount(() => {
   margin-bottom: 0.45rem;
 }
 
-/* 2x3 Capabilities Grid */
-.hx-cap-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 1rem;
-}
-
-.hx-cap-card {
-  display: flex;
-  flex-direction: column;
-  padding: 1.35rem;
-  border-radius: var(--hx-radius-lg);
-  border: 1px solid var(--hx-border);
-  background: var(--hx-card);
-  transition: border-color 150ms ease;
-}
-
-.hx-cap-card:hover {
-  border-color: var(--hx-border-hover);
-}
-
-.hx-cap-icon {
-  width: 34px;
-  height: 34px;
-  border-radius: 8px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--hx-primary);
-  background: var(--hx-primary-soft);
-  margin-bottom: 0.9rem;
-}
-
-.hx-cap-icon svg {
-  width: 18px;
-  height: 18px;
-}
-
-.hx-cap-card h3 {
-  margin: 0 0 0.45rem;
-  font-size: 1rem;
-  font-weight: 650;
-  color: var(--hx-ink);
-}
-
-.hx-cap-card p {
-  margin: 0;
-  font-size: 0.86rem;
-  line-height: 1.65;
-  color: var(--hx-ink-2);
-}
-
-.hx-cap-link {
-  margin-top: auto;
-  padding-top: 0.95rem;
-  font-size: 0.82rem;
-  font-weight: 600;
-  color: var(--hx-primary);
-  text-decoration: none;
-}
-
-.hx-cap-link:hover {
-  text-decoration: underline;
-}
-
 /* SDK Split Block */
 .hx-sdk-layout {
   display: grid;
@@ -1397,10 +1249,6 @@ onBeforeUnmount(() => {
     border-bottom: 1px solid var(--hx-border);
   }
 
-  .hx-cap-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
   .hx-sdk-layout,
   .hx-start-grid {
     grid-template-columns: 1fr;
@@ -1412,8 +1260,7 @@ onBeforeUnmount(() => {
     padding: 2.5rem 0 3rem;
   }
 
-  .hx-fact-strip,
-  .hx-cap-grid {
+  .hx-fact-strip {
     grid-template-columns: 1fr;
   }
 

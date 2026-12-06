@@ -28,6 +28,10 @@
   --hx-primary: #0d9b6a;
   --hx-primary-hover: #0a8258;
   --hx-primary-soft: rgba(13, 155, 106, 0.1);
+  --hx-warn-fg: #b45309;
+  --hx-warn-bg: rgba(180, 83, 9, 0.11);
+  --hx-err-fg: #b91c1c;
+  --hx-err-bg: rgba(185, 28, 28, 0.1);
   --hx-code-bg: #171717;
   --hx-radius-sm: 6px;
   --hx-radius: 10px;
@@ -62,6 +66,10 @@
   --hx-primary: #10b981;
   --hx-primary-hover: #0ea572;
   --hx-primary-soft: rgba(16, 185, 129, 0.14);
+  --hx-warn-fg: #fbbf24;
+  --hx-warn-bg: rgba(251, 191, 36, 0.16);
+  --hx-err-fg: #f87171;
+  --hx-err-bg: rgba(248, 113, 113, 0.16);
   --hx-code-bg: #111111;
 }
 
