@@ -15,9 +15,10 @@ import (
 // second instance from opening the same device chain: two instances rotating one reissue key would
 // trip the server's copy detection and lose the chain.
 type procArea struct {
-	mu    sync.Mutex
-	bytes sharedState
-	file  *os.File
+	mu     sync.Mutex
+	bytes  []byte
+	ipcKey []byte
+	file   *os.File
 }
 
 func openArea(_ string, dir string) (sharedArea, error) {
@@ -35,8 +36,13 @@ func openArea(_ string, dir string) (sharedArea, error) {
 		}
 		return nil, err
 	}
-	a := &procArea{bytes: make(sharedState, sharedSize), file: file}
-	a.bytes.init()
+	ipcKey, err := randomIPCKey()
+	if err != nil {
+		_ = file.Close()
+		return nil, err
+	}
+	a := &procArea{bytes: make([]byte, sharedSize), ipcKey: ipcKey, file: file}
+	a.state().init()
 	return a, nil
 }
 
@@ -48,9 +54,12 @@ func (a *procArea) lock(ctx context.Context) (func(), error) {
 	return a.mu.Unlock, nil
 }
 
-func (a *procArea) state() sharedState { return a.bytes }
+func (a *procArea) state() sharedState {
+	return sharedState{b: a.bytes, ipcKey: a.ipcKey}
+}
 
 func (a *procArea) close() error {
 	clear(a.bytes)
+	clear(a.ipcKey)
 	return a.file.Close()
 }

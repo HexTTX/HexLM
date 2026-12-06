@@ -1,9 +1,11 @@
 package hexlm
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"time"
 
 	"github.com/HexTTX/HexLM/sdk/go/termv1"
@@ -214,4 +216,46 @@ func (c *Client) DataDelete(ctx context.Context, key string) error {
 	_, err := c.write(ctx, &termv1.DailyPlain{Action: termv1.Action_ACTION_DATA_DELETE,
 		Body: &termv1.DailyPlain_DataDelete{DataDelete: &termv1.DataDeleteReq{Key: key}}})
 	return err
+}
+
+// Attestation is a verified server-signed EntitlementLease returned by Client.Attest.
+type Attestation struct {
+	Lease    []byte
+	LeaseSig []byte
+	Claims   *termv1.EntitlementLease
+}
+
+// Attest requests a fresh server-signed EntitlementLease bound to hostNonce, verifies its Ed25519
+// signature, software/version binding, echoed hostNonce, and expiry, caches it on the client, and
+// returns the verified attestation.
+func (c *Client) Attest(ctx context.Context, hostNonce []byte) (*Attestation, error) {
+	out, err := c.Do(ctx, &termv1.DailyPlain{
+		Action: termv1.Action_ACTION_ATTEST,
+		Body:   &termv1.DailyPlain_Attest{Attest: &termv1.AttestReq{HostNonce: hostNonce}},
+	})
+	if err != nil {
+		return nil, err
+	}
+	resp := out.GetAttest()
+	if resp == nil {
+		return nil, errors.New("hexlm: attest response missing payload")
+	}
+	claims, err := c.verifyLease(resp.GetLease(), resp.GetLeaseSig(), true, hostNonce, true)
+	if err != nil {
+		return nil, err
+	}
+	leaseCopy := bytes.Clone(resp.GetLease())
+	sigCopy := bytes.Clone(resp.GetLeaseSig())
+	c.mu.Lock()
+	c.lease = bytes.Clone(leaseCopy)
+	c.leaseSig = bytes.Clone(sigCopy)
+	if claims.GetRights() != nil {
+		c.rights = claims.GetRights()
+	}
+	c.mu.Unlock()
+	return &Attestation{
+		Lease:    leaseCopy,
+		LeaseSig: sigCopy,
+		Claims:   claims,
+	}, nil
 }

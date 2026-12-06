@@ -483,7 +483,7 @@ func TestDownloadAndTermClientPostEnforceMemoryBounds(t *testing.T) {
 
 func TestFileStoreAtomicSaveAndDefaultDirIgnoresEnv(t *testing.T) {
 	dir := t.TempDir()
-	store := newFileStore(dir, "Hex-5d6e-7f80")
+	store := newFileStore(dir, "Hex-5d6e-7f80", "test-device")
 	if err := store.Save([]byte("first-chain")); err != nil {
 		t.Fatal(err)
 	}

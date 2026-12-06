@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/HexTTX/HexLM/sdk/go/termclient"
 	"github.com/HexTTX/HexLM/sdk/go/termv1"
 )
 
@@ -233,6 +234,9 @@ func (c *Client) pollOAuth(ctx context.Context, providerID string, h OAuthHandle
 		}
 		switch refusal.Status {
 		case termv1.Status_STATUS_AUTH_PENDING:
+			if !refusal.Authenticated && !c.cfg.AllowUnauthenticatedRejects {
+				return termclient.ErrVerify
+			}
 			if !shown {
 				useTicket(refusal.Reject.GetAuthTicket())
 				prompt, err := c.oauthPrompt(providerID, refusal.Reject)

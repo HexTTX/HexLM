@@ -6,9 +6,13 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"math"
+	"strings"
 	"time"
 
 	"github.com/HexTTX/HexLM/sdk/go/termcrypto"
+	"github.com/HexTTX/HexLM/sdk/go/termv1"
+
+	"google.golang.org/protobuf/proto"
 )
 
 // Grace is whether the identity may keep working while the server cannot be reached.
@@ -24,8 +28,8 @@ type Grace struct {
 
 // Offline applies the offline grace rules to the stored chain: only hardware key identities with
 // a live attached dongle may work offline; the window counts from the server time of the last
-// verified response; and any backward jump of the local clock permanently revokes the window
-// until the next verified online SignIn or Reissue.
+// verified response (or the server-signed GraceGrant when present); and any backward jump of the
+// local clock permanently revokes the window until the next verified online SignIn or Reissue.
 func (c *Client) Offline(ctx context.Context) (Grace, error) {
 	if c.isClosed() {
 		return Grace{}, ErrClosed
@@ -41,19 +45,43 @@ func (c *Client) Offline(ctx context.Context) (Grace, error) {
 	if err != nil || record == nil {
 		return Grace{}, err
 	}
+	defer clear(record.Key)
 	if record.Kind != kindHardKey {
 		return Grace{}, nil
 	}
 	if record.RolledBack {
 		return Grace{RolledBack: true}, nil
 	}
-	if record.GraceMs == 0 {
-		return Grace{}, nil
-	}
 	if !verifyDogPresent(c.cfg.Dog) {
 		return Grace{}, nil
 	}
-	if record.AnchorMs < 0 || record.GraceMs > uint64(math.MaxInt64-record.AnchorMs) { // #nosec G115 -- AnchorMs >= 0 checked on left
+
+	anchorMs := record.AnchorMs
+	graceMs := record.GraceMs
+	if len(record.GraceGrant) > 0 || len(record.GraceGrantSig) > 0 {
+		if !termcrypto.VerifyGraceGrant(c.signPub, record.GraceGrant, record.GraceGrantSig) {
+			return Grace{}, nil
+		}
+		var grant termv1.GraceGrant
+		if err := proto.Unmarshal(record.GraceGrant, &grant); err != nil {
+			return Grace{}, nil
+		}
+		if grant.GetSoftwareId() != c.version.SoftwareID || grant.GetVersionId() != c.version.VersionID {
+			return Grace{}, nil
+		}
+		if grant.GetDogId() != "" && !strings.EqualFold(grant.GetDogId(), c.cfg.Dog.PublicKey()) {
+			return Grace{}, nil
+		}
+		if grant.GetAnchorMs() > math.MaxInt64 {
+			return Grace{}, nil
+		}
+		anchorMs = int64(grant.GetAnchorMs()) // #nosec G115 -- range-checked above
+		graceMs = grant.GetGraceWindowMs()
+	}
+	if graceMs == 0 {
+		return Grace{}, nil
+	}
+	if anchorMs < 0 || graceMs > uint64(math.MaxInt64-anchorMs) { // #nosec G115 -- anchorMs >= 0 checked on left
 		return Grace{}, nil
 	}
 	now := time.Now().UnixMilli()
@@ -62,16 +90,18 @@ func (c *Client) Offline(ctx context.Context) (Grace, error) {
 		return Grace{}, nil
 	}
 	corrected := now + record.OffsetMs
-	end := record.AnchorMs + int64(record.GraceMs) // #nosec G115 -- range-checked above
+	end := anchorMs + int64(graceMs) // #nosec G115 -- range-checked above
 	if (record.OffsetMs < 0 && end > math.MaxInt64+record.OffsetMs) ||
 		(record.OffsetMs > 0 && end < math.MinInt64+record.OffsetMs) {
 		return Grace{}, nil
 	}
 	untilMs := end - record.OffsetMs
-	if corrected < record.AnchorMs || now < record.LocalMs {
+	if corrected < anchorMs || now < record.LocalMs {
 		// Persist sticky revocation so turning the wall clock forward again cannot restore access.
 		record.RolledBack = true
 		record.GraceMs = 0
+		record.GraceGrant = nil
+		record.GraceGrantSig = nil
 		_ = saveChain(c.store, record)
 		return Grace{RolledBack: true}, nil
 	}

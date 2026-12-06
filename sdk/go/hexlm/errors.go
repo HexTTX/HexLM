@@ -20,13 +20,18 @@ var (
 	ErrClosed = errors.New("hexlm: client closed")
 	// ErrNotSignedIn is a request made before SignIn or Resume succeeded.
 	ErrNotSignedIn = errors.New("hexlm: no session")
+	// ErrCertPinMismatch is returned in strict pin mode when the server certificate chain does not
+	// match any configured SPKI pin.
+	ErrCertPinMismatch = errors.New("hexlm: server certificate did not match any configured pin")
 )
 
 // StatusError is a request the server refused. Status is the code; Reject carries what the server
-// sent along with it, unauthenticated and so advisory only.
+// sent along with it; Authenticated reports whether the rejection passed cryptographic
+// verification (session ResponseMAC or RejectPayload.sig).
 type StatusError struct {
-	Status termv1.Status
-	Reject *termv1.RejectPayload
+	Status        termv1.Status
+	Reject        *termv1.RejectPayload
+	Authenticated bool
 }
 
 func (e *StatusError) Error() string {

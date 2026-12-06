@@ -63,6 +63,9 @@ func (c *Client) transfer(ctx context.Context, method, address string, body io.R
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {
+		if errors.Is(err, ErrCertPinMismatch) {
+			return nil, ErrCertPinMismatch
+		}
 		return nil, &netError{err}
 	}
 	if resp.StatusCode != http.StatusOK {

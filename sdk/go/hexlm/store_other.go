@@ -16,9 +16,16 @@ func defaultDir(softwareID string) (string, error) {
 	return filepath.Join(base, "hexlm", softwareID), nil
 }
 
-// newFileStore keeps the chain in a file only its owner can read; these platforms get no extra
-// sealing.
-func newFileStore(dir, _ string) Store {
-	pass := func(b []byte) ([]byte, error) { return b, nil }
-	return &fileStore{path: filepath.Join(dir, "chain.bin"), seal: pass, open: pass}
+// newFileStore seals chain.bin with AES-256-GCM keyed via HKDF-SHA256 over a per-user 0600
+// random key stored in .chain.key mixed with deviceID, transparently reading legacy JSON chains.
+func newFileStore(dir, softwareID, deviceID string) Store {
+	return &fileStore{
+		path: filepath.Join(dir, "chain.bin"),
+		seal: func(plain []byte) ([]byte, error) {
+			return sealChainGCM(dir, softwareID, deviceID, plain)
+		},
+		open: func(sealed []byte) ([]byte, error) {
+			return openChainGCM(dir, softwareID, deviceID, sealed)
+		},
+	}
 }

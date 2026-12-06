@@ -7,7 +7,9 @@ package hexlm
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -51,10 +53,25 @@ type Config struct {
 	//
 	// prints it. A connection passes when any certificate of the server's chain matches any pin,
 	// so pin the key of the edge certificate or of an intermediate CA rather than a leaf that is
-	// renewed often. A mismatch does not stop the client: the next sign-in reports the leaf's pin
-	// to the server, whose pin policy for the line decides. Ordinary certificate validation applies
-	// either way. Empty checks nothing; only https connections are checked.
+	// renewed often. By default (PinMode == "" or "strict"), a mismatch aborts the TLS handshake
+	// with ErrCertPinMismatch before any HTTP bytes are sent; set PinMode to "report" to allow the
+	// connection and report the observed leaf pin on the next sign-in instead. Ordinary certificate
+	// validation applies either way. Empty checks nothing; only https connections are checked.
 	CertPins []string
+	// PinMode selects how CertPins mismatches are handled: "strict" (default when CertPins is
+	// non-empty) aborts with ErrCertPinMismatch before sending request bytes; "report" lets the
+	// server's line pin policy decide via ObservedPin.
+	PinMode string
+	// AllowInsecureHTTP permits a non-loopback http:// ServerURL. By default plain HTTP is
+	// accepted only for loopback hosts (127.0.0.1, localhost, ::1).
+	AllowInsecureHTTP bool
+	// AllowUnauthenticatedRejects permits destructive actions (deleting the stored chain on 23,
+	// ending the session on 20/21/29/62/67, or opening an OAuth flow on 27) from unsigned
+	// rejections, for compatibility with older servers that do not sign rejections.
+	AllowUnauthenticatedRejects bool
+	// IsolateSession keeps session state strictly in this process without creating Windows named
+	// shared memory/mutex objects or Unix instance lock files.
+	IsolateSession bool
 
 	// DeviceID overrides the device identifier the SDK derives from the machine.
 	DeviceID string
@@ -124,12 +141,49 @@ const (
 	maxNetworkTries = 5
 )
 
+func (c *Config) pinModeStrict() bool {
+	return c.PinMode == "" || c.PinMode == "strict"
+}
+
+func validateServerURL(raw string, allowInsecureHTTP bool) error {
+	for i := 0; i < len(raw); i++ {
+		if raw[i] < 0x20 || raw[i] == 0x7f {
+			return errors.New("hexlm: ServerURL contains control characters")
+		}
+	}
+	u, err := url.Parse(raw)
+	if err != nil {
+		return fmt.Errorf("hexlm: ServerURL is not a valid URL: %w", err)
+	}
+	scheme := strings.ToLower(u.Scheme)
+	if scheme != "https" && scheme != "http" {
+		return fmt.Errorf("hexlm: ServerURL scheme %q must be https or http", u.Scheme)
+	}
+	if u.Host == "" || u.User != nil || strings.ContainsRune(u.Host, '\\') {
+		return errors.New("hexlm: ServerURL has an invalid authority")
+	}
+	host := u.Hostname()
+	if host == "" {
+		return errors.New("hexlm: ServerURL host is empty")
+	}
+	if scheme == "http" && !isLoopbackHost(host) && !allowInsecureHTTP {
+		return errors.New("hexlm: non-loopback http:// ServerURL requires AllowInsecureHTTP")
+	}
+	return nil
+}
+
 func (c *Config) check() error {
 	switch {
 	case c.ServerURL == "":
 		return errors.New("hexlm: ServerURL is required")
 	case c.SoftwareID == "" || c.VersionID == "":
 		return errors.New("hexlm: SoftwareID and VersionID are required")
+	}
+	if err := validateServerURL(c.ServerURL, c.AllowInsecureHTTP); err != nil {
+		return err
+	}
+	if c.PinMode != "" && c.PinMode != "strict" && c.PinMode != "report" {
+		return fmt.Errorf("hexlm: PinMode %q must be \"strict\" or \"report\"", c.PinMode)
 	}
 	if _, _, err := termcrypto.ParsePublicKey(c.VersionKey); err != nil {
 		return errors.New("hexlm: VersionKey is not a version public key string")

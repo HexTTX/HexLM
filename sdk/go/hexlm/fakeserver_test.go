@@ -34,25 +34,39 @@ type fakeServer struct {
 	exchange  *ecdh.PrivateKey
 	versionPK string
 
-	mu          sync.Mutex
-	sessions    map[string]*fakeSession
-	chains      map[string][]byte
-	refusals    map[termwire.Kind][]refusal
-	messages    []*termv1.PendingMsg
-	acked       []string
-	identities  []*termv1.IdentityPlain
-	firstAuths  int
-	reissues    int
-	beats       int
-	dailies     int
-	ends        int
-	graceMs      uint64
-	heartbeatMs  uint64
-	sessionTtlMs uint64
-	clockSkew    time.Duration
-	fixedSrvTime uint64
-	dropBeats    bool
-	blockBeats   chan struct{}
+	mu                   sync.Mutex
+	sessions             map[string]*fakeSession
+	chains               map[string][]byte
+	reissueCache         map[string]fakeReissueReplay
+	reissueDeviceIDs     []string
+	reissueNonces        [][termwire.NonceSize]byte
+	dropNextReissueResp  bool
+	refusals             map[termwire.Kind][]refusal
+	messages             []*termv1.PendingMsg
+	acked                []string
+	identities           []*termv1.IdentityPlain
+	rawRequests          int
+	firstAuths           int
+	reissues             int
+	beats                int
+	dailies              int
+	ends                 int
+	graceMs              uint64
+	heartbeatMs          uint64
+	sessionTtlMs         uint64
+	clockSkew            time.Duration
+	fixedSrvTime         uint64
+	dropBeats            bool
+	blockBeats           chan struct{}
+	lastSoftwareID       string
+	lastVersionID        string
+	lastDogID            string
+	emitLease            bool
+	emitGraceGrant       bool
+	heartbeatRefreshGrace bool
+	attestTamperSig      bool
+	attestWrongNonce     bool
+	attestExpired        bool
 
 	// oauthPolls is how many polls a third-party ticket stays pending; quotaFull makes the
 	// authorized sign-in hit a full device quota until it carries the user's consent.
@@ -62,6 +76,13 @@ type fakeServer struct {
 	ops        []opSeen
 	events     int
 	blobs      map[string][]byte
+}
+
+type fakeReissueReplay struct {
+	nonce    [termwire.NonceSize]byte
+	key      []byte
+	deviceID string
+	frame    []byte
 }
 
 // opSeen is one daily action as the server received it.
@@ -80,6 +101,7 @@ type fakeSession struct {
 type refusal struct {
 	status termv1.Status
 	reject *termv1.RejectPayload
+	signed bool
 }
 
 func newFakeServer(t *testing.T) *fakeServer {
@@ -105,20 +127,30 @@ func startFakeServer(t *testing.T, start func(http.Handler) *httptest.Server) *f
 	raw := append(append([]byte{}, sign.Public().(ed25519.PublicKey)...), exchange.PublicKey().Bytes()...)
 	s := &fakeServer{
 		t: t, sign: sign, exchange: exchange,
-		versionPK: termcrypto.PublicKeyPrefix + base64.StdEncoding.EncodeToString(raw),
-		sessions:  map[string]*fakeSession{}, chains: map[string][]byte{}, refusals: map[termwire.Kind][]refusal{},
-		blobs: map[string][]byte{},
+		versionPK:    termcrypto.PublicKeyPrefix + base64.StdEncoding.EncodeToString(raw),
+		sessions:     map[string]*fakeSession{},
+		chains:       map[string][]byte{},
+		reissueCache: map[string]fakeReissueReplay{},
+		refusals:     map[termwire.Kind][]refusal{},
+		blobs:        map[string][]byte{},
 	}
 	s.http = start(http.HandlerFunc(s.serve))
 	t.Cleanup(s.http.Close)
 	return s
 }
 
-// refuse queues a refusal for the next request of kind.
+// refuse queues a version-key-signed refusal for the next request of kind.
 func (s *fakeServer) refuse(kind termwire.Kind, status termv1.Status, reject *termv1.RejectPayload) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.refusals[kind] = append(s.refusals[kind], refusal{status, reject})
+	s.refusals[kind] = append(s.refusals[kind], refusal{status: status, reject: reject, signed: true})
+}
+
+// refuseUnsigned queues an unsigned forged refusal for the next request of kind.
+func (s *fakeServer) refuseUnsigned(kind termwire.Kind, status termv1.Status, reject *termv1.RejectPayload) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.refusals[kind] = append(s.refusals[kind], refusal{status: status, reject: reject, signed: false})
 }
 
 // dropSessions forgets every session, as a cache flush does.
@@ -155,6 +187,9 @@ func (s *fakeServer) srvTime() uint64 {
 }
 
 func (s *fakeServer) serve(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	s.rawRequests++
+	s.mu.Unlock()
 	if key, ok := strings.CutPrefix(r.URL.Path, "/xfer/"); ok {
 		s.transfer(w, r, key)
 		return
@@ -191,7 +226,11 @@ func (s *fakeServer) serve(w http.ResponseWriter, r *http.Request) {
 	defer s.mu.Unlock()
 	if queued := s.refusals[kind]; len(queued) > 0 {
 		s.refusals[kind] = queued[1:]
-		_, _ = w.Write(s.reject(req, queued[0].status, queued[0].reject))
+		if queued[0].signed {
+			_, _ = w.Write(s.rejectSigned(req, queued[0].status, queued[0].reject))
+		} else {
+			_, _ = w.Write(s.rejectUnsigned(req, queued[0].status, queued[0].reject))
+		}
 		return
 	}
 	var out []byte
@@ -200,6 +239,10 @@ func (s *fakeServer) serve(w http.ResponseWriter, r *http.Request) {
 		out = s.firstAuth(req)
 	case termwire.KindReissue:
 		out = s.reissue(req)
+		if out == nil {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
 	case termwire.KindHeartbeat:
 		out = s.heartbeat(req)
 	case termwire.KindDaily:
@@ -208,10 +251,69 @@ func (s *fakeServer) serve(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(out)
 }
 
-func (s *fakeServer) reject(req *termwire.Request, status termv1.Status, reject *termv1.RejectPayload) []byte {
+func (s *fakeServer) rejectUnsigned(req *termwire.Request, status termv1.Status, reject *termv1.RejectPayload) []byte {
 	payload, _ := proto.Marshal(reject)
 	header := termwire.ResponseHeader{Status: status, NonceEcho: req.Header.Nonce, SrvTime: s.srvTime()}
 	return termwire.EncodeResponse(&header, payload)
+}
+
+func (s *fakeServer) rejectSigned(req *termwire.Request, status termv1.Status, reject *termv1.RejectPayload) []byte {
+	var body []byte
+	if reject != nil {
+		cloned := proto.CloneOf(reject)
+		cloned.Sig = nil
+		body, _ = proto.Marshal(cloned)
+	}
+	header := termwire.ResponseHeader{Status: status, NonceEcho: req.Header.Nonce, SrvTime: s.srvTime()}
+	sig := termcrypto.SignReject(s.sign, header.SignedBytes(), body)
+	body = protowire.AppendTag(body, termcrypto.RejectSigField, protowire.BytesType)
+	body = protowire.AppendBytes(body, sig)
+	return termwire.EncodeResponse(&header, body)
+}
+
+func (s *fakeServer) rejectSession(req *termwire.Request, session *fakeSession, status termv1.Status, reject *termv1.RejectPayload) []byte {
+	var body []byte
+	if reject != nil {
+		body, _ = proto.Marshal(reject)
+	}
+	header := termwire.ResponseHeader{Status: status, NonceEcho: req.Header.Nonce, SrvTime: s.srvTime()}
+	header.Signature = session.keys.ResponseMAC(header.SignedBytes(), body)
+	return termwire.EncodeResponse(&header, body)
+}
+
+func (s *fakeServer) reject(req *termwire.Request, status termv1.Status, reject *termv1.RejectPayload) []byte {
+	return s.rejectSigned(req, status, reject)
+}
+
+func (s *fakeServer) makeLease(sessionID string, hostNonce []byte, expMs uint64) ([]byte, []byte) {
+	nowMs := s.srvTime()
+	if expMs == 0 {
+		expMs = nowMs + uint64((5 * time.Minute).Milliseconds())
+	}
+	raw, _ := proto.Marshal(&termv1.EntitlementLease{
+		SoftwareId:  s.lastSoftwareID,
+		VersionId:   s.lastVersionID,
+		EndUserId:   "eu-1",
+		SessionId:   sessionID,
+		HostNonce:   hostNonce,
+		IssuedAtMs:  nowMs,
+		ExpiresAtMs: expMs,
+		Rights:      &termv1.RightsSnapshot{FeatCodes: []string{"pdf"}},
+	})
+	return raw, termcrypto.SignLease(s.sign, raw)
+}
+
+func (s *fakeServer) makeGraceGrant() ([]byte, []byte) {
+	raw, _ := proto.Marshal(&termv1.GraceGrant{
+		SoftwareId:    s.lastSoftwareID,
+		VersionId:     s.lastVersionID,
+		ChainId:       "ch-1",
+		DogId:         s.lastDogID,
+		AnchorMs:      s.srvTime(),
+		GraceWindowMs: s.graceMs,
+		Rights:        &termv1.RightsSnapshot{FeatCodes: []string{"pdf"}},
+	})
+	return raw, termcrypto.SignGraceGrant(s.sign, raw)
 }
 
 func (s *fakeServer) bootAAD(req *termwire.Request, softwareID, versionID string) []byte {
@@ -232,11 +334,18 @@ func (s *fakeServer) newSession() []byte {
 	id, keyID := hex.EncodeToString(sessionKey[:8]), hex.EncodeToString(chainKey[:8])
 	s.sessions[id] = &fakeSession{keys: keys, signKey: signKey, seen: map[uint64]bool{}}
 	s.chains[keyID] = chainKey
-	plain, _ := proto.Marshal(&termv1.KeyEnvelopePlain{
+	env := &termv1.KeyEnvelopePlain{
 		SignKey: signKey, SessionKey: sessionKey, SessionId: id, NewReissueKeyId: keyID, NewReissueKey: chainKey,
 		RightsSnapshot: &termv1.RightsSnapshot{FeatCodes: []string{"pdf"}}, GraceWindowMs: s.graceMs,
 		HeartbeatIntervalMs: s.heartbeatMs, SessionTtlMs: s.sessionTtlMs,
-	})
+	}
+	if s.emitLease && s.lastSoftwareID != "" && s.lastVersionID != "" {
+		env.Lease, env.LeaseSig = s.makeLease(id, nil, 0)
+	}
+	if s.emitGraceGrant && s.graceMs > 0 && s.lastDogID != "" {
+		env.GraceGrant, env.GraceGrantSig = s.makeGraceGrant()
+	}
+	plain, _ := proto.Marshal(env)
 	return plain
 }
 
@@ -256,6 +365,8 @@ func (s *fakeServer) firstAuth(req *termwire.Request) []byte {
 	if err := proto.Unmarshal(req.Payload, &body); err != nil {
 		s.t.Error(err)
 	}
+	s.lastSoftwareID = body.SoftwareId
+	s.lastVersionID = body.VersionId
 	raw, err := termcrypto.HPKEOpen(s.exchange, termcrypto.InfoBoot, s.bootAAD(req, body.SoftwareId, body.VersionId), body.IdentityCipher)
 	if err != nil {
 		s.t.Errorf("identity does not open: %v", err)
@@ -265,6 +376,9 @@ func (s *fakeServer) firstAuth(req *termwire.Request) []byte {
 	_ = proto.Unmarshal(raw, &identity)
 	if !bytes.Equal(identity.InnerNonce, req.Header.Nonce[:]) {
 		s.t.Error("inner nonce differs from the header nonce")
+	}
+	if dog := identity.GetHardKey(); dog != nil && dog.GetDogId() != "" {
+		s.lastDogID = dog.GetDogId()
 	}
 	s.identities = append(s.identities, &identity)
 	if refused := s.flow(req, &identity); refused != nil {
@@ -285,8 +399,18 @@ func (s *fakeServer) firstAuth(req *termwire.Request) []byte {
 func (s *fakeServer) reissue(req *termwire.Request) []byte {
 	var body termv1.ReissueReq
 	_ = proto.Unmarshal(req.Payload, &body)
+	s.lastSoftwareID = body.SoftwareId
+	s.lastVersionID = body.VersionId
+	s.reissueDeviceIDs = append(s.reissueDeviceIDs, body.GetDeviceId())
+	s.reissueNonces = append(s.reissueNonces, req.Header.Nonce)
 	key, ok := s.chains[body.ReissueKeyId]
 	if !ok {
+		if cached, hit := s.reissueCache[body.ReissueKeyId]; hit {
+			nonce, err := termcrypto.OpenReissueNonce(cached.key, s.bootAAD(req, body.SoftwareId, body.VersionId), body.NonceCipher)
+			if err == nil && bytes.Equal(nonce, req.Header.Nonce[:]) && cached.nonce == req.Header.Nonce {
+				return cached.frame
+			}
+		}
 		return s.reject(req, termv1.Status_STATUS_REISSUE_KEY_INVALID, nil)
 	}
 	nonce, err := termcrypto.OpenReissueNonce(key, s.bootAAD(req, body.SoftwareId, body.VersionId), body.NonceCipher)
@@ -296,10 +420,21 @@ func (s *fakeServer) reissue(req *termwire.Request) []byte {
 	delete(s.chains, body.ReissueKeyId)
 	s.reissues++
 	plain := s.newSession()
-	return s.bootResponse(req, func(aad []byte) []byte {
+	frame := s.bootResponse(req, func(aad []byte) []byte {
 		sealed, _ := termcrypto.SealReissueEnvelope(key, aad, plain)
 		return sealed
 	})
+	s.reissueCache[body.ReissueKeyId] = fakeReissueReplay{
+		nonce:    req.Header.Nonce,
+		key:      bytes.Clone(key),
+		deviceID: body.GetDeviceId(),
+		frame:    bytes.Clone(frame),
+	}
+	if s.dropNextReissueResp {
+		s.dropNextReissueResp = false
+		return nil
+	}
+	return frame
 }
 
 // session finds the session a frame names and checks the request MAC.
@@ -327,7 +462,11 @@ func (s *fakeServer) heartbeat(req *termwire.Request) []byte {
 	if len(s.messages) > 0 {
 		hint = 1
 	}
-	payload, _ := proto.Marshal(&termv1.HeartbeatResp{HintFlag: hint})
+	respBody := &termv1.HeartbeatResp{HintFlag: hint}
+	if s.heartbeatRefreshGrace && s.graceMs > 0 && s.lastDogID != "" {
+		respBody.GraceGrant, respBody.GraceGrantSig = s.makeGraceGrant()
+	}
+	payload, _ := proto.Marshal(respBody)
 	header := termwire.ResponseHeader{NonceEcho: req.Header.Nonce, SrvTime: s.srvTime()}
 	header.Signature = session.keys.ResponseMAC(header.SignedBytes(), payload)
 	return termwire.EncodeResponse(&header, payload)
@@ -375,9 +514,23 @@ func (s *fakeServer) daily(req *termwire.Request) []byte {
 	case termv1.Action_ACTION_OAUTH_BIND:
 		if plain.GetOauthBind().GetAuthTicket() == "" || s.polled < s.oauthPolls {
 			s.polled++
-			return s.reject(req, termv1.Status_STATUS_AUTH_PENDING, s.pending(plain.GetOauthBind().GetProviderId()))
+			return s.rejectSession(req, session, termv1.Status_STATUS_AUTH_PENDING, s.pending(plain.GetOauthBind().GetProviderId()))
 		}
 		result.Body = &termv1.DailyResult_OauthBind{OauthBind: &termv1.OAuthBindResp{}}
+	case termv1.Action_ACTION_ATTEST:
+		nonce := plain.GetAttest().GetHostNonce()
+		if s.attestWrongNonce {
+			nonce = []byte("wrong-nonce")
+		}
+		expMs := uint64(0)
+		if s.attestExpired {
+			expMs = s.srvTime() - 1_000
+		}
+		leaseBytes, leaseSig := s.makeLease(body.SessionId, nonce, expMs)
+		if s.attestTamperSig && len(leaseSig) > 0 {
+			leaseSig[0] ^= 0xff
+		}
+		result.Body = &termv1.DailyResult_Attest{Attest: &termv1.AttestResp{Lease: leaseBytes, LeaseSig: leaseSig}}
 	}
 	out, _ := proto.Marshal(result)
 	session.seq++

@@ -62,7 +62,7 @@ func defaultDir(softwareID string) (string, error) {
 
 // newFileStore seals the chain with DPAPI for the current user, the software line as entropy, so
 // only this user on this machine can open it.
-func newFileStore(dir, softwareID string) Store {
+func newFileStore(dir, softwareID, _ string) Store {
 	entropy := []byte("hexlm/chain/v1\x00" + softwareID)
 	return &fileStore{
 		path: filepath.Join(dir, "chain.bin"),

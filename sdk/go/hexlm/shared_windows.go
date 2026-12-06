@@ -3,23 +3,58 @@ package hexlm
 import (
 	"context"
 	"errors"
+	"fmt"
 	"runtime"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
 
-// winArea maps a named section and pairs it with a named mutex, both in the Local\ namespace so
-// they belong to the current logon session and never cross users. The section disappears when
-// the last instance closes its handles.
+// winArea maps a named section and pairs it with a named mutex, both in the Local\ namespace with
+// an explicit owner-only DACL and Medium Integrity NO_WRITE_UP label so they belong to the current
+// user's logon session and cannot be tampered with by low-integrity or foreign-user processes.
 type winArea struct {
 	section windows.Handle
 	mutex   windows.Handle
 	view    uintptr
-	bytes   sharedState
+	bytes   []byte
+	ipcKey  []byte
+}
+
+func currentUserSID() (string, error) {
+	var token windows.Token
+	if err := windows.OpenProcessToken(windows.CurrentProcess(), windows.TOKEN_QUERY, &token); err != nil {
+		return "", fmt.Errorf("hexlm: open process token: %w", err)
+	}
+	defer func() { _ = token.Close() }()
+	user, err := token.GetTokenUser()
+	if err != nil {
+		return "", fmt.Errorf("hexlm: read token user SID: %w", err)
+	}
+	sidStr := user.User.Sid.String()
+	if sidStr == "" {
+		return "", errors.New("hexlm: empty process user SID")
+	}
+	return sidStr, nil
 }
 
 func openArea(softwareID, _ string) (sharedArea, error) {
+	sidStr, err := currentUserSID()
+	if err != nil {
+		return nil, err
+	}
+	// Restrict both named objects to the current user SID with a Medium Integrity NO_WRITE_UP
+	// label so sandboxed/low-integrity or foreign-user processes cannot open or tamper with them.
+	sddl := "D:P(A;;GA;;;" + sidStr + ")S:(ML;;NW;;;ME)"
+	sd, err := windows.SecurityDescriptorFromString(sddl)
+	if err != nil {
+		return nil, fmt.Errorf("hexlm: build security descriptor: %w", err)
+	}
+	sa := &windows.SecurityAttributes{
+		Length:             uint32(unsafe.Sizeof(windows.SecurityAttributes{})), // #nosec G103 -- Win32 struct size
+		SecurityDescriptor: sd,
+	}
+
 	base := `Local\HexLM-` + objectName(softwareID)
 	sectionName, err := windows.UTF16PtrFromString(base + "-session")
 	if err != nil {
@@ -29,7 +64,7 @@ func openArea(softwareID, _ string) (sharedArea, error) {
 	if err != nil {
 		return nil, err
 	}
-	section, err := windows.CreateFileMapping(windows.InvalidHandle, nil, windows.PAGE_READWRITE, 0, sharedSize, sectionName)
+	section, err := windows.CreateFileMapping(windows.InvalidHandle, sa, windows.PAGE_READWRITE, 0, sharedSize, sectionName)
 	if section == 0 {
 		return nil, err
 	}
@@ -38,20 +73,25 @@ func openArea(softwareID, _ string) (sharedArea, error) {
 		_ = windows.CloseHandle(section)
 		return nil, err
 	}
-	mutex, err := windows.CreateMutex(nil, false, mutexName)
+	mutex, err := windows.CreateMutex(sa, false, mutexName)
 	if mutex == 0 {
 		_ = windows.UnmapViewOfFile(view)
 		_ = windows.CloseHandle(section)
 		return nil, err
 	}
-	a := &winArea{section: section, mutex: mutex, view: view,
-		bytes: unsafe.Slice((*byte)(*(*unsafe.Pointer)(unsafe.Pointer(&view))), sharedSize)} // #nosec G103 -- the mapped view, an address the system keeps valid until unmapped
+	a := &winArea{
+		section: section,
+		mutex:   mutex,
+		view:    view,
+		bytes:   unsafe.Slice((*byte)(*(*unsafe.Pointer)(unsafe.Pointer(&view))), sharedSize), // #nosec G103 -- the mapped view, an address the system keeps valid until unmapped
+		ipcKey:  deriveIPCKey(sidStr, softwareID),
+	}
 	unlock, err := a.lock(context.Background())
 	if err != nil {
 		_ = a.close()
 		return nil, err
 	}
-	a.bytes.init()
+	a.state().init()
 	unlock()
 	return a, nil
 }
@@ -87,7 +127,9 @@ func (a *winArea) lock(ctx context.Context) (func(), error) {
 	}
 }
 
-func (a *winArea) state() sharedState { return a.bytes }
+func (a *winArea) state() sharedState {
+	return sharedState{b: a.bytes, ipcKey: a.ipcKey}
+}
 
 func (a *winArea) close() error {
 	var err error
@@ -104,5 +146,7 @@ func (a *winArea) close() error {
 		_ = windows.CloseHandle(a.section)
 		a.section = 0
 	}
+	clear(a.ipcKey)
+	a.ipcKey = nil
 	return err
 }

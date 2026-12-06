@@ -53,6 +53,7 @@ func TestCertPinMismatchIsReportedAndSignInGoesOn(t *testing.T) {
 			cfg := newTestConfig(t, s)
 			cfg.HTTPClient = s.http.Client()
 			cfg.CertPins = tc.pins
+			cfg.PinMode = "report"
 			c := mustClient(t, cfg)
 			if err := c.SignIn(context.Background(), account("alice")); err != nil {
 				t.Fatal(err)
