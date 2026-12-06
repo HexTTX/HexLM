@@ -7,6 +7,7 @@
 #include "crypto/keys.h"
 #include "crypto/primitives.h"
 #include "monocypher.h"
+#include "monocypher-ed25519.h"
 #include "pb/wire.h"
 #include "test.h"
 #include "wire/frame.h"
@@ -220,4 +221,114 @@ HEXLM_TEST(SealReissueNonceDerivesDistinctIvsPerRequest) {
   HEXLM_CHECK(ct_a.size() == c::kIvSize + nonce_a.size() + c::kAesGcmTagSize);
   HEXLM_CHECK(ct_a.substr(0, c::kIvSize) != ct_b.substr(0, c::kIvSize));
   HEXLM_CHECK(ct_a.substr(0, c::kIvSize) != ct_aad.substr(0, c::kIvSize));
+}
+
+HEXLM_TEST(CutFieldHandlesPresentAbsentAndMalformed) {
+  hexlm::pb::Writer w;
+  w.Varint(1, 12345);
+  w.Bytes(17, std::string(64, 'q'));
+  w.Bytes(15, "https://lm.example.com/cb");
+  std::string rest, val;
+  HEXLM_REQUIRE(c::CutField(w.Data(), c::kRejectSigField, rest, val));
+  HEXLM_CHECK(val == std::string(64, 'q'));
+  hexlm::pb::Writer want;
+  want.Varint(1, 12345);
+  want.Bytes(15, "https://lm.example.com/cb");
+  HEXLM_CHECK_HEX(rest, hexlm::test::Hex(want.Data()));
+
+  // Absent field returns true with empty value and leaves bytes intact.
+  val = "stale";
+  HEXLM_REQUIRE(c::CutField(want.Data(), c::kRejectSigField, rest, val));
+  HEXLM_CHECK(val.empty());
+  HEXLM_CHECK_HEX(rest, hexlm::test::Hex(want.Data()));
+
+  // Duplicate field, non-bytes wire type, or truncated bytes fail.
+  hexlm::pb::Writer dup;
+  dup.Bytes(17, "a");
+  dup.Bytes(17, "b");
+  HEXLM_CHECK(!c::CutField(dup.Data(), 17, rest, val));
+  hexlm::pb::Writer bad_wire;
+  bad_wire.Varint(17, 9);
+  HEXLM_CHECK(!c::CutField(bad_wire.Data(), 17, rest, val));
+  HEXLM_CHECK(!c::CutField(w.Data().substr(0, w.Data().size() - 1), 17, rest, val));
+}
+
+HEXLM_TEST(SignedTokenVerifiersEnforceDomainSeparationAndRejectSig) {
+  uint8_t seed[32] = {7, 8, 9};
+  uint8_t secret[64] = {}, pub_raw[32] = {};
+  hexlm_monocypher::crypto_ed25519_key_pair(secret, pub_raw, seed);
+  const std::string pub(reinterpret_cast<char*>(pub_raw), sizeof pub_raw);
+
+  auto sign_msg = [&](std::string_view msg) {
+    uint8_t sig[64] = {};
+    hexlm_monocypher::crypto_ed25519_sign(
+        sig, secret, reinterpret_cast<const uint8_t*>(msg.data()), msg.size());
+    return std::string(reinterpret_cast<char*>(sig), sizeof sig);
+  };
+
+  const std::string payload = "token-bytes-123";
+  const std::string lease_sig = sign_msg(std::string(c::kLeasePrefix) + payload);
+  const std::string grace_sig = sign_msg(std::string(c::kGracePrefix) + payload);
+  const std::string func_sig = sign_msg(std::string(c::kFuncCallerPrefix) + payload);
+
+  HEXLM_CHECK(c::VerifyLease(pub, payload, lease_sig));
+  HEXLM_CHECK(!c::VerifyLease(pub, payload, grace_sig));
+  HEXLM_CHECK(!c::VerifyLease(pub, payload + "x", lease_sig));
+
+  HEXLM_CHECK(c::VerifyGraceGrant(pub, payload, grace_sig));
+  HEXLM_CHECK(!c::VerifyGraceGrant(pub, payload, lease_sig));
+  HEXLM_CHECK(!c::VerifyGraceGrant(pub, payload, func_sig));
+
+  HEXLM_CHECK(c::VerifyFuncCallerToken(pub, payload, func_sig));
+  HEXLM_CHECK(!c::VerifyFuncCallerToken(pub, payload, lease_sig));
+  HEXLM_CHECK(!c::VerifyFuncCallerToken(pub, payload, grace_sig));
+
+  // RejectPayload.sig verification: absent sig sets present=false and returns true.
+  const std::string hdr(38, '\x42');
+  hexlm::pb::Writer unsigned_rej;
+  unsigned_rej.Varint(1, 999);
+  unsigned_rej.Bytes(15, "https://lm.example.com/cb");
+  bool present = true;
+  HEXLM_CHECK(c::VerifyReject(pub, hdr, unsigned_rej.Data(), present));
+  HEXLM_CHECK(!present);
+
+  // Signed reject verifies over "hexlm/reject/v1\0" || signed_header || raw_without_field_17.
+  const std::string rej_sig =
+      sign_msg(std::string(c::kRejectPrefix) + hdr + unsigned_rej.Data());
+  hexlm::pb::Writer signed_rej;
+  signed_rej.Varint(1, 999);
+  signed_rej.Bytes(15, "https://lm.example.com/cb");
+  signed_rej.Bytes(c::kRejectSigField, rej_sig);
+  present = false;
+  HEXLM_CHECK(c::VerifyReject(pub, hdr, signed_rej.Data(), present));
+  HEXLM_CHECK(present);
+
+  // Tampered header or payload must fail with present=true.
+  std::string bad_hdr = hdr;
+  bad_hdr[5] ^= 0x01;
+  HEXLM_CHECK(!c::VerifyReject(pub, bad_hdr, signed_rej.Data(), present));
+  HEXLM_CHECK(present);
+
+  hexlm::pb::Writer tampered_rej;
+  tampered_rej.Varint(1, 1000);
+  tampered_rej.Bytes(15, "https://lm.example.com/cb");
+  tampered_rej.Bytes(c::kRejectSigField, rej_sig);
+  HEXLM_CHECK(!c::VerifyReject(pub, hdr, tampered_rej.Data(), present));
+  HEXLM_CHECK(present);
+}
+
+HEXLM_TEST(DogMessageV2LayoutBindsSoftwareAndVersionIds) {
+  const std::string nonce(16, 'n');
+  const std::string reply_pub(32, 'r');
+  const std::string m =
+      c::DogSignedMessageV2("Hex5d6e7f80", "vrATvKTH4U", nonce, reply_pub, 0x0102030405060708ULL);
+  std::string want("hexlm/dog-auth/v2\0", 18);
+  want += "Hex5d6e7f80";
+  want.push_back('\0');
+  want += "vrATvKTH4U";
+  want.push_back('\0');
+  want += nonce;
+  want += reply_pub;
+  want += std::string("\x01\x02\x03\x04\x05\x06\x07\x08", 8);
+  HEXLM_CHECK_HEX(m, hexlm::test::Hex(want));
 }

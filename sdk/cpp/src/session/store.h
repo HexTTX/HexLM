@@ -44,6 +44,10 @@ struct ChainRecord {
   int64_t offset_ms = 0;     ///< Server time minus local time when the anchor was taken.
   std::string rights;        ///< Last RightsSnapshot, marshaled; empty when there is none.
   bool rolled_back = false;  ///< Latched once offline rollback is detected until online bootstrap.
+  std::string grace_grant;             ///< Server-signed GraceGrant protobuf bytes.
+  std::string grace_grant_sig;         ///< 64-byte Ed25519 signature over grace_grant.
+  std::string pending_reissue_key_id;  ///< Key ID of an in-flight ReissueReq awaiting completion.
+  std::string pending_reissue_nonce;   ///< 16-byte nonce persisted before transmitting ReissueReq.
 };
 
 /// The record as JSON, field for field what the Go SDK writes.

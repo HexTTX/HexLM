@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstring>
 #include <limits>
 #include <utility>
 
@@ -116,10 +117,85 @@ int64_t CapDurationMs(uint64_t ms) {
   return static_cast<int64_t>(std::min(ms, kMaxMs));
 }
 
+std::string LowerAscii(std::string_view s) {
+  std::string out;
+  out.reserve(s.size());
+  for (char c : s) {
+    out.push_back(c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c);
+  }
+  return out;
+}
+
+bool IsLoopbackServerHost(std::string_view host) {
+  const std::string lower = LowerAscii(host);
+  return lower == "localhost" || lower == "127.0.0.1" || lower == "::1";
+}
+
+// Enforces HTTPS-by-default on Config::server_url: plain http:// is refused for non-loopback
+// hosts unless allow_insecure_http is set.
+Error ValidateServerUrl(std::string_view url, bool allow_insecure_http) {
+  for (unsigned char c : url) {
+    if (c < 0x20 || c == 0x7F) {
+      return Error::Of(ErrorCode::kInvalidArgument, "server_url contains control characters");
+    }
+  }
+  const size_t sep = url.find("://");
+  if (sep == std::string_view::npos || sep == 0) {
+    return Error::Of(ErrorCode::kInvalidArgument, "server_url must include http:// or https://");
+  }
+  const std::string scheme = LowerAscii(url.substr(0, sep));
+  if (scheme != "https" && scheme != "http") {
+    return Error::Of(ErrorCode::kInvalidArgument, "server_url scheme must be https or http");
+  }
+  const std::string_view rest = url.substr(sep + 3);
+  const size_t auth_end = rest.find_first_of("/?#");
+  const std::string_view authority =
+      auth_end == std::string_view::npos ? rest : rest.substr(0, auth_end);
+  if (authority.empty() || authority.find('@') != std::string_view::npos ||
+      authority.find('\\') != std::string_view::npos) {
+    return Error::Of(ErrorCode::kInvalidArgument, "server_url has an invalid authority");
+  }
+  std::string_view host = authority;
+  if (host.front() == '[') {
+    const size_t close = host.find(']');
+    if (close == std::string_view::npos || close <= 1) {
+      return Error::Of(ErrorCode::kInvalidArgument, "server_url has a malformed IPv6 host");
+    }
+    const std::string_view after = host.substr(close + 1);
+    if (!after.empty()) {
+      if (after.front() != ':' || after.size() == 1 ||
+          !std::all_of(after.begin() + 1, after.end(),
+                       [](char c) { return c >= '0' && c <= '9'; })) {
+        return Error::Of(ErrorCode::kInvalidArgument, "server_url has an invalid port");
+      }
+    }
+    host = host.substr(1, close - 1);
+  } else {
+    const size_t colon = host.rfind(':');
+    if (colon != std::string_view::npos) {
+      const std::string_view port = host.substr(colon + 1);
+      if (port.empty() ||
+          !std::all_of(port.begin(), port.end(), [](char c) { return c >= '0' && c <= '9'; })) {
+        return Error::Of(ErrorCode::kInvalidArgument, "server_url has an invalid port");
+      }
+      host = host.substr(0, colon);
+    }
+  }
+  if (host.empty()) {
+    return Error::Of(ErrorCode::kInvalidArgument, "server_url host is empty");
+  }
+  if (scheme == "http" && !IsLoopbackServerHost(host) && !allow_insecure_http) {
+    return Error::Of(ErrorCode::kInvalidArgument,
+                     "non-loopback http:// server_url requires allow_insecure_http");
+  }
+  return Error{};
+}
+
 }
 
 Error Client::Create(Config cfg, std::unique_ptr<Client>& out) {
   if (cfg.server_url.empty()) return Error::Of(ErrorCode::kInvalidArgument, "server_url is required");
+  if (Error err = ValidateServerUrl(cfg.server_url, cfg.allow_insecure_http); !err.ok()) return err;
   if (cfg.software_id.empty() || cfg.version_id.empty()) {
     return Error::Of(ErrorCode::kInvalidArgument, "software_id and version_id are required");
   }
@@ -137,6 +213,16 @@ Error Client::Create(Config cfg, std::unique_ptr<Client>& out) {
     }
     pins.insert(std::move(hash));
   }
+  PinMode pin_mode = PinMode::kStrict;
+  if (!cfg.pin_mode.empty()) {
+    if (cfg.pin_mode == "strict") {
+      pin_mode = PinMode::kStrict;
+    } else if (cfg.pin_mode == "report") {
+      pin_mode = PinMode::kReport;
+    } else {
+      return Error::Of(ErrorCode::kInvalidArgument, "pin_mode must be \"strict\" or \"report\"");
+    }
+  }
 
   // The client stays closed until it has counted itself in, so a failure below never makes the
   // destructor's Close count out an instance that was never counted.
@@ -152,19 +238,31 @@ Error Client::Create(Config cfg, std::unique_ptr<Client>& out) {
   if (c->device_id_.empty()) {
     if (Error err = DeviceId(cfg.software_id, dir, c->device_id_); !err.ok()) return err;
   }
-  if (Error err = c->area_.Open(cfg.software_id); !err.ok()) return err;
+  if (Error err = c->area_.Open(cfg.software_id, cfg.isolate_session); !err.ok()) return err;
   c->transport_ = cfg.transport;
   if (!c->transport_) {
-    c->transport_ = NewWinHttpTransport(kConnectTimeoutMs, !pins.empty());
+    PreSendPinCheck pre_send;
+    if (!pins.empty() && pin_mode == PinMode::kStrict) {
+      const std::string want_origin = OriginOf(cfg.server_url);
+      pre_send = [want_origin, pins](std::string_view url,
+                                     const std::vector<std::string>& chain) {
+        if (OriginOf(url) != want_origin) return true;
+        const std::optional<std::string> verdict = JudgeChain(chain, pins);
+        return verdict.has_value() && verdict->empty();
+      };
+    }
+    c->transport_ = NewWinHttpTransport(kConnectTimeoutMs, !pins.empty(), std::move(pre_send));
     if (!c->transport_) return Error::Of(ErrorCode::kSystem, "WinHTTP cannot be opened");
   }
   if (!pins.empty()) {
-    c->pins_ = std::make_shared<PinnedTransport>(c->transport_, cfg.server_url, std::move(pins));
+    c->pins_ =
+        std::make_shared<PinnedTransport>(c->transport_, cfg.server_url, std::move(pins), pin_mode);
     c->transport_ = c->pins_;
   }
   c->jitter_ms_ = cfg.start_jitter_ms == 0 ? kDefaultJitterMs : std::max<int64_t>(cfg.start_jitter_ms, 0);
   c->version_ = frames::Version{frames::WireId(cfg.software_id), frames::WireId(cfg.version_id),
                                 cfg.version_key};
+  c->version_key_ = std::move(key);
   c->cfg_ = std::move(cfg);
   {
     AreaLock lock;
@@ -196,20 +294,53 @@ int64_t Client::Now() const {
 Error Client::Resume(int64_t timeout_ms) {
   if (IsClosed()) return Error::Of(ErrorCode::kClosed);
   const Ctx ctx = Ctx::WithTimeout(timeout_ms);
+  std::shared_ptr<const frames::Session> adopted;
+  uint64_t adopted_gen = 0;
+  {
+    AreaLock lock;
+    if (Error err = area_.Lock(ctx, lock); !err.ok()) return err;
+    SharedState st = area_.state();
+    if (st.Active()) {
+      if (AdoptLocked(st).ok()) {
+        adopted = CurrentSession();
+        adopted_gen = st.Generation();
+      } else {
+        st.EndSession();
+      }
+    }
+  }
+  if (adopted) {
+    // Prove the adopted shared session is accepted live by the server before returning OK.
+    Error verify_err = VerifyAdoptedSession(ctx, *adopted, adopted_gen);
+    if (verify_err.ok()) {
+      StartBeating();
+      return Error{};
+    }
+    DropSession();
+    // On transport/cancellation/pin failures, fail closed without clearing a sibling's session.
+    if (verify_err.code == ErrorCode::kCancelled || verify_err.code == ErrorCode::kPinMismatch ||
+        verify_err.code == ErrorCode::kNetwork || verify_err.code == ErrorCode::kNotFrame) {
+      return verify_err;
+    }
+    // Server rejected or verification failed on the adopted session: clear it and rebuild.
+    {
+      AreaLock lock;
+      if (Error lock_err = area_.Lock(ctx, lock); lock_err.ok()) {
+        SharedState st = area_.state();
+        if (st.Active() && st.Generation() == adopted_gen) st.EndSession();
+      }
+    }
+  }
   Error err;
   {
     AreaLock lock;
     if (err = area_.Lock(ctx, lock); !err.ok()) return err;
     SharedState st = area_.state();
-    if (st.Active()) {
-      err = AdoptLocked(st);
-    } else {
-      std::optional<ChainRecord> record;
-      err = LoadChain(*store_, record);
-      if (err.ok() && !record) err = Error::Of(ErrorCode::kSignInRequired);
-      if (err.ok()) err = StartJitter(ctx);
-      if (err.ok()) err = ReissueLocked(ctx, st, *record);
-    }
+    std::optional<ChainRecord> record;
+    err = LoadChain(*store_, record);
+    if (err.ok() && !record) err = Error::Of(ErrorCode::kSignInRequired);
+    if (err.ok()) err = StartJitter(ctx);
+    if (err.ok()) err = ReissueLocked(ctx, st, std::move(*record));
   }
   if (err.ok()) StartBeating();
   return err;
@@ -279,7 +410,12 @@ Error Client::DoCtx(const Ctx& ctx, pb::DailyPlain plain, pb::DailyResult& out) 
       continue;
     }
     if (SessionEnding(status)) {
-      EndSession(gen, status, result.reject, false);
+      if (result.authenticated || cfg_.allow_unauthenticated_rejects) {
+        EndSession(gen, status, result.reject, false);
+      } else {
+        return Error::Of(ErrorCode::kBadResponse,
+                         "unauthenticated session-ending rejection refused");
+      }
     } else if ((status == pb::Status::kSessionExpired || UnknownAuthCode(status)) && !rebuilt) {
       rebuilt = true;
       if (err = Rebuild(ctx, gen); !err.ok()) return err;
@@ -295,7 +431,7 @@ Error Client::DoCtx(const Ctx& ctx, pb::DailyPlain plain, pb::DailyResult& out) 
       }
     }
     if (result.srv_time_ms > 0) Calibrate(result.srv_time_ms);
-    return Error::Refused(status, result.reject);
+    return Error::Refused(status, result.reject, result.authenticated);
   }
 }
 
@@ -307,6 +443,66 @@ std::optional<pb::RightsSnapshot> Client::Rights() const {
 std::optional<pb::ReleaseOffer> Client::Release() const {
   std::lock_guard<std::mutex> lock(mu_);
   return release_;
+}
+
+std::optional<AttestResult> Client::Lease() const {
+  std::lock_guard<std::mutex> lock(mu_);
+  return lease_;
+}
+
+Error Client::VerifyLease(std::string_view lease_bytes, std::string_view lease_sig,
+                          const std::optional<std::string>& expected_nonce,
+                          pb::EntitlementLease& out) const {
+  if (lease_bytes.empty() || lease_sig.empty()) {
+    return Error::Of(ErrorCode::kBadResponse, "lease or signature is empty");
+  }
+  if (!crypto::VerifyLease(version_key_.sign_public, lease_bytes, lease_sig)) {
+    return Error::Of(ErrorCode::kBadResponse, "lease signature does not verify");
+  }
+  pb::EntitlementLease parsed;
+  if (!parsed.Decode(reinterpret_cast<const uint8_t*>(lease_bytes.data()), lease_bytes.size())) {
+    return Error::Of(ErrorCode::kBadResponse, "lease payload does not decode");
+  }
+  if (!codesign::SameId(parsed.software_id, version_.software_id) ||
+      !codesign::SameId(parsed.version_id, version_.version_id)) {
+    return Error::Of(ErrorCode::kBadResponse, "lease software_id or version_id does not match");
+  }
+  if (expected_nonce && parsed.host_nonce != *expected_nonce) {
+    return Error::Of(ErrorCode::kBadResponse, "lease host_nonce does not match");
+  }
+  const int64_t now_ms = Now();
+  if (now_ms < 0 || parsed.expires_at_ms <= static_cast<uint64_t>(now_ms)) {
+    return Error::Of(ErrorCode::kBadResponse, "lease has expired");
+  }
+  out = std::move(parsed);
+  return Error{};
+}
+
+Error Client::Attest(const std::string& host_nonce, AttestResult& out, int64_t timeout_ms) {
+  if (IsClosed()) return Error::Of(ErrorCode::kClosed);
+  pb::DailyPlain plain;
+  plain.action = pb::Action::kAttest;
+  plain.attest = pb::AttestReq{};
+  plain.attest->host_nonce = host_nonce;
+  pb::DailyResult res;
+  if (Error err = DoCtx(Ctx::WithTimeout(timeout_ms), std::move(plain), res); !err.ok()) {
+    return err;
+  }
+  if (!res.attest) {
+    return Error::Of(ErrorCode::kBadResponse, "attest response missing payload");
+  }
+  pb::EntitlementLease parsed;
+  if (Error err = VerifyLease(res.attest->lease, res.attest->lease_sig, host_nonce, parsed);
+      !err.ok()) {
+    return err;
+  }
+  out = AttestResult{res.attest->lease, res.attest->lease_sig, parsed};
+  {
+    std::lock_guard<std::mutex> lock(mu_);
+    lease_ = out;
+    if (parsed.rights) rights_ = parsed.rights;
+  }
+  return Error{};
 }
 
 Error Client::Close() {
@@ -423,13 +619,35 @@ Error Client::Offline(Grace& out, int64_t timeout_ms) {
     out.rolled_back = true;
     return Error{};
   }
-  if (record->grace_ms == 0) return Error{};
   if (!VerifyDogPresent(cfg_.dog)) return Error{};
+
+  int64_t anchor_ms = record->anchor_ms;
+  uint64_t grace_ms = record->grace_ms;
+  if (!record->grace_grant.empty() || !record->grace_grant_sig.empty()) {
+    if (!crypto::VerifyGraceGrant(version_key_.sign_public, record->grace_grant,
+                                  record->grace_grant_sig)) {
+      return Error{};
+    }
+    pb::GraceGrant grant;
+    if (!pb::Parse(grant, record->grace_grant)) return Error{};
+    if (!codesign::SameId(grant.software_id, version_.software_id) ||
+        !codesign::SameId(grant.version_id, version_.version_id)) {
+      return Error{};
+    }
+    if (grant.dog_id.empty() || LowerAscii(grant.dog_id) != LowerAscii(cfg_.dog->PublicKey())) {
+      return Error{};
+    }
+    if (grant.anchor_ms > static_cast<uint64_t>(std::numeric_limits<int64_t>::max())) {
+      return Error{};
+    }
+    anchor_ms = static_cast<int64_t>(grant.anchor_ms);
+    grace_ms = grant.grace_window_ms;
+  }
+  if (grace_ms == 0) return Error{};
 
   constexpr int64_t kMaxI64 = std::numeric_limits<int64_t>::max();
   constexpr int64_t kMinI64 = std::numeric_limits<int64_t>::min();
-  if (record->anchor_ms < 0 ||
-      record->grace_ms > static_cast<uint64_t>(kMaxI64 - record->anchor_ms)) {
+  if (anchor_ms < 0 || grace_ms > static_cast<uint64_t>(kMaxI64 - anchor_ms)) {
     return Error{};
   }
   const int64_t now = LocalMs();
@@ -438,16 +656,18 @@ Error Client::Offline(Grace& out, int64_t timeout_ms) {
     return Error{};
   }
   const int64_t corrected = now + record->offset_ms;
-  const int64_t end = record->anchor_ms + static_cast<int64_t>(record->grace_ms);
+  const int64_t end = anchor_ms + static_cast<int64_t>(grace_ms);
   if ((record->offset_ms < 0 && end > kMaxI64 + record->offset_ms) ||
       (record->offset_ms > 0 && end < kMinI64 + record->offset_ms)) {
     return Error{};
   }
   const int64_t until_ms = end - record->offset_ms;
-  if (corrected < record->anchor_ms || now < record->local_ms) {
+  if (corrected < anchor_ms || now < record->local_ms) {
     // Persist sticky revocation so turning the wall clock forward again cannot restore access.
     record->rolled_back = true;
     record->grace_ms = 0;
+    record->grace_grant.clear();
+    record->grace_grant_sig.clear();
     SaveChain(*store_, *record);
     out.rolled_back = true;
     return Error{};
@@ -507,7 +727,8 @@ Error Client::AdoptLocked(SharedState st) {
   }
   SharedState::Session shared = st.ReadSession();
   auto session = std::make_shared<frames::Session>();
-  Error err = frames::Session::Create(shared.id, shared.session_key, shared.sign_key, *session);
+  Error err = frames::Session::Create(shared.id, shared.session_key, shared.sign_key, *session,
+                                      version_key_.sign_public);
   crypto::Wipe(shared.session_key);
   crypto::Wipe(shared.sign_key);
   if (!err.ok()) return err;
@@ -548,6 +769,50 @@ Error Client::AdoptLocked(SharedState st) {
   seen_beat_ms_ = seen_beat;
   last_verified_mono_ = verified_mono;
   return Error{};
+}
+
+Error Client::VerifyAdoptedSession(const Ctx& ctx, const frames::Session& session, uint64_t gen) {
+  bool skewed = false;
+  for (;;) {
+    frames::Request req;
+    if (Error err = session.Heartbeat(Now(), req); !err.ok()) return err;
+    std::string body;
+    if (Error err = Post(ctx, req.frame, body); !err.ok()) return err;
+    frames::Result result;
+    if (Error err = session.ReadHeartbeat(req, body, result); !err.ok()) return err;
+    if (result.status == pb::Status::kSuccess) {
+      Observe(result.srv_time_ms);
+      if (!result.grace_grant.empty()) {
+        AbsorbGraceGrant(result.grace_grant, result.grace_grant_sig);
+      }
+      RecordSharedBeat(ctx, gen, LocalMs());
+      return Error{};
+    }
+    if (result.status == pb::Status::kClockSkew && !skewed) {
+      skewed = true;
+      Calibrate(result.srv_time_ms);
+      continue;
+    }
+    if (result.srv_time_ms > 0) Calibrate(result.srv_time_ms);
+    return Error::Refused(result.status, result.reject, result.authenticated);
+  }
+}
+
+void Client::AbsorbGraceGrant(std::string_view grant_bytes, std::string_view grant_sig) {
+  if (grant_bytes.empty() || grant_sig.empty()) return;
+  if (!crypto::VerifyGraceGrant(version_key_.sign_public, grant_bytes, grant_sig)) return;
+  pb::GraceGrant grant;
+  if (!grant.Decode(reinterpret_cast<const uint8_t*>(grant_bytes.data()), grant_bytes.size())) {
+    return;
+  }
+  if (!codesign::SameId(grant.software_id, version_.software_id) ||
+      !codesign::SameId(grant.version_id, version_.version_id)) {
+    return;
+  }
+  std::lock_guard<std::mutex> lock(mu_);
+  pending_grace_grant_.assign(grant_bytes);
+  pending_grace_grant_sig_.assign(grant_sig);
+  grace_grant_due_ = true;
 }
 
 // Accounts for a verified heartbeat completed by a sibling instance sharing this session, without
@@ -642,6 +907,7 @@ void Client::DropSession() {
     std::lock_guard<std::mutex> lock(mu_);
     old = std::move(session_);
     session_.reset();
+    lease_.reset();
     last_verified_mono_ = SteadyClock::time_point{};
     seen_beat_ms_ = 0;
   }
@@ -688,9 +954,10 @@ Error Client::FirstAuthLocked(const Ctx& ctx, SharedState st, const pb::Identity
   }
   bool skewed = false;
   int admit_tries = 0;
-  if (pins_) ProbePins(ctx);
+  const bool report_pins = pins_ && !pins_->IsStrict();
+  if (report_pins) ProbePins(ctx);
   for (int attempt = 1;; attempt++) {
-    if (pins_) plain.observed_pin = pins_->ObservedPin();
+    if (report_pins) plain.observed_pin = pins_->ObservedPin();
     // Each retry is a new frame: resending the same one would be taken as a replay.
     frames::FirstAuth auth;
     if (Error err = frames::FirstAuth::Create(version_, plain, Now(), sign, auth); !err.ok()) {
@@ -719,18 +986,44 @@ Error Client::FirstAuthLocked(const Ctx& ctx, SharedState st, const pb::Identity
     }
     if (result.status != pb::Status::kSuccess) {
       if (result.srv_time_ms > 0) Calibrate(result.srv_time_ms);
-      return Error::Refused(result.status, result.reject);
+      return Error::Refused(result.status, result.reject, result.authenticated);
     }
     return PublishLocked(st, result.srv_time_ms, boot, kind);
   }
 }
 
-Error Client::ReissueLocked(const Ctx& ctx, SharedState st, const ChainRecord& record) {
+Error Client::ReissueLocked(const Ctx& ctx, SharedState st, ChainRecord record) {
+  struct KeyWiper {
+    std::string& key;
+    ~KeyWiper() { crypto::Wipe(key); }
+  } wipe_key{record.key};
+
+  // Persist the reissue nonce before transmitting ReissueReq so retries across crashes or lost
+  // responses reuse the exact same nonce and hit the server's idempotent replay window.
+  wire::Nonce nonce{};
+  if (record.pending_reissue_key_id == record.key_id &&
+      record.pending_reissue_nonce.size() == wire::kNonceSize) {
+    std::memcpy(nonce.data(), record.pending_reissue_nonce.data(), wire::kNonceSize);
+  } else {
+    nonce = frames::NewNonce();
+    record.pending_reissue_key_id = record.key_id;
+    record.pending_reissue_nonce.assign(reinterpret_cast<const char*>(nonce.data()), nonce.size());
+    if (Error save_err = SaveChain(*store_, record); !save_err.ok()) return save_err;
+  }
+
+  std::string reissue_device_id;
+  if (record.kind == kKindHardKey) {
+    if (cfg_.dog) reissue_device_id = LowerAscii(cfg_.dog->PublicKey());
+  } else {
+    reissue_device_id = device_id_;
+  }
+
   bool skewed = false;
   int admit_tries = 0;
   for (;;) {
     frames::Reissue reissue;
-    if (Error err = frames::Reissue::Create(version_, record.key_id, record.key, Now(), reissue);
+    if (Error err = frames::Reissue::Create(version_, record.key_id, record.key, Now(), reissue,
+                                            reissue_device_id, nonce);
         !err.ok()) {
       return err;
     }
@@ -757,6 +1050,10 @@ Error Client::ReissueLocked(const Ctx& ctx, SharedState st, const ChainRecord& r
       case pb::Status::kSuccess:
         return PublishLocked(st, result.srv_time_ms, boot, record.kind);
       case pb::Status::kReissueKeyInvalid: {
+        if (!result.authenticated && !cfg_.allow_unauthenticated_rejects) {
+          return Error::Of(ErrorCode::kBadResponse,
+                           "unauthenticated REISSUE_KEY_INVALID rejection refused");
+        }
         if (record.kind == kKindHardKey && cfg_.dog) {
           pb::IdentityPlain dog;
           dog.hard_key = pb::HardKeyIdentity{};
@@ -766,6 +1063,7 @@ Error Client::ReissueLocked(const Ctx& ctx, SharedState st, const ChainRecord& r
         Error signin = Error::Of(ErrorCode::kSignInRequired);
         signin.status = result.status;
         signin.reject = result.reject;
+        signin.authenticated = result.authenticated;
         return signin;
       }
       case pb::Status::kClockSkew:
@@ -788,13 +1086,39 @@ Error Client::ReissueLocked(const Ctx& ctx, SharedState st, const ChainRecord& r
         break;
     }
     if (result.srv_time_ms > 0) Calibrate(result.srv_time_ms);
-    return Error::Refused(result.status, result.reject);
+    return Error::Refused(result.status, result.reject, result.authenticated);
   }
 }
 
 Error Client::PublishLocked(SharedState st, int64_t srv_time_ms, frames::Bootstrap& boot,
                             const std::string& kind) {
   Observe(srv_time_ms);
+  std::optional<AttestResult> verified_lease;
+  if (!boot.lease.empty() || !boot.lease_sig.empty()) {
+    pb::EntitlementLease parsed;
+    if (Error err = VerifyLease(boot.lease, boot.lease_sig, std::nullopt, parsed); !err.ok()) {
+      boot.Wipe();
+      return err;
+    }
+    verified_lease = AttestResult{boot.lease, boot.lease_sig, std::move(parsed)};
+  }
+  std::string verified_grant, verified_grant_sig;
+  if (!boot.grace_grant.empty() || !boot.grace_grant_sig.empty()) {
+    if (!crypto::VerifyGraceGrant(version_key_.sign_public, boot.grace_grant,
+                                  boot.grace_grant_sig)) {
+      boot.Wipe();
+      return Error::Of(ErrorCode::kBadResponse, "bootstrap grace grant signature does not verify");
+    }
+    pb::GraceGrant grant;
+    if (!pb::Parse(grant, boot.grace_grant) ||
+        !codesign::SameId(grant.software_id, version_.software_id) ||
+        !codesign::SameId(grant.version_id, version_.version_id)) {
+      boot.Wipe();
+      return Error::Of(ErrorCode::kBadResponse, "bootstrap grace grant is invalid");
+    }
+    verified_grant = boot.grace_grant;
+    verified_grant_sig = boot.grace_grant_sig;
+  }
   int64_t anchor_ms = 0, offset_ms = 0, local_ms = 0;
   {
     std::lock_guard<std::mutex> lock(mu_);
@@ -812,6 +1136,8 @@ Error Client::PublishLocked(SharedState st, int64_t srv_time_ms, frames::Bootstr
   record.offset_ms = offset_ms;
   record.local_ms = local_ms;
   record.rolled_back = false;
+  record.grace_grant = std::move(verified_grant);
+  record.grace_grant_sig = std::move(verified_grant_sig);
   if (boot.rights) record.rights = pb::Serialize(*boot.rights);
   Error err = SaveChain(*store_, record);
   crypto::Wipe(record.key);
@@ -826,6 +1152,10 @@ Error Client::PublishLocked(SharedState st, int64_t srv_time_ms, frames::Bootstr
     std::lock_guard<std::mutex> lock(mu_);
     rights_ = boot.rights;
     release_ = boot.release;
+    lease_ = std::move(verified_lease);
+    pending_grace_grant_.clear();
+    pending_grace_grant_sig_.clear();
+    grace_grant_due_ = false;
     saved_at_ = SteadyClock::now();
     anchor_due_ = false;
   }
@@ -849,12 +1179,16 @@ Error Client::RebuildLocked(const Ctx& ctx, SharedState st, uint64_t gen) {
   std::optional<ChainRecord> record;
   Error err = LoadChain(*store_, record);
   if (err.ok() && !record) err = Error::Of(ErrorCode::kSignInRequired);
-  if (err.ok()) err = ReissueLocked(ctx, st, *record);
+  if (err.ok()) err = ReissueLocked(ctx, st, std::move(*record));
   if (err.ok()) return err;
   if (err.code == ErrorCode::kSignInRequired) {
     EndSessionLocked(st, gen, pb::Status::kReissueKeyInvalid, std::nullopt, true);
   } else if (err.code == ErrorCode::kRefused && SessionEnding(err.status)) {
-    EndSessionLocked(st, gen, err.status, err.reject, false);
+    if (err.authenticated || cfg_.allow_unauthenticated_rejects) {
+      EndSessionLocked(st, gen, err.status, err.reject, false);
+    } else {
+      err = Error::Of(ErrorCode::kBadResponse, "unauthenticated session-ending rejection refused");
+    }
   }
   return err;
 }
@@ -946,28 +1280,49 @@ void Client::Calibrate(int64_t srv_time_ms) {
 // anchor from the local wall clock.
 void Client::SaveAnchorsLocked(bool force) {
   std::optional<pb::RightsSnapshot> rights;
+  std::string grant_bytes, grant_sig;
+  bool has_grant = false;
   int64_t srv_ms = 0, offset_ms = 0, local_ms = 0;
   {
     std::lock_guard<std::mutex> lock(mu_);
     const bool due =
-        anchor_due_ &&
-        (force || SteadyClock::now() - saved_at_ >= std::chrono::milliseconds(kAnchorSaveMs));
-    if (!due || verified_srv_time_ms_ <= 0) return;
+        grace_grant_due_ ||
+        (anchor_due_ &&
+         (force || SteadyClock::now() - saved_at_ >= std::chrono::milliseconds(kAnchorSaveMs)));
+    if (!due || (!grace_grant_due_ && verified_srv_time_ms_ <= 0)) return;
     srv_ms = verified_srv_time_ms_;
     offset_ms = verified_offset_ms_;
     local_ms = verified_local_ms_;
     rights = rights_;
+    if (grace_grant_due_) {
+      grant_bytes = pending_grace_grant_;
+      grant_sig = pending_grace_grant_sig_;
+      has_grant = true;
+    }
   }
   std::optional<ChainRecord> record;
   if (!LoadChain(*store_, record).ok() || !record) return;
-  if (record->kind != kKindHardKey || record->grace_ms == 0 || record->rolled_back) {
+  if (record->kind != kKindHardKey || record->rolled_back ||
+      (record->grace_ms == 0 && !has_grant)) {
     crypto::Wipe(record->key);
     return;
   }
-  if (srv_ms >= record->anchor_ms) {
+  if (srv_ms > 0 && srv_ms >= record->anchor_ms) {
     record->anchor_ms = srv_ms;
     record->offset_ms = offset_ms;
     if (local_ms > record->local_ms) record->local_ms = local_ms;
+  }
+  if (has_grant) {
+    record->grace_grant = grant_bytes;
+    record->grace_grant_sig = grant_sig;
+    pb::GraceGrant parsed;
+    if (pb::Parse(parsed, grant_bytes)) {
+      record->grace_ms = parsed.grace_window_ms;
+      if (parsed.anchor_ms <= static_cast<uint64_t>(std::numeric_limits<int64_t>::max()) &&
+          static_cast<int64_t>(parsed.anchor_ms) >= record->anchor_ms) {
+        record->anchor_ms = static_cast<int64_t>(parsed.anchor_ms);
+      }
+    }
   }
   if (rights) record->rights = pb::Serialize(*rights);
   const bool saved = SaveChain(*store_, *record).ok();
@@ -975,6 +1330,10 @@ void Client::SaveAnchorsLocked(bool force) {
   if (saved) {
     std::lock_guard<std::mutex> lock(mu_);
     if (verified_srv_time_ms_ == srv_ms) anchor_due_ = false;
+    if (has_grant && pending_grace_grant_ == grant_bytes &&
+        pending_grace_grant_sig_ == grant_sig) {
+      grace_grant_due_ = false;
+    }
     saved_at_ = SteadyClock::now();
   }
 }
@@ -1185,6 +1544,9 @@ void Client::Beat(const Ctx& parent) {
   const pb::Status status = result.status;
   if (status == pb::Status::kSuccess) {
     Observe(result.srv_time_ms);
+    if (!result.grace_grant.empty()) {
+      AbsorbGraceGrant(result.grace_grant, result.grace_grant_sig);
+    }
     RecordSharedBeat(ctx, gen, LocalMs());
     if (result.hint_flag != 0) FetchMessages(ctx);
     FlushCtx(ctx, false);
@@ -1194,7 +1556,11 @@ void Client::Beat(const Ctx& parent) {
   } else if (status == pb::Status::kSessionExpired || UnknownAuthCode(status)) {
     if (!Rebuild(ctx, gen).ok()) ExpireIfOverdue(gen);
   } else if (SessionEnding(status)) {
-    EndSession(gen, status, result.reject, false);
+    if (result.authenticated || cfg_.allow_unauthenticated_rejects) {
+      EndSession(gen, status, result.reject, false);
+    } else {
+      ExpireIfOverdue(gen);
+    }
   } else {
     ExpireIfOverdue(gen);
   }

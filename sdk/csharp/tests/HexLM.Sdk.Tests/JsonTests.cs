@@ -122,6 +122,20 @@ internal static class MessageTests
         Check.Require(JsonValue.TryParse("{\"op_id\":null}", out var nulls), "parse");
         Check.That(DailyPlain.TryFromJson(nulls, out var empty) && empty.OpId.Length == 0, "null keeps the default");
     }
+
+    [Test]
+    public static void ErrorCodeMapsCertPinMismatchAndFallback()
+    {
+        var err = HexlmError.FromJson(-17, "{\"code\":\"cert_pin_mismatch\",\"detail\":\"no pin matched\"}");
+        Check.That(err.ReturnCode == -17 && err.ErrorCode == HexlmErrorCode.CertPinMismatch, "return code -17");
+        Check.That(err.Code == "cert_pin_mismatch" && err.Detail == "no pin matched", "pin mismatch fields: " + err);
+
+        var fallback = HexlmError.FromJson(-17, null);
+        Check.That(fallback.ErrorCode == HexlmErrorCode.CertPinMismatch && fallback.Code == "cert_pin_mismatch", "fallback code name: " + fallback);
+
+        var refused = HexlmError.FromJson(35, "{\"code\":\"refused\",\"status\":35}");
+        Check.That(refused.ErrorCode == null && refused.Status == Status.CertPinRefused, "server refusal leaves ErrorCode null");
+    }
 }
 
 internal static class HandleLifecycleTests

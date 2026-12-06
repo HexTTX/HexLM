@@ -13,7 +13,14 @@ import weakref
 from unittest import mock
 
 import hexlm.client as client_mod
-from hexlm import HexlmClient, HexlmConfig, HexlmError, _native
+from hexlm import (
+    CERT_PIN_MISMATCH,
+    CertPinMismatchError,
+    HexlmClient,
+    HexlmConfig,
+    HexlmError,
+    _native,
+)
 
 
 class _DummyDog:
@@ -201,6 +208,48 @@ class ClientLifecycleTest(unittest.TestCase):
             finally:
                 _native._dll = old_dll
                 _native._expected_sha256 = old_expected
+
+    def test_cert_pin_mismatch_error_mapping_and_config_json(self) -> None:
+        err = HexlmError.from_json(
+            CERT_PIN_MISMATCH, '{"code":"cert_pin_mismatch","detail":"no pin matched"}'
+        )
+        self.assertIsInstance(err, CertPinMismatchError)
+        self.assertIsInstance(err, HexlmError)
+        self.assertEqual(err.return_code, -17)
+        self.assertEqual(err.code, "cert_pin_mismatch")
+        self.assertEqual(err.detail, "no pin matched")
+
+        fallback = HexlmError.from_json(CERT_PIN_MISMATCH, None)
+        self.assertIsInstance(fallback, CertPinMismatchError)
+        self.assertEqual(fallback.code, "cert_pin_mismatch")
+
+        default_json = client_mod._config_json(
+            HexlmConfig("https://lm.example.com", "sw-test", "v1", "hlmv1:AAAA")
+        )
+        for key in (
+            "pin_mode",
+            "allow_insecure_http",
+            "allow_unauthenticated_rejects",
+            "isolate_session",
+        ):
+            self.assertNotIn(key, default_json)
+
+        custom_json = client_mod._config_json(
+            HexlmConfig(
+                "http://lm.example.com",
+                "sw-test",
+                "v1",
+                "hlmv1:AAAA",
+                pin_mode="report",
+                allow_insecure_http=True,
+                allow_unauthenticated_rejects=True,
+                isolate_session=True,
+            )
+        )
+        self.assertEqual(custom_json["pin_mode"], "report")
+        self.assertIs(custom_json["allow_insecure_http"], True)
+        self.assertIs(custom_json["allow_unauthenticated_rejects"], True)
+        self.assertIs(custom_json["isolate_session"], True)
 
 
 if __name__ == "__main__":

@@ -163,3 +163,19 @@ public sealed class DogInfo
     /// <summary>The public key as the dog encodes it, in hex; what the owner registers.</summary>
     public string PublicKey { get; internal set; } = string.Empty;
 }
+
+/// <summary>
+/// A verified server-signed entitlement lease returned by <see cref="HexlmClient.AttestAsync"/>
+/// or cached in <see cref="HexlmClient.LatestLease"/>.
+/// </summary>
+public sealed class Attestation
+{
+    /// <summary>Raw serialized protobuf bytes of the <see cref="EntitlementLease"/>.</summary>
+    public byte[] Lease { get; internal set; } = System.Array.Empty<byte>();
+
+    /// <summary>Ed25519 signature over the domain-separated <see cref="Lease"/> bytes.</summary>
+    public byte[] LeaseSig { get; internal set; } = System.Array.Empty<byte>();
+
+    /// <summary>The verified lease claims decoded from <see cref="Lease"/>.</summary>
+    public EntitlementLease Claims { get; internal set; } = new();
+}

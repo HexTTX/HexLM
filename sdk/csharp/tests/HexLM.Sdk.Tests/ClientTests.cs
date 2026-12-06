@@ -387,6 +387,117 @@ internal static class ClientTests
         Check.That(server.Count("/_test/sessions") == 0, "finalizer closed native client and ended session");
     }
 
+    [Test]
+    public static async Task AttestsAndVerifiesEntitlementLeases()
+    {
+        using var server = new TestServer();
+        var account = JsonValue.Object();
+        account.Set("user_name", JsonValue.From("lease-user"));
+        account.Set("password", JsonValue.From(TestServer.Password));
+        server.Call("POST", "/_test/users", account);
+        using var dir = new TempDir();
+        var config = server.Config(dir.Path);
+        config.IsolateSession = true;
+
+        using var client = Check.Ok(HexlmClient.Create(config), "create");
+        Check.That(client.LatestLease() == null, "no lease before sign-in");
+
+        Check.Ok(await client.SignInAccountAsync("lease-user", TestServer.Password), "sign in");
+        var initial = client.LatestLease();
+        Check.Require(initial != null, "LatestLease populated immediately after sign-in");
+        Check.That(initial!.Lease.Length > 0 && initial.LeaseSig.Length == 64, "initial lease bytes and Ed25519 signature");
+        Check.That(initial.Claims.EndUserId.Length > 0 && initial.Claims.SessionId.Length > 0, "initial lease claims");
+        Check.That(initial.Claims.ExpiresAtMs > initial.Claims.IssuedAtMs, "initial lease expiry window");
+
+        var initialVerified = Check.Ok(client.VerifyLease(initial.Lease, initial.LeaseSig), "verify bootstrap lease without nonce");
+        Check.That(initialVerified.SessionId == initial.Claims.SessionId, "verified bootstrap session id");
+        Check.Ok(client.VerifyLease(initial.Lease, initial.LeaseSig, Array.Empty<byte>()), "verify bootstrap lease with empty nonce");
+
+        var nonce = Encoding.UTF8.GetBytes("cs-host-nonce-01");
+        var att = Check.Ok(await client.AttestAsync(nonce), "attest with nonce");
+        Check.That(att.Lease.Length > 0 && att.LeaseSig.Length == 64, "attested lease bytes and signature");
+        Check.That(att.Claims.HostNonce.SequenceEqual(nonce), "attested lease echoes host nonce");
+        Check.That(att.Claims.EndUserId == initial.Claims.EndUserId && att.Claims.SessionId == initial.Claims.SessionId, "attested identity matches session");
+
+        var cached = client.LatestLease();
+        Check.Require(cached != null, "LatestLease updated after attest");
+        Check.That(cached!.Lease.SequenceEqual(att.Lease) && cached.Claims.HostNonce.SequenceEqual(nonce), "LatestLease reflects latest attestation");
+
+        var verified = Check.Ok(client.VerifyLease(att.Lease, att.LeaseSig, nonce), "verify attested lease with nonce");
+        Check.That(verified.HostNonce.SequenceEqual(nonce) && verified.SessionId == att.Claims.SessionId, "verified claims match");
+        Check.Ok(client.VerifyLease(att.Lease, att.LeaseSig), "verify attested lease ignoring nonce");
+
+        var wrongNonce = client.VerifyLease(att.Lease, att.LeaseSig, Encoding.UTF8.GetBytes("wrong-nonce-9999"));
+        Check.That(!wrongNonce.Ok && wrongNonce.Error!.Code == "bad_response" && wrongNonce.Error.ErrorCode == HexlmErrorCode.BadResponse, "wrong nonce rejected: " + wrongNonce);
+
+        var tamperedLease = (byte[])att.Lease.Clone();
+        tamperedLease[tamperedLease.Length - 1] ^= 0x01;
+        var badLease = client.VerifyLease(tamperedLease, att.LeaseSig, nonce);
+        Check.That(!badLease.Ok && badLease.Error!.Code == "bad_response" && badLease.Error.ErrorCode == HexlmErrorCode.BadResponse, "tampered lease rejected: " + badLease);
+
+        var tamperedSig = (byte[])att.LeaseSig.Clone();
+        tamperedSig[0] ^= 0x80;
+        var badSig = client.VerifyLease(att.Lease, tamperedSig, nonce);
+        Check.That(!badSig.Ok && badSig.Error!.Code == "bad_response" && badSig.Error.ErrorCode == HexlmErrorCode.BadResponse, "tampered signature rejected: " + badSig);
+    }
+
+    [Test]
+    public static async Task IsolatesSessionAndEnforcesSecurityConfig()
+    {
+        using var server = new TestServer();
+        using var dirA = new TempDir();
+        using var dirB = new TempDir();
+
+        // Non-loopback plain http:// is refused unless AllowInsecureHttp is explicitly enabled.
+        var insecure = server.Config(dirA.Path);
+        insecure.ServerUrl = "http://example.com:8080";
+        insecure.IsolateSession = true;
+        var refusedHttp = HexlmClient.Create(insecure);
+        Check.That(!refusedHttp.Ok && refusedHttp.Error!.Code == "invalid_argument" && refusedHttp.Error.ErrorCode == HexlmErrorCode.InvalidArgument, "non-loopback http refused: " + refusedHttp);
+
+        insecure.AllowInsecureHttp = true;
+        insecure.AllowUnauthenticatedRejects = true;
+        using (var allowedHttp = Check.Ok(HexlmClient.Create(insecure), "non-loopback http allowed when opted in"))
+        {
+            Check.That(allowedHttp.DeviceId.Length > 0, "opted-in client initialized");
+        }
+
+        // PinMode accepts strict/report and rejects unknown modes.
+        var badPinMode = server.Config(dirA.Path);
+        badPinMode.IsolateSession = true;
+        badPinMode.PinMode = "bogus";
+        var badPinResult = HexlmClient.Create(badPinMode);
+        Check.That(!badPinResult.Ok && badPinResult.Error!.Code == "invalid_argument", "invalid pin_mode rejected: " + badPinResult);
+
+        foreach (var mode in new[] { HexlmConfig.PinModeStrict, HexlmConfig.PinModeReport })
+        {
+            var pinCfg = server.Config(dirA.Path);
+            pinCfg.IsolateSession = true;
+            pinCfg.CertPins.Add("sha256/" + Convert.ToBase64String(new byte[32]));
+            pinCfg.PinMode = mode;
+            using var pinClient = Check.Ok(HexlmClient.Create(pinCfg), "create with pin_mode=" + mode);
+        }
+
+        // IsolateSession keeps each client process-local so a second client cannot adopt its session.
+        var account = JsonValue.Object();
+        account.Set("user_name", JsonValue.From("iso-user"));
+        account.Set("password", JsonValue.From(TestServer.Password));
+        server.Call("POST", "/_test/users", account);
+
+        var cfgA = server.Config(dirA.Path);
+        cfgA.IsolateSession = true;
+        var cfgB = server.Config(dirB.Path);
+        cfgB.IsolateSession = true;
+
+        using var clientA = Check.Ok(HexlmClient.Create(cfgA), "create isolated A");
+        using var clientB = Check.Ok(HexlmClient.Create(cfgB), "create isolated B");
+        Check.Ok(await clientA.SignInAccountAsync("iso-user", TestServer.Password), "sign in A");
+        Check.That(clientA.LatestLease() != null, "A has active session lease");
+
+        var resumeB = await clientB.ResumeAsync();
+        Check.That(!resumeB.Ok && resumeB.Error!.Code == "sign_in_required", "isolated B does not inherit A's session: " + resumeB);
+    }
+
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static async Task SignInAndAbandonAsync(TestServer server, string dir)
     {

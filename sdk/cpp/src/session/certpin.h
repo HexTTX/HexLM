@@ -2,8 +2,9 @@
 
 /// @file certpin.h
 /// @brief Certificate pinning: the server's certificate chain is checked against SHA-256
-/// hashes of SubjectPublicKeyInfo. A mismatch never fails a request; the leaf's pin is reported
-/// with the next first authentication and the server decides.
+/// hashes of SubjectPublicKeyInfo. In strict mode (the default when pins are configured), a
+/// mismatch aborts the request with ErrorCode::kPinMismatch; in report mode, the leaf's pin is
+/// reported with the next first authentication and the server decides.
 
 #include <memory>
 #include <mutex>
@@ -19,6 +20,15 @@ namespace hexlm {
 
 /// Names the hash of a pin. Configured pins may carry it; reported pins always do.
 inline constexpr std::string_view kPinPrefix = "sha256/";
+
+/// How a certificate pin mismatch is handled.
+enum class PinMode {
+  kStrict,  ///< Abort mismatched TLS connections to server_url before transmitting frames.
+  kReport,  ///< Legacy report-only mode: record leaf pin for the next FirstAuth.
+};
+
+/// Returns scheme://authority of a URL, lowercased, or empty if no scheme separator exists.
+std::string OriginOf(std::string_view url);
 
 /// Reads one configured pin, standard base64 of a 32-byte hash with or without "sha256/", into
 /// the raw hash. Returns false for anything else.
@@ -42,7 +52,7 @@ class PinnedTransport final : public Transport {
   /// server_url is the configured address without a trailing slash; pins are raw hashes and
   /// must not be empty. base must fill HttpResponse::cert_chain for https.
   PinnedTransport(std::shared_ptr<Transport> base, std::string_view server_url,
-                  std::set<std::string> pins);
+                  std::set<std::string> pins, PinMode mode = PinMode::kStrict);
 
   Error Send(std::string_view method, std::string_view url, std::string_view content_type,
              std::string_view body, const Ctx& ctx, HttpResponse& out,
@@ -52,10 +62,14 @@ class PinnedTransport final : public Transport {
   /// connection matched no pin, else empty.
   std::string ObservedPin() const;
 
+  PinMode mode() const { return mode_; }
+  bool IsStrict() const { return mode_ == PinMode::kStrict; }
+
  private:
   const std::shared_ptr<Transport> base_;
   const std::string origin_;
   const std::set<std::string> pins_;
+  const PinMode mode_;
   mutable std::mutex mu_;
   std::string observed_;  // Guarded by mu_.
 };

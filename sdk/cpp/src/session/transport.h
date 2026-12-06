@@ -40,10 +40,18 @@ class Transport {
                      HttpResponse& out, const BodySink& sink = nullptr) = 0;
 };
 
+/// Optional pre-send certificate chain verifier for HTTPS requests. Invoked during WinHTTP's
+/// SENDING_REQUEST callback before any HTTP headers or body are written to the wire; returning
+/// false immediately aborts the request with ErrorCode::kPinMismatch.
+using PreSendPinCheck =
+    std::function<bool(std::string_view url, const std::vector<std::string>& chain)>;
+
 /// Builds the WinHTTP transport: connect timeout connect_timeout_ms, and each request bounded
-/// by its context. With keep_certificates, https responses carry cert_chain. Returns nullptr
-/// when WinHTTP cannot be opened.
+/// by its context. With keep_certificates, https responses carry cert_chain. When pin_check is
+/// non-null, HTTPS requests verify the server certificate chain before sending request bytes.
+/// Returns nullptr when WinHTTP cannot be opened.
 std::unique_ptr<Transport> NewWinHttpTransport(int64_t connect_timeout_ms,
-                                               bool keep_certificates = false);
+                                               bool keep_certificates = false,
+                                               PreSendPinCheck pin_check = nullptr);
 
 }

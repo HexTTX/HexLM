@@ -14,6 +14,7 @@ import urllib.parse
 
 import hexlm
 from hexlm import (
+    Attestation,
     HexlmClient,
     HexlmConfig,
     HexlmError,
@@ -23,7 +24,7 @@ from hexlm import (
     SoftDog,
     TrackedEvent,
 )
-from hexlm.messages import ReleaseOffer, Status
+from hexlm.messages import EntitlementLease, ReleaseOffer, Status
 from server import PASSWORD, ServerTestCase
 
 
@@ -326,6 +327,105 @@ class ClientTest(ServerTestCase):
         # Dropping the last reference without close() must immediately finalize and end the session.
         del client
         self.assertEqual(self.server.count("/_test/sessions"), 0)
+
+    def test_attests_and_verifies_entitlement_leases(self) -> None:
+        self.server.call("POST", "/_test/users", {"user_name": "lease-py", "password": PASSWORD})
+        config = self.server.config(self.dir)
+        config.isolate_session = True
+        with HexlmClient(config) as client:
+            self.assertIsNone(client.latest_lease())
+
+            client.sign_in_account("lease-py", PASSWORD)
+            initial = client.latest_lease()
+            self.assertIsInstance(initial, Attestation)
+            assert initial is not None
+            self.assertTrue(initial.lease)
+            self.assertEqual(len(initial.lease_sig), 64)
+            self.assertTrue(initial.claims.end_user_id)
+            self.assertTrue(initial.claims.session_id)
+            self.assertGreater(initial.claims.expires_at_ms, initial.claims.issued_at_ms)
+
+            verified_initial = client.verify_lease(initial.lease, initial.lease_sig)
+            self.assertIsInstance(verified_initial, EntitlementLease)
+            self.assertEqual(verified_initial.session_id, initial.claims.session_id)
+            client.verify_lease(initial.lease, initial.lease_sig, expected_nonce=b"")
+
+            nonce = b"py-host-nonce-01"
+            att = client.attest(nonce)
+            self.assertTrue(att.lease)
+            self.assertEqual(len(att.lease_sig), 64)
+            self.assertEqual(att.claims.host_nonce, nonce)
+            self.assertEqual(att.claims.end_user_id, initial.claims.end_user_id)
+            self.assertEqual(att.claims.session_id, initial.claims.session_id)
+
+            cached = client.latest_lease()
+            assert cached is not None
+            self.assertEqual(cached.lease, att.lease)
+            self.assertEqual(cached.claims.host_nonce, nonce)
+
+            verified = client.verify_lease(att.lease, att.lease_sig, expected_nonce=nonce)
+            self.assertEqual(verified.host_nonce, nonce)
+            self.assertEqual(verified.session_id, att.claims.session_id)
+            client.verify_lease(att.lease, att.lease_sig)
+
+            with self.assertRaises(HexlmError) as caught:
+                client.verify_lease(att.lease, att.lease_sig, expected_nonce=b"wrong-nonce-9999")
+            self.assertEqual((caught.exception.code, caught.exception.return_code), ("bad_response", -7))
+
+            tampered_lease = bytearray(att.lease)
+            tampered_lease[-1] ^= 0x01
+            with self.assertRaises(HexlmError) as caught:
+                client.verify_lease(bytes(tampered_lease), att.lease_sig, expected_nonce=nonce)
+            self.assertEqual((caught.exception.code, caught.exception.return_code), ("bad_response", -7))
+
+            tampered_sig = bytearray(att.lease_sig)
+            tampered_sig[0] ^= 0x80
+            with self.assertRaises(HexlmError) as caught:
+                client.verify_lease(att.lease, bytes(tampered_sig), expected_nonce=nonce)
+            self.assertEqual((caught.exception.code, caught.exception.return_code), ("bad_response", -7))
+
+    def test_isolates_session_and_enforces_security_config(self) -> None:
+        # Non-loopback plain http:// is refused unless allow_insecure_http is set.
+        insecure = self.server.config(self.dir)
+        insecure.server_url = "http://example.com:8080"
+        insecure.isolate_session = True
+        with self.assertRaises(HexlmError) as caught:
+            HexlmClient(insecure)
+        self.assertEqual((caught.exception.code, caught.exception.return_code), ("invalid_argument", -1))
+
+        insecure.allow_insecure_http = True
+        insecure.allow_unauthenticated_rejects = True
+        with HexlmClient(insecure) as allowed:
+            self.assertTrue(allowed.device_id)
+
+        # pin_mode accepts "strict"/"report" and refuses unknown values.
+        bad_pin = self.server.config(self.dir)
+        bad_pin.isolate_session = True
+        bad_pin.pin_mode = "bogus"
+        with self.assertRaises(HexlmError) as caught:
+            HexlmClient(bad_pin)
+        self.assertEqual(caught.exception.code, "invalid_argument")
+
+        for mode in ("strict", "report"):
+            pin_cfg = self.server.config(self.dir)
+            pin_cfg.isolate_session = True
+            pin_cfg.cert_pins = ["sha256/" + "A" * 43 + "="]
+            pin_cfg.pin_mode = mode
+            with HexlmClient(pin_cfg) as pin_client:
+                self.assertTrue(pin_client.device_id)
+
+        # isolate_session keeps each client process-local so a second client cannot adopt its session.
+        self.server.call("POST", "/_test/users", {"user_name": "iso-py", "password": PASSWORD})
+        cfg_a = self.server.config(self.path("iso-a"))
+        cfg_a.isolate_session = True
+        cfg_b = self.server.config(self.path("iso-b"))
+        cfg_b.isolate_session = True
+        with HexlmClient(cfg_a) as client_a, HexlmClient(cfg_b) as client_b:
+            client_a.sign_in_account("iso-py", PASSWORD)
+            self.assertIsNotNone(client_a.latest_lease())
+            with self.assertRaises(HexlmError) as caught:
+                client_b.resume()
+            self.assertEqual(caught.exception.code, "sign_in_required")
 
 
 class HostP256Dog:

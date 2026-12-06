@@ -45,8 +45,18 @@ inline constexpr size_t kDogMessageSize = 16 + 32 + 8;
 /// Field number of FirstAuthResp.sig. Verifiers cut it out of the received payload, so it can
 /// never be renumbered.
 inline constexpr uint32_t kSigField = 1;
+/// Field number of RejectPayload.sig. Verifiers cut it out of the received rejection payload.
+inline constexpr uint32_t kRejectSigField = 17;
 /// Marks the format of a version public key string.
 inline constexpr std::string_view kPublicKeyPrefix = "hlmv1:";
+
+/// Domain-separated prefixes (including trailing NUL byte) for version-key Ed25519 tokens and
+/// hardware-key v2 transcripts.
+inline constexpr std::string_view kLeasePrefix("hexlm/lease/v1\0", 15);
+inline constexpr std::string_view kGracePrefix("hexlm/grace/v1\0", 15);
+inline constexpr std::string_view kFuncCallerPrefix("hexlm/func-caller/v1\0", 21);
+inline constexpr std::string_view kRejectPrefix("hexlm/reject/v1\0", 16);
+inline constexpr std::string_view kDogAuthV2Prefix("hexlm/dog-auth/v2\0", 18);
 
 /// HKDF-SHA256 of secret with an empty salt and label as info, n bytes long.
 bool Derive(std::string_view secret, std::string_view label, size_t n, std::string& out);
@@ -116,6 +126,11 @@ bool SealIdentity(std::string_view exchange_public, std::string_view aad,
 bool OpenEnvelope(std::string_view reply_private, std::string_view aad, std::string_view envelope,
                   std::string& out);
 
+/// Splits a received payload into its bytes without protobuf length-delimited field_num (in
+/// original wire order) and that field's value. Returns false on malformed wire data, a non-bytes
+/// wire type for field_num, or duplicate field_num; sets value empty and returns true if absent.
+bool CutField(std::string_view payload, uint32_t field_num, std::string& rest, std::string& value);
+
 /// Splits a received payload into its bytes without the sig field, in their original order,
 /// and the sig value. Fails on malformed wire data, a sig field that is not length-delimited,
 /// a second sig field, and a payload without one.
@@ -127,10 +142,36 @@ bool CutSig(std::string_view payload, std::string& rest, std::string& sig);
 bool VerifyBootResp(std::string_view sign_public, std::string_view signed_header,
                     std::string_view payload);
 
-/// What a hardware key signs for one first authentication: the inner nonce, the reply public
-/// key and the frame timestamp, big-endian. A signature caught on the wire is bound to a reply
-/// key the thief cannot open envelopes for.
+/// Verifies an Ed25519 server-signed EntitlementLease over ("hexlm/lease/v1\0" || lease_bytes).
+bool VerifyLease(std::string_view sign_public, std::string_view lease_bytes, std::string_view sig);
+
+/// Verifies an Ed25519 server-signed GraceGrant over ("hexlm/grace/v1\0" || grant_bytes).
+bool VerifyGraceGrant(std::string_view sign_public, std::string_view grant_bytes,
+                      std::string_view sig);
+
+/// Verifies an Ed25519 server-signed FuncCallerClaims over
+/// ("hexlm/func-caller/v1\0" || claims_bytes).
+bool VerifyFuncCallerToken(std::string_view sign_public, std::string_view claims_bytes,
+                           std::string_view sig);
+
+/// Checks an optional RejectPayload.sig (field 17) over
+/// ("hexlm/reject/v1\0" || signed_header || raw_payload_without_field_17).
+/// If field 17 is absent or empty, sets present = false and returns true. If present, sets
+/// present = true and returns whether the Ed25519 signature verifies. Returns false on malformed
+/// wire data or duplicate field 17.
+bool VerifyReject(std::string_view sign_public, std::string_view signed_header,
+                  std::string_view raw_payload, bool& present);
+
+/// What a hardware key signs for one first authentication (legacy v1): the inner nonce, the reply
+/// public key and the frame timestamp, big-endian.
 std::string DogSignedMessage(std::string_view inner_nonce, std::string_view reply_public,
                              uint64_t timestamp);
+
+/// Domain-separated v2 hardware-key authentication transcript binding wire software_id and
+/// version_id: "hexlm/dog-auth/v2\0" || software_id || "\0" || version_id || "\0" ||
+/// inner_nonce || reply_public || timestamp_be.
+std::string DogSignedMessageV2(std::string_view software_id, std::string_view version_id,
+                               std::string_view inner_nonce, std::string_view reply_public,
+                               uint64_t timestamp);
 
 }

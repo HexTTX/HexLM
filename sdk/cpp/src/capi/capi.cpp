@@ -258,6 +258,7 @@ const char* CodeName(ErrorCode code) {
     case ErrorCode::kTransferRefused: return "transfer_refused";
     case ErrorCode::kReleaseRejected: return "release_rejected";
     case ErrorCode::kEventInvalid: return "event_invalid";
+    case ErrorCode::kPinMismatch: return "cert_pin_mismatch";
   }
   return "system";
 }
@@ -284,6 +285,7 @@ int ResultCode(const Error& e) {
     case ErrorCode::kTransferRefused: return HEXLM_E_TRANSFER_REFUSED;
     case ErrorCode::kReleaseRejected: return HEXLM_E_RELEASE_REJECTED;
     case ErrorCode::kEventInvalid: return HEXLM_E_EVENT_INVALID;
+    case ErrorCode::kPinMismatch: return HEXLM_E_CERT_PIN_MISMATCH;
   }
   return HEXLM_E_SYSTEM;
 }
@@ -431,6 +433,10 @@ Error BuildConfig(const Value& v, const hexlm_hooks& hooks, hexlm::Config& cfg) 
   cfg.device_id = Str(v, "device_id");
   cfg.store_dir = hexlm::util::Widen(Str(v, "store_dir"));
   cfg.start_jitter_ms = Int(v, "start_jitter_ms", 0);
+  cfg.pin_mode = Str(v, "pin_mode");
+  cfg.allow_insecure_http = Bool(v, "allow_insecure_http");
+  cfg.allow_unauthenticated_rejects = Bool(v, "allow_unauthenticated_rejects");
+  cfg.isolate_session = Bool(v, "isolate_session");
   if (const Value* sso = v.Get("sso"); sso && sso->IsObject()) {
     for (const auto& [provider, endpoint] : sso->Members()) {
       if (endpoint.IsString()) cfg.sso[provider] = endpoint.AsString();
@@ -619,13 +625,67 @@ Error Dispatch(hexlm_client& h, const std::string& method, const Value& req, Val
     result.Set("device_id", Value(c.device_id()));
     return Error{};
   }
-  if (method == "rights" || method == "release_offer") {
+  if (method == "rights" || method == "release_offer" || method == "lease") {
     result = Value();
     if (method == "rights") {
       if (auto rights = c.Rights()) result = rights->ToJson();
-    } else if (auto offer = c.Release()) {
-      result = offer->ToJson();
+    } else if (method == "release_offer") {
+      if (auto offer = c.Release()) result = offer->ToJson();
+    } else if (auto lease = c.Lease()) {
+      result = Value::Object();
+      result.Set("lease", Value(hexlm::util::Base64Encode(lease->lease)));
+      result.Set("lease_sig", Value(hexlm::util::Base64Encode(lease->lease_sig)));
+      result.Set("parsed", lease->parsed.ToJson());
     }
+    return Error{};
+  }
+  if (method == "attest") {
+    std::string nonce;
+    const Value* nonce_val = req.Get("nonce");
+    if (!nonce_val) nonce_val = req.Get("host_nonce");
+    if (nonce_val && !nonce_val->IsNull()) {
+      if (!nonce_val->IsString() || !hexlm::util::Base64Decode(nonce_val->AsString(), nonce)) {
+        return Invalid("nonce is not base64");
+      }
+    }
+    hexlm::AttestResult att;
+    Error err = c.Attest(nonce, att, timeout);
+    if (err.ok()) {
+      result.Set("lease", Value(hexlm::util::Base64Encode(att.lease)));
+      result.Set("lease_sig", Value(hexlm::util::Base64Encode(att.lease_sig)));
+      result.Set("parsed", att.parsed.ToJson());
+    }
+    return err;
+  }
+  if (method == "verify_lease") {
+    const Value* lease_val = req.Get("lease");
+    const Value* sig_val = req.Get("lease_sig");
+    std::string lease_bytes, sig_bytes;
+    if (!lease_val || !lease_val->IsString() ||
+        !hexlm::util::Base64Decode(lease_val->AsString(), lease_bytes)) {
+      return Invalid("lease is not base64");
+    }
+    if (!sig_val || !sig_val->IsString() ||
+        !hexlm::util::Base64Decode(sig_val->AsString(), sig_bytes)) {
+      return Invalid("lease_sig is not base64");
+    }
+    std::optional<std::string> expected_nonce;
+    const Value* nonce_val = req.Get("nonce");
+    if (!nonce_val) nonce_val = req.Get("host_nonce");
+    if (nonce_val && !nonce_val->IsNull()) {
+      std::string decoded_nonce;
+      if (!nonce_val->IsString() ||
+          !hexlm::util::Base64Decode(nonce_val->AsString(), decoded_nonce)) {
+        return Invalid("nonce is not base64");
+      }
+      expected_nonce = std::move(decoded_nonce);
+    }
+    hexlm::pb::EntitlementLease parsed;
+    if (Error err = c.VerifyLease(lease_bytes, sig_bytes, expected_nonce, parsed); !err.ok()) {
+      return err;
+    }
+    result.Set("valid", Value(true));
+    result.Set("parsed", parsed.ToJson());
     return Error{};
   }
   if (method == "resume") return c.Resume(timeout);

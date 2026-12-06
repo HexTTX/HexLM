@@ -13,7 +13,7 @@ from typing import Any, TypeVar
 from . import _native
 from ._wire import INT64, UINT64, read_bytes, read_enum, read_int, write_bytes
 from .config import HexlmConfig
-from .errors import HexlmError
+from .errors import BAD_RESPONSE, CLOSED, SYSTEM, HexlmError
 from .messages import (
     AppealSubmitReq,
     AppealSubmitResp,
@@ -27,6 +27,7 @@ from .messages import (
     DataDeleteReq,
     DataListReq,
     DataListResp,
+    EntitlementLease,
     FuncTicketReq,
     FuncTicketResp,
     IdentityPlain,
@@ -54,6 +55,7 @@ from .messages import (
     VarStoreReq,
 )
 from .models import (
+    Attestation,
     CodeSent,
     DogInfo,
     Grace,
@@ -203,7 +205,7 @@ class HexlmClient:
             lib = _native.dll()
         except OSError as e:
             callbacks.clear()
-            raise HexlmError("system", -9, f"hexlm.dll cannot be loaded: {e}") from None
+            raise HexlmError("system", SYSTEM, f"hexlm.dll cannot be loaded: {e}") from None
         state = _NativeState(callbacks, lib.hexlm_destroy)
         error = ctypes.c_void_p()
         code = lib.hexlm_create(
@@ -288,6 +290,57 @@ class HexlmClient:
         if not isinstance(v, dict) or not v:
             return None
         return DogInfo(key_ver=str(v.get("key_ver", "")), public_key=str(v.get("public_key", "")))
+
+    def latest_lease(self) -> Attestation | None:
+        """The latest verified server-signed entitlement lease from sign-in, resume, or `attest`."""
+        v = self._call("lease", {})
+        if not isinstance(v, dict) or not v:
+            return None
+        return _parse_attestation(v, "lease")
+
+    def attest(self, host_nonce: bytes = b"", timeout_ms: int | None = None) -> Attestation:
+        """Requests a fresh server-signed entitlement lease bound to `host_nonce`.
+
+        Verifies the Ed25519 signature and lease claims against this build's version key and
+        caches the result so `latest_lease()` reflects it.
+        """
+        request: dict[str, Any] = {}
+        if host_nonce:
+            request["nonce"] = write_bytes(host_nonce)
+        if timeout_ms is not None:
+            request["timeout_ms"] = max(1, int(timeout_ms))
+        v = self._call("attest", request)
+        return _parse_attestation(v, "attest")
+
+    def verify_lease(
+        self,
+        lease: bytes,
+        lease_sig: bytes,
+        expected_nonce: bytes | None = None,
+    ) -> EntitlementLease:
+        """Verifies a raw server-signed EntitlementLease and signature against this version key.
+
+        Checks the Ed25519 signature, software_id, version_id, expiry, and `expected_nonce` when
+        provided (pass None to skip nonce comparison).
+
+        Raises:
+            HexlmError: "bad_response" when the signature, payload, claims, nonce, or expiry fail.
+        """
+        request: dict[str, Any] = {
+            "lease": write_bytes(lease),
+            "lease_sig": write_bytes(lease_sig),
+        }
+        if expected_nonce is not None:
+            request["nonce"] = write_bytes(expected_nonce)
+        v = self._call("verify_lease", request)
+        if not isinstance(v, dict) or v.get("valid") is not True:
+            raise HexlmError("bad_response", BAD_RESPONSE, "verify_lease did not confirm validity")
+        try:
+            return EntitlementLease.from_json(v.get("parsed"))
+        except ValueError as e:
+            raise HexlmError(
+                "bad_response", BAD_RESPONSE, f"verify_lease returned an invalid lease: {e}"
+            ) from None
 
     # Sign-in
 
@@ -578,12 +631,13 @@ class HexlmClient:
 
     def _call(self, method: str, request: dict[str, Any], timeout: float | None = None) -> Any:
         """Runs one hexlm_call; ctypes releases the GIL for its duration."""
-        seconds = self._config.call_timeout if timeout is None else timeout
-        request["timeout_ms"] = max(1, int(seconds * 1000))
+        if "timeout_ms" not in request:
+            seconds = self._config.call_timeout if timeout is None else timeout
+            request["timeout_ms"] = max(1, int(seconds * 1000))
         state = self._state
         with state.cond:
             if state.closed or not state.handle.value:
-                raise HexlmError("closed", -4, "the client was closed")
+                raise HexlmError("closed", CLOSED, "the client was closed")
             handle = state.handle
             state.in_flight += 1
         try:
@@ -724,6 +778,18 @@ def _options(options: SignInOptions | None, **fields: Any) -> dict[str, Any]:
     return request
 
 
+def _parse_attestation(v: Any, method: str) -> Attestation:
+    if not isinstance(v, dict):
+        raise HexlmError("bad_response", BAD_RESPONSE, f"{method} returned an invalid payload")
+    try:
+        lease = read_bytes(v.get("lease"))
+        lease_sig = read_bytes(v.get("lease_sig"))
+        claims = EntitlementLease.from_json(v.get("parsed"))
+    except ValueError as e:
+        raise HexlmError("bad_response", BAD_RESPONSE, f"{method} returned an invalid lease: {e}") from None
+    return Attestation(lease=lease, lease_sig=lease_sig, claims=claims)
+
+
 def _config_json(c: HexlmConfig) -> dict[str, Any]:
     v: dict[str, Any] = {
         "server_url": c.server_url,
@@ -739,6 +805,14 @@ def _config_json(c: HexlmConfig) -> dict[str, Any]:
         "sso": dict(c.sso),
         "cert_pins": list(c.cert_pins),
     }
+    if c.pin_mode:
+        v["pin_mode"] = c.pin_mode
+    if c.allow_insecure_http:
+        v["allow_insecure_http"] = True
+    if c.allow_unauthenticated_rejects:
+        v["allow_unauthenticated_rejects"] = True
+    if c.isolate_session:
+        v["isolate_session"] = True
     if c.start_jitter is not None:
         # The SDK reads 0 as its default of 3 s and a negative value as none.
         ms = int(c.start_jitter * 1000)

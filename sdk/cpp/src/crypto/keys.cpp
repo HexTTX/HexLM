@@ -65,6 +65,40 @@ bool ReissueReqIv(std::string_view aad, std::string_view nonce, std::string& iv)
   return true;
 }
 
+bool CutFieldImpl(std::string_view payload, uint32_t field_num, std::string& rest,
+                  std::string& value, bool& found) {
+  const auto* begin = reinterpret_cast<const uint8_t*>(payload.data());
+  pb::Reader reader(begin, payload.size());
+  std::string kept;
+  kept.reserve(payload.size());
+  std::string extracted;
+  found = false;
+  pb::Field field;
+  for (const uint8_t* start = reader.Position(); reader.Next(field); start = reader.Position()) {
+    if (field.number != field_num) {
+      kept.append(reinterpret_cast<const char*>(start),
+                  static_cast<size_t>(reader.Position() - start));
+      continue;
+    }
+    if (found || field.wire != 2) return false;
+    extracted.assign(reinterpret_cast<const char*>(field.bytes), field.length);
+    found = true;
+  }
+  if (!reader.Ok()) return false;
+  rest = std::move(kept);
+  value = std::move(extracted);
+  return true;
+}
+
+bool VerifyPrefixedToken(std::string_view sign_public, std::string_view prefix,
+                         std::string_view payload, std::string_view sig) {
+  std::string message;
+  message.reserve(prefix.size() + payload.size());
+  message.append(prefix);
+  message.append(payload);
+  return Ed25519Verify(sign_public, message, sig);
+}
+
 }
 
 bool Derive(std::string_view secret, std::string_view label, size_t n, std::string& out) {
@@ -184,26 +218,14 @@ bool OpenEnvelope(std::string_view reply_private, std::string_view aad, std::str
   return HpkeOpen(reply_private, kInfoEnvelope, aad, envelope, out);
 }
 
-bool CutSig(std::string_view payload, std::string& rest, std::string& sig) {
-  const auto* begin = reinterpret_cast<const uint8_t*>(payload.data());
-  pb::Reader reader(begin, payload.size());
-  std::string kept;
-  kept.reserve(payload.size());
+bool CutField(std::string_view payload, uint32_t field_num, std::string& rest, std::string& value) {
   bool found = false;
-  pb::Field field;
-  for (const uint8_t* start = reader.Position(); reader.Next(field); start = reader.Position()) {
-    if (field.number != kSigField) {
-      kept.append(reinterpret_cast<const char*>(start),
-                  static_cast<size_t>(reader.Position() - start));
-      continue;
-    }
-    if (found || field.wire != 2) return false;
-    sig.assign(reinterpret_cast<const char*>(field.bytes), field.length);
-    found = true;
-  }
-  if (!reader.Ok() || !found) return false;
-  rest = std::move(kept);
-  return true;
+  return CutFieldImpl(payload, field_num, rest, value, found);
+}
+
+bool CutSig(std::string_view payload, std::string& rest, std::string& sig) {
+  bool found = false;
+  return CutFieldImpl(payload, kSigField, rest, sig, found) && found;
 }
 
 bool VerifyBootResp(std::string_view sign_public, std::string_view signed_header,
@@ -215,11 +237,55 @@ bool VerifyBootResp(std::string_view sign_public, std::string_view signed_header
   return Ed25519Verify(sign_public, message, sig);
 }
 
+bool VerifyLease(std::string_view sign_public, std::string_view lease_bytes, std::string_view sig) {
+  return VerifyPrefixedToken(sign_public, kLeasePrefix, lease_bytes, sig);
+}
+
+bool VerifyGraceGrant(std::string_view sign_public, std::string_view grant_bytes,
+                      std::string_view sig) {
+  return VerifyPrefixedToken(sign_public, kGracePrefix, grant_bytes, sig);
+}
+
+bool VerifyFuncCallerToken(std::string_view sign_public, std::string_view claims_bytes,
+                           std::string_view sig) {
+  return VerifyPrefixedToken(sign_public, kFuncCallerPrefix, claims_bytes, sig);
+}
+
+bool VerifyReject(std::string_view sign_public, std::string_view signed_header,
+                  std::string_view raw_payload, bool& present) {
+  present = false;
+  std::string rest, sig;
+  if (!CutField(raw_payload, kRejectSigField, rest, sig)) return false;
+  if (sig.empty()) return true;
+  present = true;
+  std::string message;
+  message.reserve(kRejectPrefix.size() + signed_header.size() + rest.size());
+  message.append(kRejectPrefix).append(signed_header).append(rest);
+  return Ed25519Verify(sign_public, message, sig);
+}
+
 std::string DogSignedMessage(std::string_view inner_nonce, std::string_view reply_public,
                              uint64_t timestamp) {
   std::string message;
   message.reserve(kDogMessageSize);
   message.append(inner_nonce).append(reply_public);
+  AppendU64(message, timestamp);
+  return message;
+}
+
+std::string DogSignedMessageV2(std::string_view software_id, std::string_view version_id,
+                               std::string_view inner_nonce, std::string_view reply_public,
+                               uint64_t timestamp) {
+  std::string message;
+  message.reserve(kDogAuthV2Prefix.size() + software_id.size() + 1 + version_id.size() + 1 +
+                  inner_nonce.size() + reply_public.size() + 8);
+  message.append(kDogAuthV2Prefix);
+  message.append(software_id);
+  message.push_back('\0');
+  message.append(version_id);
+  message.push_back('\0');
+  message.append(inner_nonce);
+  message.append(reply_public);
   AppendU64(message, timestamp);
   return message;
 }

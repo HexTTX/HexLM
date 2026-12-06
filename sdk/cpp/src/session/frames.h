@@ -45,7 +45,10 @@ struct Result {
   int64_t srv_time_ms = 0;
   uint64_t seq = 0;
   std::optional<pb::RejectPayload> reject;  ///< Set for a non-zero status.
+  bool authenticated = false;               ///< Verified RejectPayload.sig or ResponseMAC on refusal.
   uint32_t hint_flag = 0;                   ///< Hint of a successful heartbeat.
+  std::string grace_grant;                  ///< Optional refreshed GraceGrant from HeartbeatResp.
+  std::string grace_grant_sig;              ///< Ed25519 signature over grace_grant.
   std::string plaintext;                    ///< Opened result of a successful daily request.
 };
 
@@ -54,7 +57,7 @@ struct Result {
 class Session {
  public:
   static Error Create(std::string id, std::string_view session_key, std::string_view sign_key,
-                      Session& out);
+                      Session& out, std::string_view version_sign_public = {});
   Session() = default;
   Session(Session&&) noexcept = default;
   Session& operator=(Session&&) noexcept;
@@ -77,9 +80,12 @@ class Session {
  private:
   Error Sign(wire::RequestHeader& header, std::string_view payload, Request& out) const;
   Error Verify(const wire::ResponseHeader& header, std::string_view payload) const;
+  Error VerifyInSessionReject(const wire::ResponseHeader& header, std::string_view payload,
+                              Result& out) const;
 
   std::string id_;
   std::string sign_key_;
+  std::string version_sign_public_;
   crypto::Session keys_;
 };
 
@@ -95,6 +101,10 @@ struct Bootstrap {
   uint64_t grace_window_ms = 0;
   uint64_t heartbeat_ms = kDefaultHeartbeatMs;
   uint64_t session_ttl_ms = kDefaultSessionTtlMs;
+  std::string lease;
+  std::string lease_sig;
+  std::string grace_grant;
+  std::string grace_grant_sig;
   std::optional<pb::ReleaseOffer> release;  ///< Newest build the version key signed, if any.
 
   void Wipe();
@@ -129,7 +139,8 @@ class FirstAuth {
 class Reissue {
  public:
   static Error Create(const Version& version, std::string key_id, std::string_view key,
-                      int64_t now_ms, Reissue& out);
+                      int64_t now_ms, Reissue& out, std::string device_id = {},
+                      std::optional<wire::Nonce> fixed_nonce = std::nullopt);
   Reissue() = default;
   Reissue(Reissue&&) noexcept = default;
   Reissue& operator=(Reissue&&) noexcept = default;

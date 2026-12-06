@@ -58,42 +58,65 @@ uint64_t Le64(const uint8_t* p) {
 }
 
 HEXLM_TEST(SharedAreaLayoutMatchesGo) {
+  const std::string ipc_key = hexlm::DeriveIpcKey("S-1-5-21-1000", "Hex-5d6e-7f80");
+  HEXLM_REQUIRE(ipc_key.size() == 32);
   uint8_t bytes[hexlm::SharedState::kSize] = {};
-  hexlm::SharedState st(bytes);
+  hexlm::SharedState st(bytes, ipc_key);
   st.Init();
   HEXLM_CHECK(std::string(reinterpret_cast<char*>(bytes), 4) == "HLMS");
-  HEXLM_CHECK(bytes[4] == 1 && bytes[5] == 0);
+  HEXLM_CHECK(bytes[4] == 2 && bytes[5] == 0);
+  HEXLM_CHECK(st.VerifyTag());
 
-  st.SetSession("se-1", std::string(32, '\x11'), std::string(32, '\x22'), 120000, 360000);
-  HEXLM_CHECK(Le64(bytes + 8) == 1);           // Generation.
-  HEXLM_CHECK(bytes[20] == 1);                 // Active.
-  HEXLM_CHECK(Le64(bytes + 40) == 120000);     // Heartbeat.
-  HEXLM_CHECK(Le64(bytes + 48) == 360000);     // TTL.
-  HEXLM_CHECK(bytes[64] == 0x11 && bytes[95] == 0x11);
-  HEXLM_CHECK(bytes[96] == 0x22 && bytes[127] == 0x22);
+  const std::string raw_sk(32, '\x11');
+  const std::string raw_sign(32, '\x22');
+  st.SetSession("se-1", raw_sk, raw_sign, 120000, 360000);
+  HEXLM_CHECK(st.VerifyTag());
+  HEXLM_CHECK(Le64(bytes + 8) == 1);        // Generation.
+  HEXLM_CHECK(bytes[20] == 1);              // Active.
+  HEXLM_CHECK(Le64(bytes + 40) == 120000);  // Heartbeat.
+  HEXLM_CHECK(Le64(bytes + 48) == 360000);  // TTL.
+  HEXLM_CHECK(Le64(bytes + 56) == 0);       // Reserved.
+  // Session keys are XOR-masked with per-session salt, never stored plaintext.
+  HEXLM_CHECK(std::string(reinterpret_cast<char*>(bytes + 64), 32) != raw_sk);
+  HEXLM_CHECK(std::string(reinterpret_cast<char*>(bytes + 96), 32) != raw_sign);
   HEXLM_CHECK(bytes[128] == 4 && bytes[129] == 0);
   HEXLM_CHECK(std::string(reinterpret_cast<char*>(bytes + 130), 4) == "se-1");
   HEXLM_CHECK(st.NextSeq() == 1 && st.NextSeq() == 2);
   HEXLM_CHECK(Le64(bytes + 24) == 2);
   st.SetLastBeatMs(1759132800456);
   HEXLM_CHECK(Le64(bytes + 32) == 1759132800456ULL);
+  HEXLM_CHECK(st.VerifyTag());
 
   const auto session = st.ReadSession();
-  HEXLM_CHECK(session.id == "se-1" && session.session_key == std::string(32, '\x11'));
+  HEXLM_CHECK(session.id == "se-1" && session.session_key == raw_sk &&
+              session.sign_key == raw_sign && session.heartbeat_ms == 120000 &&
+              session.ttl_ms == 360000);
 
-  // Re-initializing a laid-out area keeps it.
+  // Re-initializing a laid-out authenticated area keeps it.
   st.Init();
   HEXLM_CHECK(st.Active() && st.Generation() == 1);
 
   st.EndSession();
+  HEXLM_CHECK(st.VerifyTag());
   HEXLM_CHECK(Le64(bytes + 8) == 2 && bytes[20] == 0);
   bool wiped = true;
-  for (size_t i = 64; i < hexlm::SharedState::kSize; i++) wiped = wiped && bytes[i] == 0;
+  for (size_t i = 64; i < 288; i++) wiped = wiped && bytes[i] == 0;
   HEXLM_CHECK(wiped);
 
-  st.SetSession(std::string(200, 'x'), std::string(32, '\x11'), std::string(32, '\x22'), 0, 0);
-  HEXLM_CHECK(st.ReadSession().id.size() == hexlm::SharedState::kSessionIdMax);
+  // Clamping on read and ID length cap.
+  st.SetSession(std::string(200, 'x'), raw_sk, raw_sign, 50, 999'999'999);
+  const auto clamped = st.ReadSession();
+  HEXLM_CHECK(clamped.id.size() == hexlm::SharedState::kSessionIdMax);
+  HEXLM_CHECK(clamped.heartbeat_ms == hexlm::SharedState::kMinHeartbeatMs);
+  HEXLM_CHECK(clamped.ttl_ms == hexlm::SharedState::kMaxTtlMs);
   HEXLM_CHECK(st.NextSeq() == 1);  // A new session numbers from one again.
+
+  // Flipping any byte breaks VerifyTag and causes Active()/ReadSession() to reset cleanly.
+  bytes[64] ^= 0x01;
+  HEXLM_CHECK(!st.VerifyTag());
+  HEXLM_CHECK(!st.Active());
+  HEXLM_CHECK(st.VerifyTag());  // Cleanly re-initialized after tamper detection.
+  HEXLM_CHECK(st.ReadSession().id.empty());
 }
 
 HEXLM_TEST(ObjectNameAndWireIdMatchGo) {
@@ -124,6 +147,25 @@ HEXLM_TEST(ChainRecordReadsWhatGoWrites) {
   hexlm::ChainRecord decoded_rb;
   HEXLM_REQUIRE(hexlm::DecodeChain(encoded_rb, decoded_rb));
   HEXLM_CHECK(decoded_rb.rolled_back);
+
+  // Wave P1 optional fields round-trip (base64, plus hex interoperability for pending_reissue_nonce).
+  r.grace_grant = "grant-bytes";
+  r.grace_grant_sig = std::string(64, '\x5a');
+  r.pending_reissue_key_id = "rk-pending";
+  r.pending_reissue_nonce = std::string("\x01\x23\x45\x67\x89\xab\xcd\xef\x10\x32\x54\x76\x98\xba\xdc\xfe", 16);
+  hexlm::ChainRecord decoded_p1;
+  HEXLM_REQUIRE(hexlm::DecodeChain(hexlm::EncodeChain(r), decoded_p1));
+  HEXLM_CHECK(decoded_p1.grace_grant == r.grace_grant);
+  HEXLM_CHECK(decoded_p1.grace_grant_sig == r.grace_grant_sig);
+  HEXLM_CHECK(decoded_p1.pending_reissue_key_id == r.pending_reissue_key_id);
+  HEXLM_CHECK(decoded_p1.pending_reissue_nonce == r.pending_reissue_nonce);
+  const std::string hex_nonce_json =
+      R"({"key_id":"rk1","key":"AQID","kind":"account","grace_ms":0,"anchor_ms":1,"local_ms":1,)"
+      R"("offset_ms":0,"pending_reissue_key_id":"rk1",)"
+      R"("pending_reissue_nonce":"0123456789abcdef1032547698badcfe"})";
+  hexlm::ChainRecord decoded_hex;
+  HEXLM_REQUIRE(hexlm::DecodeChain(hex_nonce_json, decoded_hex));
+  HEXLM_CHECK(decoded_hex.pending_reissue_nonce == r.pending_reissue_nonce);
 
   for (const char* bad : {R"({"key":"not base64"})", R"({"grace_ms":-1})", R"({"key_id":3})",
                           R"({"rolled_back":"yes"})", "[]"}) {
@@ -449,9 +491,27 @@ class MockServerTransport final : public hexlm::Transport {
 
   const std::string& version_key() const { return version_key_; }
 
-  void QueueRefusal(uint8_t flag, hexlm::pb::Status status, int64_t srv_time_override = 0) {
+  std::string SignMessage(std::string_view msg) const {
+    uint8_t sig[64] = {};
+    hexlm_monocypher::crypto_ed25519_sign(
+        sig, sign_secret_, reinterpret_cast<const uint8_t*>(msg.data()), msg.size());
+    return std::string(reinterpret_cast<char*>(sig), sizeof sig);
+  }
+
+  std::string SignGraceGrant(const hexlm::pb::GraceGrant& grant) const {
+    const std::string raw = hexlm::pb::Serialize(grant);
+    return SignMessage(std::string(hexlm::crypto::kGracePrefix) + raw);
+  }
+
+  std::string SignLease(const hexlm::pb::EntitlementLease& lease) const {
+    const std::string raw = hexlm::pb::Serialize(lease);
+    return SignMessage(std::string(hexlm::crypto::kLeasePrefix) + raw);
+  }
+
+  void QueueRefusal(uint8_t flag, hexlm::pb::Status status, int64_t srv_time_override = 0,
+                    hexlm::pb::RejectPayload payload = {}, bool sign_reject = true) {
     std::lock_guard<std::mutex> lock(mu_);
-    refusals_[flag].push_back({status, srv_time_override});
+    refusals_[flag].push_back({status, srv_time_override, std::move(payload), sign_reject});
   }
 
   int BeatCount() const {
@@ -461,6 +521,26 @@ class MockServerTransport final : public hexlm::Transport {
   int DailyCount() const {
     std::lock_guard<std::mutex> lock(mu_);
     return dailies_;
+  }
+  int ReissueCount() const {
+    std::lock_guard<std::mutex> lock(mu_);
+    return reissues_;
+  }
+  std::string LastReissueDeviceId() const {
+    std::lock_guard<std::mutex> lock(mu_);
+    return last_reissue_device_id_;
+  }
+  std::vector<std::string> ReissueNonces() const {
+    std::lock_guard<std::mutex> lock(mu_);
+    return reissue_nonces_;
+  }
+  uint32_t LastDogSigVersion() const {
+    std::lock_guard<std::mutex> lock(mu_);
+    return last_dog_sig_version_;
+  }
+  bool LastDogV2Verified() const {
+    std::lock_guard<std::mutex> lock(mu_);
+    return last_dog_v2_verified_;
   }
 
   hexlm::Error Send(std::string_view, std::string_view, std::string_view, std::string_view body,
@@ -472,7 +552,15 @@ class MockServerTransport final : public hexlm::Transport {
     }
     const uint8_t flag = static_cast<uint8_t>(body[5]);
     const std::string_view signed_req = body.substr(0, hexlm::wire::kSignedHeaderSize);
+    uint64_t req_ts = 0;
+    for (int i = 0; i < 8; i++) {
+      req_ts = (req_ts << 8) | static_cast<uint8_t>(body[6 + i]);
+    }
     const std::string_view nonce = body.substr(14, hexlm::wire::kNonceSize);
+    uint64_t req_seq = 0;
+    for (int i = 0; i < 8; i++) {
+      req_seq = (req_seq << 8) | static_cast<uint8_t>(body[30 + i]);
+    }
     const std::string_view payload = body.substr(hexlm::wire::kHeaderSize);
 
     if (flag == hexlm::wire::kFlagPing) {
@@ -486,12 +574,20 @@ class MockServerTransport final : public hexlm::Transport {
     }
 
     std::lock_guard<std::mutex> lock(mu_);
+    if (flag == (hexlm::wire::kFlagBoot | hexlm::wire::kFlagReis)) {
+      reissue_nonces_.emplace_back(nonce);
+      if (fail_reissues.load() > 0) {
+        fail_reissues.fetch_sub(1);
+        return hexlm::Error::Of(hexlm::ErrorCode::kNetwork, "dropped reissue");
+      }
+    }
+
     if (auto it = refusals_.find(flag); it != refusals_.end() && !it->second.empty()) {
       const QueuedRefusal r = it->second.front();
       it->second.pop_front();
       const int64_t t = r.srv_time_ms > 0 ? r.srv_time_ms : CurrentSrvTimeLocked();
       out.status = 200;
-      out.body = BuildResponse(r.status, nonce, t, 0, "", "");
+      out.body = BuildRejectResponseLocked(r.status, nonce, t, r.payload, r.sign_reject);
       return hexlm::Error{};
     }
 
@@ -506,14 +602,56 @@ class MockServerTransport final : public hexlm::Transport {
           !hexlm::crypto::HpkeOpen(x25519_priv_, hexlm::crypto::kInfoBoot, aad, req.identity_cipher,
                                    raw)) {
         out.status = 200;
-        out.body = BuildResponse(hexlm::pb::Status::kVerifyFailed, nonce, CurrentSrvTimeLocked(), 0,
-                                 "", "");
+        out.body = BuildRejectResponseLocked(hexlm::pb::Status::kVerifyFailed, nonce,
+                                             CurrentSrvTimeLocked(), {}, true);
         return hexlm::Error{};
       }
       hexlm::pb::IdentityPlain id;
       id.Decode(reinterpret_cast<const uint8_t*>(raw.data()), raw.size());
+      last_software_id_ = req.software_id;
+      last_version_id_ = req.version_id;
+      if (id.hard_key) {
+        last_dog_id_ = id.hard_key->dog_id;
+        last_dog_sig_version_ = id.hard_key->sig_version;
+        std::string pub;
+        const std::string& hex_pub = id.hard_key->dog_id;
+        if (hex_pub.size() == 64) {
+          pub.reserve(32);
+          auto nib = [](char c) -> int {
+            if (c >= '0' && c <= '9') return c - '0';
+            if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+            if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+            return -1;
+          };
+          for (size_t i = 0; i < 64; i += 2) {
+            pub.push_back(static_cast<char>((nib(hex_pub[i]) << 4) | nib(hex_pub[i + 1])));
+          }
+          const std::string msg = hexlm::crypto::DogSignedMessageV2(
+              req.software_id, req.version_id, id.inner_nonce, id.reply_pub, req_ts);
+          last_dog_v2_verified_ =
+              (id.hard_key->sig_version == 2) &&
+              hexlm::crypto::Ed25519Verify(pub, msg, id.hard_key->dog_sig);
+        } else {
+          last_dog_v2_verified_ = false;
+        }
+      }
       out.status = 200;
       out.body = BuildFirstAuthRespLocked(nonce, id.reply_pub);
+      return hexlm::Error{};
+    }
+
+    if (flag == (hexlm::wire::kFlagBoot | hexlm::wire::kFlagReis)) {
+      hexlm::pb::ReissueReq req;
+      if (!req.Decode(reinterpret_cast<const uint8_t*>(payload.data()), payload.size())) {
+        out.status = 400;
+        return hexlm::Error{};
+      }
+      reissues_++;
+      last_reissue_device_id_ = req.device_id;
+      last_software_id_ = req.software_id;
+      last_version_id_ = req.version_id;
+      out.status = 200;
+      out.body = BuildReissueRespLocked(nonce);
       return hexlm::Error{};
     }
 
@@ -521,6 +659,17 @@ class MockServerTransport final : public hexlm::Transport {
       beats_++;
       hexlm::pb::HeartbeatResp resp;
       resp.hint_flag = 0;
+      if (heartbeat_refresh_grace.load() && !last_dog_id_.empty()) {
+        hexlm::pb::GraceGrant grant;
+        grant.software_id = last_software_id_;
+        grant.version_id = last_version_id_;
+        grant.chain_id = "ch-mock";
+        grant.dog_id = last_dog_id_;
+        grant.anchor_ms = static_cast<uint64_t>(CurrentSrvTimeLocked());
+        grant.grace_window_ms = grace_ms.load();
+        resp.grace_grant = hexlm::pb::Serialize(grant);
+        resp.grace_grant_sig = SignGraceGrant(grant);
+      }
       const std::string resp_payload = hexlm::pb::Serialize(resp);
       const int64_t t = CurrentSrvTimeLocked();
       const std::string hdr = BuildSignedRespHeader(hexlm::pb::Status::kSuccess, nonce, t, 0);
@@ -534,7 +683,39 @@ class MockServerTransport final : public hexlm::Transport {
     if (flag == 0) {
       dailies_++;
       resp_seq_++;
+      hexlm::pb::DailyReq dreq;
+      hexlm::pb::DailyPlain dplain;
+      if (dreq.Decode(reinterpret_cast<const uint8_t*>(payload.data()), payload.size())) {
+        std::string plain_req;
+        if (hexlm::crypto::AesGcmOpen(c2s_key_, hexlm::crypto::SequenceIv(c2s_iv_, req_seq),
+                                      signed_req, dreq.cipher, plain_req)) {
+          dplain.Decode(reinterpret_cast<const uint8_t*>(plain_req.data()), plain_req.size());
+        }
+      }
       hexlm::pb::DailyResult res;
+      if (dplain.action == hexlm::pb::Action::kAttest) {
+        const int64_t t = CurrentSrvTimeLocked();
+        hexlm::pb::EntitlementLease lease;
+        lease.software_id = last_software_id_;
+        lease.version_id = last_version_id_;
+        lease.end_user_id = "eu-mock";
+        lease.session_id = last_session_id_;
+        lease.host_nonce =
+            tamper_attest_nonce.load()
+                ? std::string("wrong-nonce")
+                : (dplain.attest ? dplain.attest->host_nonce : std::string());
+        lease.issued_at_ms = static_cast<uint64_t>(t);
+        lease.expires_at_ms =
+            expire_attest_lease.load() ? static_cast<uint64_t>(t - 1'000)
+                                       : static_cast<uint64_t>(t + 60'000);
+        lease.rights = hexlm::pb::RightsSnapshot{};
+        lease.rights->feat_codes = {"pro"};
+        hexlm::pb::AttestResp att;
+        att.lease = hexlm::pb::Serialize(lease);
+        att.lease_sig = SignLease(lease);
+        if (tamper_attest_sig.load() && !att.lease_sig.empty()) att.lease_sig[0] ^= 0x01;
+        res.attest = std::move(att);
+      }
       const std::string plain = hexlm::pb::Serialize(res);
       const int64_t t = CurrentSrvTimeLocked();
       const std::string hdr =
@@ -558,15 +739,24 @@ class MockServerTransport final : public hexlm::Transport {
 
   std::atomic<bool> fail_beats{false};
   std::atomic<bool> hang_beats{false};
+  std::atomic<int> fail_reissues{0};
   std::atomic<uint64_t> heartbeat_ms{60'000};
   std::atomic<uint64_t> session_ttl_ms{180'000};
   std::atomic<uint64_t> grace_ms{0};
   std::atomic<int64_t> fixed_srv_time_ms{0};
+  std::atomic<bool> emit_lease{false};
+  std::atomic<bool> emit_grace_grant{false};
+  std::atomic<bool> heartbeat_refresh_grace{false};
+  std::atomic<bool> tamper_attest_sig{false};
+  std::atomic<bool> tamper_attest_nonce{false};
+  std::atomic<bool> expire_attest_lease{false};
 
  private:
   struct QueuedRefusal {
     hexlm::pb::Status status;
     int64_t srv_time_ms;
+    hexlm::pb::RejectPayload payload;
+    bool sign_reject = true;
   };
 
   int64_t CurrentSrvTimeLocked() const {
@@ -605,20 +795,42 @@ class MockServerTransport final : public hexlm::Transport {
     return frame;
   }
 
-  std::string BuildFirstAuthRespLocked(std::string_view nonce, const std::string& reply_pub) {
+  std::string BuildRejectResponseLocked(hexlm::pb::Status status, std::string_view nonce,
+                                        int64_t srv_time_ms, const hexlm::pb::RejectPayload& rej,
+                                        bool sign_reject) const {
+    const std::string signed_hdr = BuildSignedRespHeader(status, nonce, srv_time_ms, 0);
+    hexlm::pb::RejectPayload copy = rej;
+    copy.sig.clear();
+    std::string payload = hexlm::pb::Serialize(copy);
+    if (sign_reject) {
+      const std::string sig =
+          SignMessage(std::string(hexlm::crypto::kRejectPrefix) + signed_hdr + payload);
+      hexlm::pb::Writer w;
+      w.Bytes(hexlm::crypto::kRejectSigField, sig);
+      payload += w.Data();
+    }
+    return BuildResponse(status, nonce, srv_time_ms, 0, "", payload);
+  }
+
+  std::string BuildEnvelopePlainLocked(int64_t t) {
     std::string session_key(32, '\0'), sign_key(32, '\0'), reissue_key(32, '\0');
     hexlm::crypto::RandomBytes(session_key.data(), session_key.size());
     hexlm::crypto::RandomBytes(sign_key.data(), sign_key.size());
     hexlm::crypto::RandomBytes(reissue_key.data(), reissue_key.size());
+    hexlm::crypto::Derive(session_key, hexlm::crypto::kLabelKeyC2S, hexlm::crypto::kAeadKeySize,
+                          c2s_key_);
+    hexlm::crypto::Derive(session_key, hexlm::crypto::kLabelIvC2S, hexlm::crypto::kIvSize, c2s_iv_);
     hexlm::crypto::Derive(session_key, hexlm::crypto::kLabelKeyS2C, hexlm::crypto::kAeadKeySize,
                           s2c_key_);
     hexlm::crypto::Derive(session_key, hexlm::crypto::kLabelIvS2C, hexlm::crypto::kIvSize, s2c_iv_);
     hexlm::crypto::Derive(session_key, hexlm::crypto::kLabelRespMac, hexlm::crypto::kMacSize,
                           resp_mac_key_);
     resp_seq_ = 0;
+    last_session_id_ = "se-" + Hex(session_key.substr(0, 6));
+    last_reissue_key_ = reissue_key;
 
     hexlm::pb::KeyEnvelopePlain env;
-    env.session_id = "se-" + Hex(session_key.substr(0, 6));
+    env.session_id = last_session_id_;
     env.session_key = session_key;
     env.sign_key = sign_key;
     env.new_reissue_key_id = "rk-" + Hex(reissue_key.substr(0, 6));
@@ -626,27 +838,63 @@ class MockServerTransport final : public hexlm::Transport {
     env.grace_window_ms = grace_ms.load();
     env.heartbeat_interval_ms = heartbeat_ms.load();
     env.session_ttl_ms = session_ttl_ms.load();
-    const std::string env_plain = hexlm::pb::Serialize(env);
+    if (emit_lease.load()) {
+      hexlm::pb::EntitlementLease lease;
+      lease.software_id = last_software_id_;
+      lease.version_id = last_version_id_;
+      lease.end_user_id = "eu-mock";
+      lease.session_id = last_session_id_;
+      lease.issued_at_ms = static_cast<uint64_t>(t);
+      lease.expires_at_ms = static_cast<uint64_t>(t + 60'000);
+      env.lease = hexlm::pb::Serialize(lease);
+      env.lease_sig = SignLease(lease);
+    }
+    if (emit_grace_grant.load() && grace_ms.load() > 0 && !last_dog_id_.empty()) {
+      hexlm::pb::GraceGrant grant;
+      grant.software_id = last_software_id_;
+      grant.version_id = last_version_id_;
+      grant.chain_id = "ch-mock";
+      grant.dog_id = last_dog_id_;
+      grant.anchor_ms = static_cast<uint64_t>(t);
+      grant.grace_window_ms = grace_ms.load();
+      env.grace_grant = hexlm::pb::Serialize(grant);
+      env.grace_grant_sig = SignGraceGrant(grant);
+    }
+    return hexlm::pb::Serialize(env);
+  }
 
+  std::string SignBootRespLocked(std::string_view nonce, int64_t t, const std::string& sealed_env) {
+    const std::string signed_hdr = BuildSignedRespHeader(hexlm::pb::Status::kSuccess, nonce, t, 0);
+    hexlm::pb::FirstAuthResp resp;
+    resp.key_envelope = sealed_env;
+    const std::string rest = hexlm::pb::Serialize(resp);
+    const std::string sig = SignMessage(signed_hdr + rest);
+    hexlm::pb::Writer sig_writer;
+    sig_writer.Bytes(hexlm::crypto::kSigField, sig);
+    return BuildResponse(hexlm::pb::Status::kSuccess, nonce, t, 0, "", sig_writer.Data() + rest);
+  }
+
+  std::string BuildFirstAuthRespLocked(std::string_view nonce, const std::string& reply_pub) {
     const int64_t t = CurrentSrvTimeLocked();
+    const std::string env_plain = BuildEnvelopePlainLocked(t);
     const std::string signed_hdr = BuildSignedRespHeader(hexlm::pb::Status::kSuccess, nonce, t, 0);
     std::string sealed_env;
     hexlm::crypto::HpkeSeal(reply_pub, hexlm::crypto::kInfoEnvelope, signed_hdr, env_plain,
                             sealed_env);
+    return SignBootRespLocked(nonce, t, sealed_env);
+  }
 
-    hexlm::pb::FirstAuthResp resp;
-    resp.key_envelope = std::move(sealed_env);
-    const std::string rest = hexlm::pb::Serialize(resp);
-
-    std::string to_sign = signed_hdr + rest;
-    uint8_t sig[64] = {};
-    hexlm_monocypher::crypto_ed25519_sign(sig, sign_secret_,
-                                          reinterpret_cast<const uint8_t*>(to_sign.data()),
-                                          to_sign.size());
-    hexlm::pb::Writer sig_writer;
-    sig_writer.Bytes(hexlm::crypto::kSigField,
-                     std::string(reinterpret_cast<const char*>(sig), sizeof sig));
-    return BuildResponse(hexlm::pb::Status::kSuccess, nonce, t, 0, "", sig_writer.Data() + rest);
+  std::string BuildReissueRespLocked(std::string_view nonce) {
+    const std::string old_key = last_reissue_key_;
+    const int64_t t = CurrentSrvTimeLocked();
+    const std::string env_plain = BuildEnvelopePlainLocked(t);
+    const std::string signed_hdr = BuildSignedRespHeader(hexlm::pb::Status::kSuccess, nonce, t, 0);
+    std::string key_resp, sealed_env;
+    hexlm::crypto::Derive(old_key, hexlm::crypto::kLabelReissueResp, hexlm::crypto::kAeadKeySize,
+                          key_resp);
+    const std::string zero_iv(hexlm::crypto::kIvSize, '\0');
+    hexlm::crypto::AesGcmSeal(key_resp, zero_iv, signed_hdr, env_plain, sealed_env);
+    return SignBootRespLocked(nonce, t, sealed_env);
   }
 
   uint8_t sign_secret_[64] = {};
@@ -655,12 +903,24 @@ class MockServerTransport final : public hexlm::Transport {
   std::string version_key_;
 
   mutable std::mutex mu_;
+  std::string c2s_key_;
+  std::string c2s_iv_;
   std::string s2c_key_;
   std::string s2c_iv_;
   std::string resp_mac_key_;
+  std::string last_software_id_;
+  std::string last_version_id_;
+  std::string last_session_id_;
+  std::string last_reissue_key_;
+  std::string last_reissue_device_id_;
+  std::string last_dog_id_;
+  uint32_t last_dog_sig_version_ = 0;
+  bool last_dog_v2_verified_ = false;
+  std::vector<std::string> reissue_nonces_;
   uint64_t resp_seq_ = 0;
   int beats_ = 0;
   int dailies_ = 0;
+  int reissues_ = 0;
   std::map<uint8_t, std::deque<QueuedRefusal>> refusals_;
 };
 
@@ -829,8 +1089,8 @@ HEXLM_TEST(UnauthenticatedClockSkewDoesNotMutateVerifiedAnchorAndSavePreservesEx
   }
 
   const int64_t forged_srv_time = hexlm::LocalMs() + 86'400'000;
-  srv->QueueRefusal(0, hexlm::pb::Status::kClockSkew, forged_srv_time);
-  srv->QueueRefusal(0, hexlm::pb::Status::kClockSkew, forged_srv_time);
+  srv->QueueRefusal(0, hexlm::pb::Status::kClockSkew, forged_srv_time, {}, false);
+  srv->QueueRefusal(0, hexlm::pb::Status::kClockSkew, forged_srv_time, {}, false);
   {
     hexlm::pb::DailyPlain plain;
     plain.action = hexlm::pb::Action::kVarFetch;
@@ -896,13 +1156,14 @@ HEXLM_TEST(NextFailsClosedWhenAdoptedSessionPastTtl) {
   HEXLM_REQUIRE(c1->SignInAccount("ttl-next", "secret", {}, 5'000).ok());
   HEXLM_REQUIRE(WaitForDailyCount(*srv, 1, std::chrono::seconds(2)));
 
-  // Backdate the shared last-beat timestamp beyond session_ttl_ms before a second instance adopts.
+  // Backdate the shared last-beat timestamp beyond the clamped 1000ms session_ttl_ms before a
+  // second instance adopts through Next().
   hexlm::SharedArea area;
   HEXLM_REQUIRE(area.Open(line).ok());
   {
     hexlm::AreaLock lock;
     HEXLM_REQUIRE(area.Lock(hexlm::Ctx::WithTimeout(2'000), lock).ok());
-    area.state().SetLastBeatMs(hexlm::LocalMs() - 1'000);
+    area.state().SetLastBeatMs(hexlm::LocalMs() - 2'500);
   }
 
   std::mutex end_mu;
@@ -920,7 +1181,6 @@ HEXLM_TEST(NextFailsClosedWhenAdoptedSessionPastTtl) {
   const int dailies_before = srv->DailyCount();
   std::unique_ptr<hexlm::Client> c2;
   HEXLM_REQUIRE(hexlm::Client::Create(std::move(cfg2), c2).ok());
-  HEXLM_REQUIRE(c2->Resume(5'000).ok());
 
   hexlm::pb::DailyPlain plain;
   plain.action = hexlm::pb::Action::kVarFetch;
@@ -1088,6 +1348,15 @@ HEXLM_TEST(DefaultDirUsesKnownFolderInsteadOfLocalAppDataEnv) {
 HEXLM_TEST(RejectPayloadValidatesAgreementAndRedirectUrls) {
   class RejectUrlTransport final : public hexlm::Transport {
    public:
+    RejectUrlTransport() {
+      uint8_t seed[32] = {11, 12, 13};
+      hexlm_monocypher::crypto_ed25519_key_pair(sign_secret_, sign_pub_, seed);
+    }
+
+    std::string sign_public() const {
+      return std::string(reinterpret_cast<const char*>(sign_pub_), sizeof sign_pub_);
+    }
+
     hexlm::pb::Status status = hexlm::pb::Status::kHumanCheckFailed;
     hexlm::pb::RejectPayload reject;
 
@@ -1104,17 +1373,33 @@ HEXLM_TEST(RejectPayloadValidatesAgreementAndRedirectUrls) {
       if (body.size() >= 30) {
         frame.replace(6, hexlm::wire::kNonceSize, body.substr(14, hexlm::wire::kNonceSize));
       }
-      frame += hexlm::pb::Serialize(reject);
+      hexlm::pb::RejectPayload copy = reject;
+      copy.sig.clear();
+      std::string payload = hexlm::pb::Serialize(copy);
+      const std::string signed_hdr = frame.substr(0, hexlm::wire::kSignedHeaderSize);
+      const std::string to_sign =
+          std::string(hexlm::crypto::kRejectPrefix) + signed_hdr + payload;
+      uint8_t sig[64] = {};
+      hexlm_monocypher::crypto_ed25519_sign(
+          sig, sign_secret_, reinterpret_cast<const uint8_t*>(to_sign.data()), to_sign.size());
+      hexlm::pb::Writer w;
+      w.Bytes(hexlm::crypto::kRejectSigField,
+              std::string(reinterpret_cast<const char*>(sig), sizeof sig));
+      frame += payload + w.Data();
       out.status = 200;
       out.body = std::move(frame);
       return hexlm::Error{};
     }
+
+   private:
+    uint8_t sign_secret_[64] = {};
+    uint8_t sign_pub_[32] = {};
   };
 
   auto transport = std::make_shared<RejectUrlTransport>();
   uint8_t x25519_priv[32] = {5}, x25519_pub[32] = {};
   hexlm_monocypher::crypto_x25519_public_key(x25519_pub, x25519_priv);
-  std::string raw_key(32, '\x33');
+  std::string raw_key = transport->sign_public();
   raw_key.append(reinterpret_cast<char*>(x25519_pub), 32);
 
   DirGuard dir{TempDir()};
@@ -1178,5 +1463,457 @@ HEXLM_TEST(RejectPayloadValidatesAgreementAndRedirectUrls) {
                 hexlm::ErrorCode::kBadResponse);
     HEXLM_CHECK(!shown);
   }
+  HEXLM_CHECK(client->Close().ok());
+}
+
+HEXLM_TEST(IsolateSessionPreventsCrossClientSharedMemory) {
+  DirGuard dir{TempDir()};
+  auto srv = std::make_shared<MockServerTransport>();
+  auto store1 = std::make_shared<MemStore>();
+  auto store2 = std::make_shared<MemStore>();
+  const std::string line = RandomLineId();
+
+  hexlm::Config cfg1;
+  cfg1.server_url = "http://127.0.0.1:1";
+  cfg1.software_id = line;
+  cfg1.version_id = "vr-ATvK-TH4U";
+  cfg1.version_key = srv->version_key();
+  cfg1.store_dir = dir.path;
+  cfg1.store = store1;
+  cfg1.transport = srv;
+  cfg1.start_jitter_ms = -1;
+  cfg1.isolate_session = true;
+
+  hexlm::Config cfg2 = cfg1;
+  cfg2.store = store2;
+
+  std::unique_ptr<hexlm::Client> c1, c2;
+  HEXLM_REQUIRE(hexlm::Client::Create(std::move(cfg1), c1).ok());
+  HEXLM_REQUIRE(hexlm::Client::Create(std::move(cfg2), c2).ok());
+  HEXLM_REQUIRE(c1->SignInAccount("iso-user", "secret", {}, 5'000).ok());
+
+  // c2 has isolate_session=true and an empty store: it must not see c1's session.
+  HEXLM_CHECK(c2->Resume(2'000).code == hexlm::ErrorCode::kSignInRequired);
+  HEXLM_CHECK(c2->Close().ok());
+  HEXLM_CHECK(c1->Close().ok());
+}
+
+HEXLM_TEST(ResumeVerifiesAdoptedSessionOnline) {
+  DirGuard dir{TempDir()};
+  auto srv = std::make_shared<MockServerTransport>();
+  auto store = std::make_shared<MemStore>();
+  const std::string line = RandomLineId();
+
+  hexlm::Config cfg;
+  cfg.server_url = "http://127.0.0.1:1";
+  cfg.software_id = line;
+  cfg.version_id = "vr-ATvK-TH4U";
+  cfg.version_key = srv->version_key();
+  cfg.store_dir = dir.path;
+  cfg.store = store;
+  cfg.transport = srv;
+  cfg.start_jitter_ms = -1;
+
+  std::unique_ptr<hexlm::Client> c1, c2, c3;
+  HEXLM_REQUIRE(hexlm::Client::Create(cfg, c1).ok());
+  HEXLM_REQUIRE(c1->SignInAccount("adopt-user", "secret", {}, 5'000).ok());
+
+  // 1. Live heartbeat succeeds -> Resume() adopts the shared session and proves it online.
+  const int beats_before = srv->BeatCount();
+  HEXLM_REQUIRE(hexlm::Client::Create(cfg, c2).ok());
+  HEXLM_REQUIRE(c2->Resume(5'000).ok());
+  HEXLM_CHECK(srv->BeatCount() > beats_before);
+  HEXLM_CHECK(srv->ReissueCount() == 0);
+
+  // 2. Network down -> Resume() must fail closed rather than returning OK offline.
+  srv->fail_beats.store(true);
+  HEXLM_REQUIRE(hexlm::Client::Create(cfg, c3).ok());
+  HEXLM_CHECK(c3->Resume(5'000).code == hexlm::ErrorCode::kNetwork);
+  srv->fail_beats.store(false);
+
+  // 3. Server rejects adopted heartbeat (e.g. forged/expired session) -> falls through to Reissue.
+  srv->QueueRefusal(hexlm::wire::kFlagPing, hexlm::pb::Status::kSessionExpired);
+  HEXLM_REQUIRE(c3->Resume(5'000).ok());
+  HEXLM_CHECK(srv->ReissueCount() == 1);
+
+  HEXLM_CHECK(c3->Close().ok());
+  HEXLM_CHECK(c2->Close().ok());
+  HEXLM_CHECK(c1->Close().ok());
+}
+
+HEXLM_TEST(AttestAndCachedLeaseVerification) {
+  DirGuard dir{TempDir()};
+  auto srv = std::make_shared<MockServerTransport>();
+  srv->emit_lease.store(true);
+  auto store = std::make_shared<MemStore>();
+
+  hexlm::Config cfg;
+  cfg.server_url = "http://127.0.0.1:1";
+  cfg.software_id = RandomLineId();
+  cfg.version_id = "vr-ATvK-TH4U";
+  cfg.version_key = srv->version_key();
+  cfg.store_dir = dir.path;
+  cfg.store = store;
+  cfg.transport = srv;
+  cfg.start_jitter_ms = -1;
+
+  std::unique_ptr<hexlm::Client> client;
+  HEXLM_REQUIRE(hexlm::Client::Create(std::move(cfg), client).ok());
+  HEXLM_REQUIRE(client->SignInAccount("lease-user", "secret", {}, 5'000).ok());
+
+  // Bootstrap lease cached on Client.
+  const auto cached = client->Lease();
+  HEXLM_REQUIRE(cached.has_value());
+  HEXLM_CHECK(!cached->lease.empty() && cached->lease_sig.size() == 64);
+
+  // Live Attest binds host_nonce and verifies Ed25519 signature + expiry.
+  hexlm::AttestResult att;
+  const std::string nonce = "host-nonce-1234";
+  HEXLM_REQUIRE(client->Attest(nonce, att, 5'000).ok());
+  HEXLM_CHECK(att.parsed.host_nonce == nonce);
+  HEXLM_CHECK(att.parsed.rights && att.parsed.rights->feat_codes.size() == 1 &&
+              att.parsed.rights->feat_codes[0] == "pro");
+
+  // Tampered signature, wrong nonce, and expired lease all fail closed with kBadResponse.
+  srv->tamper_attest_sig.store(true);
+  HEXLM_CHECK(client->Attest(nonce, att, 5'000).code == hexlm::ErrorCode::kBadResponse);
+  srv->tamper_attest_sig.store(false);
+
+  srv->tamper_attest_nonce.store(true);
+  HEXLM_CHECK(client->Attest(nonce, att, 5'000).code == hexlm::ErrorCode::kBadResponse);
+  srv->tamper_attest_nonce.store(false);
+
+  srv->expire_attest_lease.store(true);
+  HEXLM_CHECK(client->Attest(nonce, att, 5'000).code == hexlm::ErrorCode::kBadResponse);
+  srv->expire_attest_lease.store(false);
+
+  HEXLM_CHECK(client->Close().ok());
+}
+
+HEXLM_TEST(OfflineVerifiesSignedGraceGrantAndRejectsTampering) {
+  DirGuard dir{TempDir()};
+  auto srv = std::make_shared<MockServerTransport>();
+  srv->grace_ms.store(3'600'000);
+  srv->emit_grace_grant.store(true);
+  auto store = std::make_shared<MemStore>();
+  std::shared_ptr<hexlm::Dog> dog;
+  HEXLM_REQUIRE(hexlm::NewSoftDog("ed25519", "", dog).ok());
+
+  hexlm::Config cfg;
+  cfg.server_url = "http://127.0.0.1:1";
+  cfg.software_id = RandomLineId();
+  cfg.version_id = "vr-ATvK-TH4U";
+  cfg.version_key = srv->version_key();
+  cfg.store_dir = dir.path;
+  cfg.store = store;
+  cfg.dog = dog;
+  cfg.transport = srv;
+  cfg.start_jitter_ms = -1;
+
+  std::unique_ptr<hexlm::Client> client;
+  HEXLM_REQUIRE(hexlm::Client::Create(cfg, client).ok());
+  HEXLM_REQUIRE(client->SignInDog({}, 5'000).ok());
+
+  const auto initial = store->ReadRecord();
+  HEXLM_REQUIRE(initial.has_value());
+  HEXLM_REQUIRE(!initial->grace_grant.empty() && initial->grace_grant_sig.size() == 64);
+
+  // Valid signed GraceGrant allows offline grace.
+  hexlm::Grace grace;
+  HEXLM_REQUIRE(client->Offline(grace, 2'000).ok());
+  HEXLM_CHECK(grace.allowed && !grace.rolled_back);
+  const int64_t signed_until = grace.until_ms;
+
+  // Tampering untrusted JSON grace_ms/anchor_ms cannot extend the signed GraceGrant window.
+  {
+    auto rec = store->ReadRecord();
+    HEXLM_REQUIRE(rec.has_value());
+    rec->grace_ms = 86'400'000ULL * 365;
+    rec->anchor_ms += 86'400'000;
+    store->WriteRecord(*rec);
+  }
+  HEXLM_REQUIRE(client->Offline(grace, 2'000).ok());
+  HEXLM_CHECK(grace.allowed && grace.until_ms == signed_until);
+
+  // Corrupting grace_grant_sig fails closed (allowed == false).
+  {
+    auto rec = store->ReadRecord();
+    HEXLM_REQUIRE(rec.has_value());
+    rec->grace_grant_sig[0] ^= 0x01;
+    store->WriteRecord(*rec);
+  }
+  HEXLM_REQUIRE(client->Offline(grace, 2'000).ok());
+  HEXLM_CHECK(!grace.allowed);
+
+  // A GraceGrant signed for another dog_id fails closed.
+  {
+    auto rec = store->ReadRecord();
+    HEXLM_REQUIRE(rec.has_value());
+    hexlm::pb::GraceGrant wrong_dog;
+    HEXLM_REQUIRE(hexlm::pb::Parse(wrong_dog, rec->grace_grant));
+    wrong_dog.dog_id = std::string(64, 'a');
+    rec->grace_grant = hexlm::pb::Serialize(wrong_dog);
+    rec->grace_grant_sig = srv->SignGraceGrant(wrong_dog);
+    store->WriteRecord(*rec);
+  }
+  HEXLM_REQUIRE(client->Offline(grace, 2'000).ok());
+  HEXLM_CHECK(!grace.allowed);
+
+  // HeartbeatResp carrying a refreshed signed GraceGrant updates the stored grant.
+  srv->heartbeat_refresh_grace.store(true);
+  const int64_t refreshed_time = hexlm::LocalMs() + 120'000;
+  srv->fixed_srv_time_ms.store(refreshed_time);
+  std::unique_ptr<hexlm::Client> adopter;
+  HEXLM_REQUIRE(hexlm::Client::Create(cfg, adopter).ok());
+  HEXLM_REQUIRE(adopter->Resume(5'000).ok());
+  {
+    const auto updated = store->ReadRecord();
+    HEXLM_REQUIRE(updated.has_value());
+    hexlm::pb::GraceGrant parsed;
+    HEXLM_REQUIRE(hexlm::pb::Parse(parsed, updated->grace_grant));
+    HEXLM_CHECK(static_cast<int64_t>(parsed.anchor_ms) == refreshed_time);
+    HEXLM_CHECK(hexlm::crypto::VerifyGraceGrant(
+        [&] {
+          hexlm::crypto::VersionKey vk;
+          hexlm::crypto::ParsePublicKey(srv->version_key(), vk);
+          return vk.sign_public;
+        }(),
+        updated->grace_grant, updated->grace_grant_sig));
+  }
+  HEXLM_CHECK(adopter->Close().ok());
+  HEXLM_CHECK(client->Close().ok());
+}
+
+HEXLM_TEST(HttpsByDefaultAndPinModeValidation) {
+  DirGuard dir{TempDir()};
+  auto srv = std::make_shared<MockServerTransport>();
+
+  auto make_cfg = [&](const std::string& url) {
+    hexlm::Config cfg;
+    cfg.server_url = url;
+    cfg.software_id = RandomLineId();
+    cfg.version_id = "vr-ATvK-TH4U";
+    cfg.version_key = srv->version_key();
+    cfg.store_dir = dir.path;
+    cfg.transport = srv;
+    cfg.start_jitter_ms = -1;
+    return cfg;
+  };
+
+  // Non-loopback plain http:// is refused by default.
+  std::unique_ptr<hexlm::Client> client;
+  HEXLM_CHECK(hexlm::Client::Create(make_cfg("http://lm.example.com"), client).code ==
+              hexlm::ErrorCode::kInvalidArgument);
+
+  // Explicit allow_insecure_http permits non-loopback http://.
+  {
+    hexlm::Config cfg = make_cfg("http://lm.example.com");
+    cfg.allow_insecure_http = true;
+    HEXLM_REQUIRE(hexlm::Client::Create(std::move(cfg), client).ok());
+    HEXLM_CHECK(client->Close().ok());
+  }
+
+  // Loopback http:// hosts are always allowed.
+  for (const char* ok_url : {"http://127.0.0.1:8080", "http://localhost:8080", "http://[::1]:8080",
+                             "https://lm.example.com"}) {
+    HEXLM_REQUIRE(hexlm::Client::Create(make_cfg(ok_url), client).ok());
+    HEXLM_CHECK(client->Close().ok());
+  }
+
+  // Invalid pin_mode is rejected.
+  {
+    hexlm::Config cfg = make_cfg("https://lm.example.com");
+    cfg.pin_mode = "bogus";
+    HEXLM_CHECK(hexlm::Client::Create(std::move(cfg), client).code ==
+                hexlm::ErrorCode::kInvalidArgument);
+  }
+}
+
+HEXLM_TEST(UnauthenticatedDestructiveRejectionsAreRefused) {
+  DirGuard dir{TempDir()};
+  auto srv = std::make_shared<MockServerTransport>();
+  auto store = std::make_shared<MemStore>();
+  const std::string line = RandomLineId();
+
+  std::atomic<int> ended_count{0};
+  hexlm::Config cfg;
+  cfg.server_url = "http://127.0.0.1:1";
+  cfg.software_id = line;
+  cfg.version_id = "vr-ATvK-TH4U";
+  cfg.version_key = srv->version_key();
+  cfg.store_dir = dir.path;
+  cfg.store = store;
+  cfg.transport = srv;
+  cfg.start_jitter_ms = -1;
+  cfg.on_session_end = [&](const hexlm::SessionEnd&) { ended_count.fetch_add(1); };
+
+  std::unique_ptr<hexlm::Client> client;
+  HEXLM_REQUIRE(hexlm::Client::Create(cfg, client).ok());
+  HEXLM_REQUIRE(client->SignInAccount("auth-rej", "secret", {}, 5'000).ok());
+
+  // 1. Unsigned forged status 29 (SESSION_KICKED) on Daily must NOT end session.
+  srv->QueueRefusal(0, hexlm::pb::Status::kSessionKicked, 0, {}, false);
+  {
+    hexlm::pb::DailyPlain plain;
+    plain.action = hexlm::pb::Action::kVarFetch;
+    plain.var_fetch = hexlm::pb::VarFetchReq{};
+    hexlm::pb::DailyResult out;
+    HEXLM_CHECK(client->Do(std::move(plain), out, 2'000).code == hexlm::ErrorCode::kBadResponse);
+    HEXLM_CHECK(ended_count.load() == 0);
+  }
+
+  // 2. Signed status 29 DOES end the session.
+  srv->QueueRefusal(0, hexlm::pb::Status::kSessionKicked, 0, {}, true);
+  {
+    hexlm::pb::DailyPlain plain;
+    plain.action = hexlm::pb::Action::kVarFetch;
+    plain.var_fetch = hexlm::pb::VarFetchReq{};
+    hexlm::pb::DailyResult out;
+    const hexlm::Error err = client->Do(std::move(plain), out, 2'000);
+    HEXLM_CHECK(err.code == hexlm::ErrorCode::kRefused &&
+                err.status == hexlm::pb::Status::kSessionKicked);
+    HEXLM_CHECK(ended_count.load() == 1);
+  }
+
+  // 3. Unsigned forged status 23 (REISSUE_KEY_INVALID) must NOT delete chain.bin.
+  HEXLM_REQUIRE(store->ReadRecord().has_value());
+  srv->QueueRefusal(hexlm::wire::kFlagBoot | hexlm::wire::kFlagReis,
+                    hexlm::pb::Status::kReissueKeyInvalid, 0, {}, false);
+  HEXLM_CHECK(client->Resume(2'000).code == hexlm::ErrorCode::kBadResponse);
+  HEXLM_CHECK(store->ReadRecord().has_value());
+
+  // 4. Signed status 23 DOES delete chain.bin and returns kSignInRequired.
+  srv->QueueRefusal(hexlm::wire::kFlagBoot | hexlm::wire::kFlagReis,
+                    hexlm::pb::Status::kReissueKeyInvalid, 0, {}, true);
+  HEXLM_CHECK(client->Resume(2'000).code == hexlm::ErrorCode::kSignInRequired);
+  HEXLM_CHECK(!store->ReadRecord().has_value());
+
+  // 5. Unsigned forged status 27 (AUTH_PENDING) must NOT invoke OAuth show().
+  hexlm::pb::RejectPayload oauth_rej;
+  oauth_rej.issuer = hexlm::kProviderWechat;
+  oauth_rej.app_id = "app-1";
+  oauth_rej.auth_ticket = "t-forged";
+  oauth_rej.state = "s-forged";
+  oauth_rej.redirect_uri = "https://lm.example.com/cb";
+  srv->QueueRefusal(hexlm::wire::kFlagBoot, hexlm::pb::Status::kAuthPending, 0, oauth_rej, false);
+  bool shown = false;
+  hexlm::OAuthHandlers h;
+  h.show = [&](const hexlm::OAuthPrompt&) { shown = true; };
+  HEXLM_CHECK(client->SignInOAuth(hexlm::kProviderWechat, h, {}, 2'000).code ==
+              hexlm::ErrorCode::kBadResponse);
+  HEXLM_CHECK(!shown);
+
+  // 6. allow_unauthenticated_rejects=true permits legacy unsigned status 23 to clear chain.
+  {
+    hexlm::Config legacy_cfg = cfg;
+    legacy_cfg.allow_unauthenticated_rejects = true;
+    legacy_cfg.isolate_session = true;
+    auto legacy_store = std::make_shared<MemStore>();
+    legacy_cfg.store = legacy_store;
+    std::unique_ptr<hexlm::Client> legacy;
+    HEXLM_REQUIRE(hexlm::Client::Create(std::move(legacy_cfg), legacy).ok());
+    HEXLM_REQUIRE(legacy->SignInAccount("legacy-rej", "secret", {}, 5'000).ok());
+    HEXLM_REQUIRE(legacy->Close().ok());
+
+    hexlm::Config legacy_cfg2 = cfg;
+    legacy_cfg2.allow_unauthenticated_rejects = true;
+    legacy_cfg2.isolate_session = true;
+    legacy_cfg2.store = legacy_store;
+    std::unique_ptr<hexlm::Client> legacy2;
+    HEXLM_REQUIRE(hexlm::Client::Create(std::move(legacy_cfg2), legacy2).ok());
+    srv->QueueRefusal(hexlm::wire::kFlagBoot | hexlm::wire::kFlagReis,
+                      hexlm::pb::Status::kReissueKeyInvalid, 0, {}, false);
+    HEXLM_CHECK(legacy2->Resume(2'000).code == hexlm::ErrorCode::kSignInRequired);
+    HEXLM_CHECK(!legacy_store->ReadRecord().has_value());
+    HEXLM_CHECK(legacy2->Close().ok());
+  }
+
+  HEXLM_CHECK(client->Close().ok());
+}
+
+HEXLM_TEST(ReissuePersistsPendingNonceAndSendsDeviceId) {
+  DirGuard dir{TempDir()};
+  auto srv = std::make_shared<MockServerTransport>();
+  auto store = std::make_shared<MemStore>();
+  const std::string line = RandomLineId();
+
+  hexlm::Config cfg;
+  cfg.server_url = "http://127.0.0.1:1";
+  cfg.software_id = line;
+  cfg.version_id = "vr-ATvK-TH4U";
+  cfg.version_key = srv->version_key();
+  cfg.device_id = "dev-fixed-p14";
+  cfg.store_dir = dir.path;
+  cfg.store = store;
+  cfg.transport = srv;
+  cfg.start_jitter_ms = -1;
+
+  // Sign in, then close so shared session ends while chain stays stored.
+  {
+    std::unique_ptr<hexlm::Client> c1;
+    HEXLM_REQUIRE(hexlm::Client::Create(cfg, c1).ok());
+    HEXLM_REQUIRE(c1->SignInAccount("reissue-user", "secret", {}, 5'000).ok());
+    HEXLM_CHECK(c1->Close().ok());
+  }
+
+  // Force all network tries of the first Resume() to fail; pending nonce must be persisted.
+  srv->fail_reissues.store(10);
+  {
+    std::unique_ptr<hexlm::Client> c2;
+    HEXLM_REQUIRE(hexlm::Client::Create(cfg, c2).ok());
+    HEXLM_CHECK(c2->Resume(5'000).code == hexlm::ErrorCode::kNetwork ||
+                c2->Resume(5'000).code == hexlm::ErrorCode::kCancelled);
+    HEXLM_CHECK(c2->Close().ok());
+  }
+  const auto mid = store->ReadRecord();
+  HEXLM_REQUIRE(mid.has_value());
+  HEXLM_CHECK(mid->pending_reissue_key_id == mid->key_id);
+  HEXLM_CHECK(mid->pending_reissue_nonce.size() == hexlm::wire::kNonceSize);
+  const std::string persisted_nonce = mid->pending_reissue_nonce;
+
+  // Next Resume() in a brand-new Client must reuse the exact persisted nonce and send device_id.
+  srv->fail_reissues.store(0);
+  {
+    std::unique_ptr<hexlm::Client> c3;
+    HEXLM_REQUIRE(hexlm::Client::Create(cfg, c3).ok());
+    HEXLM_REQUIRE(c3->Resume(5'000).ok());
+    HEXLM_CHECK(srv->LastReissueDeviceId() == "dev-fixed-p14");
+    const auto nonces = srv->ReissueNonces();
+    HEXLM_REQUIRE(nonces.size() >= 2);
+    for (const std::string& n : nonces) {
+      HEXLM_CHECK(n == persisted_nonce);
+    }
+    // Successful PublishLocked clears pending_reissue_* fields.
+    const auto after = store->ReadRecord();
+    HEXLM_REQUIRE(after.has_value());
+    HEXLM_CHECK(after->pending_reissue_key_id.empty());
+    HEXLM_CHECK(after->pending_reissue_nonce.empty());
+    HEXLM_CHECK(c3->Close().ok());
+  }
+}
+
+HEXLM_TEST(HardKeyFirstAuthUsesDogSignedMessageV2) {
+  DirGuard dir{TempDir()};
+  auto srv = std::make_shared<MockServerTransport>();
+  auto store = std::make_shared<MemStore>();
+  std::shared_ptr<hexlm::Dog> dog;
+  HEXLM_REQUIRE(hexlm::NewSoftDog("ed25519", "", dog).ok());
+
+  hexlm::Config cfg;
+  cfg.server_url = "http://127.0.0.1:1";
+  cfg.software_id = RandomLineId();
+  cfg.version_id = "vr-ATvK-TH4U";
+  cfg.version_key = srv->version_key();
+  cfg.store_dir = dir.path;
+  cfg.store = store;
+  cfg.dog = dog;
+  cfg.transport = srv;
+  cfg.start_jitter_ms = -1;
+
+  std::unique_ptr<hexlm::Client> client;
+  HEXLM_REQUIRE(hexlm::Client::Create(std::move(cfg), client).ok());
+  HEXLM_REQUIRE(client->SignInDog({}, 5'000).ok());
+  HEXLM_CHECK(srv->LastDogSigVersion() == 2);
+  HEXLM_CHECK(srv->LastDogV2Verified());
   HEXLM_CHECK(client->Close().ok());
 }

@@ -75,9 +75,11 @@ class HexlmConfig:
             SubjectPublicKeyInfo in standard base64, with or without "sha256/". An https
             connection passes when any certificate of the server's chain matches any pin, so pin
             the edge certificate's key or an intermediate CA rather than an often renewed leaf.
-            A mismatch does not stop the client: the next sign-in reports the leaf's pin and the
-            line's pin policy on the server decides. Ordinary certificate validation applies
-            either way; empty checks nothing. A malformed entry fails client creation.
+            In "strict" mode (the default when `cert_pins` is non-empty), a mismatch aborts the
+            TLS request before any protocol bytes are sent (`CertPinMismatchError`). In "report"
+            mode, the next sign-in reports the leaf's pin and the line's pin policy decides.
+            Ordinary certificate validation applies either way; empty checks nothing. A malformed
+            entry fails client creation.
         device_id: Overrides the device identifier the SDK derives from the machine.
         store_dir: Where the default chain store lives; None uses %LOCALAPPDATA%\\HexLM\\<line>.
         store: Keeps the device chain instead of the SDK's DPAPI-sealed file.
@@ -89,6 +91,14 @@ class HexlmConfig:
         call_timeout: The longest a call runs in the SDK, in seconds.
         oauth_timeout: The longest a third-party sign-in waits for the user to scan and confirm.
         transfer_timeout: The longest a hosted file or package transfer runs.
+        pin_mode: Certificate pin enforcement mode: "strict" (default when `cert_pins` is
+            non-empty) or "report".
+        allow_insecure_http: Allows plain http:// in `server_url` for non-loopback hosts.
+            Loopback hosts (localhost, 127.0.0.1, ::1) are always allowed.
+        allow_unauthenticated_rejects: Allows legacy unauthenticated server rejections to
+            trigger session-ending or chain-clearing actions.
+        isolate_session: Uses a purely process-local session area without creating Windows
+            named IPC objects shared across instances of the same software line.
     """
 
     server_url: str
@@ -110,3 +120,7 @@ class HexlmConfig:
     call_timeout: float = 60.0
     oauth_timeout: float = 300.0
     transfer_timeout: float = 300.0
+    pin_mode: str = ""
+    allow_insecure_http: bool = False
+    allow_unauthenticated_rejects: bool = False
+    isolate_session: bool = False

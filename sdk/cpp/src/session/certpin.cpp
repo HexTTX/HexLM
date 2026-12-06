@@ -46,7 +46,8 @@ bool ReadDer(std::string_view& in, DerElement& out) {
   return true;
 }
 
-// scheme://authority of a URL, lowercased, so requests are matched to the server by origin.
+}
+
 std::string OriginOf(std::string_view url) {
   const size_t scheme = url.find("://");
   if (scheme == std::string_view::npos) return std::string();
@@ -54,8 +55,6 @@ std::string OriginOf(std::string_view url) {
   std::string origin(url.substr(0, end));
   for (char& c : origin) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
   return origin;
-}
-
 }
 
 bool ParsePin(std::string_view text, std::string& hash) {
@@ -110,17 +109,24 @@ std::optional<std::string> JudgeChain(const std::vector<std::string>& chain,
 }
 
 PinnedTransport::PinnedTransport(std::shared_ptr<Transport> base, std::string_view server_url,
-                                 std::set<std::string> pins)
-    : base_(std::move(base)), origin_(OriginOf(server_url)), pins_(std::move(pins)) {}
+                                 std::set<std::string> pins, PinMode mode)
+    : base_(std::move(base)),
+      origin_(OriginOf(server_url)),
+      pins_(std::move(pins)),
+      mode_(mode) {}
 
 Error PinnedTransport::Send(std::string_view method, std::string_view url,
                             std::string_view content_type, std::string_view body, const Ctx& ctx,
                             HttpResponse& out, const BodySink& sink) {
   Error err = base_->Send(method, url, content_type, body, ctx, out, sink);
   if (!err.ok() || out.cert_chain.empty() || OriginOf(url) != origin_) return err;
-  if (std::optional<std::string> verdict = JudgeChain(out.cert_chain, pins_)) {
+  const std::optional<std::string> verdict = JudgeChain(out.cert_chain, pins_);
+  if (verdict) {
     std::lock_guard<std::mutex> lock(mu_);
-    observed_ = std::move(*verdict);
+    observed_ = *verdict;
+  }
+  if (mode_ == PinMode::kStrict && (!verdict || !verdict->empty())) {
+    return Error::Of(ErrorCode::kPinMismatch, "server certificate chain matched no configured pin");
   }
   return err;
 }

@@ -52,6 +52,7 @@ typedef enum hexlm_error {
   HEXLM_E_TRANSFER_REFUSED = -10,  ///< (transfer_refused) The transfer endpoint refused.
   HEXLM_E_RELEASE_REJECTED = -11,  ///< (release_rejected) An upgrade failed a check.
   HEXLM_E_EVENT_INVALID = -12,     ///< (event_invalid) A telemetry event out of bounds.
+  HEXLM_E_CERT_PIN_MISMATCH = -17, ///< (cert_pin_mismatch) Server certificate matched no configured pin.
 } hexlm_error;
 
 typedef struct hexlm_client hexlm_client;
@@ -101,6 +102,10 @@ HEXLM_API const char* HEXLM_CALL hexlm_version(void);
 ///    "app_version","platform","version_code","code_sign_key",        optional
 ///    "sso":{"<provider_id>":"<authorization endpoint>"},
 ///    "cert_pins":["<base64 SHA-256 of a SubjectPublicKeyInfo>"],
+///    "pin_mode":"strict"|"report",                                   default "strict" with pins
+///    "allow_insecure_http":bool,                                     allow non-loopback http://
+///    "allow_unauthenticated_rejects":bool,                           allow legacy unsigned rejects
+///    "isolate_session":bool,                                         process-local session area
 ///    "device_id","store_dir","start_jitter_ms",
 ///    "dog":{"key_ver","public_key"}              a hardware key signing through hooks->dog_sign
 ///    "soft_dog":{"key_ver","seed"}}              or a key in software, for development
@@ -109,10 +114,11 @@ HEXLM_API const char* HEXLM_CALL hexlm_version(void);
 ///   openssl x509 -in cert.pem -pubkey -noout | openssl pkey -pubin -outform der |
 ///     openssl dgst -sha256 -binary | base64
 /// An https connection passes when any certificate of the server's chain matches any pin; pin
-/// the edge certificate's key or an intermediate CA rather than an often renewed leaf. A
-/// mismatch does not stop the client: the next sign-in reports the leaf's pin and the line's
-/// pin policy on the server decides (status 35 when it refuses). Ordinary certificate
-/// validation applies either way; an empty list checks nothing.
+/// the edge certificate's key or an intermediate CA rather than an often renewed leaf. In
+/// "strict" mode (the default when cert_pins is non-empty), a mismatch aborts the TLS request
+/// before any protocol bytes are sent (HEXLM_E_CERT_PIN_MISMATCH). In "report" mode, a mismatch
+/// reports the leaf's pin on the next sign-in and the line's pin policy decides (status 35).
+/// Ordinary certificate validation applies either way; an empty list checks nothing.
 /// On error *error_json holds the error object and *out is NULL.
 HEXLM_API int HEXLM_CALL hexlm_create(const char* config_json, const hexlm_hooks* hooks,
                                       hexlm_client** out, char** error_json);
@@ -121,7 +127,9 @@ HEXLM_API int HEXLM_CALL hexlm_create(const char* config_json, const hexlm_hooks
 /// (default 60000; 300000 for sign_in_oauth and bind_oauth, which wait for a person). *response
 /// receives the result object, or the error object on failure, and
 /// may be NULL when the caller does not want it. Methods:
-///   device_id, rights, release_offer, dog {key_ver,public_key}     read local state
+///   device_id, rights, lease, release_offer, dog {key_ver,public_key} read local state
+///   attest {nonce?} -> {lease,lease_sig,parsed}
+///   verify_lease {lease,lease_sig,nonce?} -> {valid,parsed}
 ///   resume, sign_out, offline, check_messages, flush, close        session
 ///   sign_in {identity}                                             raw IdentityPlain
 ///   sign_in_account {user_name,password}  sign_in_card {card}  sign_in_dog {}

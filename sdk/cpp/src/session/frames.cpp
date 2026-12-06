@@ -17,6 +17,23 @@ std::string NonceBytes(const wire::Nonce& nonce) {
 
 Error Bad(std::string detail) { return Error::Of(ErrorCode::kBadResponse, std::move(detail)); }
 
+bool HasNonZeroSig(const wire::Signature& sig) {
+  return std::any_of(sig.begin(), sig.end(), [](uint8_t b) { return b != 0; });
+}
+
+// Verifies RejectPayload.sig (field 17) when present. Fails closed if wire data is malformed or
+// if a signature is present and does not verify under the version key.
+Error VerifyRejectSig(std::string_view sign_public, const wire::ResponseHeader& header,
+                      std::string_view payload, Result& out) {
+  if (sign_public.empty()) return Error{};
+  bool present = false;
+  if (!crypto::VerifyReject(sign_public, header.SignedBytes(), payload, present)) {
+    return Bad("reject signature does not verify");
+  }
+  if (present) out.authenticated = true;
+  return Error{};
+}
+
 // Parses a response and runs the checks every response must pass: the frame format and the
 // nonce echo. A rejection's payload is read here, since it carries no MAC.
 Error ReadCommon(const Request& req, std::string_view frame, wire::ResponseHeader& header,
@@ -54,7 +71,9 @@ Error ReadBoot(const Request& req, std::string_view sign_public, std::string_vie
   wire::ResponseHeader header;
   std::string_view payload;
   if (Error err = ReadCommon(req, frame, header, payload, out); !err.ok()) return err;
-  if (out.status != pb::Status::kSuccess) return Error{};
+  if (out.status != pb::Status::kSuccess) {
+    return VerifyRejectSig(sign_public, header, payload, out);
+  }
   const std::string signed_header = header.SignedBytes();
   if (!crypto::VerifyBootResp(sign_public, signed_header, payload)) {
     return Bad("bootstrap response signature does not verify");
@@ -84,6 +103,10 @@ Error ReadBoot(const Request& req, std::string_view sign_public, std::string_vie
   boot.grace_window_ms = plain.grace_window_ms;
   if (plain.heartbeat_interval_ms) boot.heartbeat_ms = plain.heartbeat_interval_ms;
   if (plain.session_ttl_ms) boot.session_ttl_ms = plain.session_ttl_ms;
+  boot.lease = std::move(plain.lease);
+  boot.lease_sig = std::move(plain.lease_sig);
+  boot.grace_grant = std::move(plain.grace_grant);
+  boot.grace_grant_sig = std::move(plain.grace_grant_sig);
   if (!body.latest_version_id.empty()) {
     pb::ReleaseOffer release;
     release.latest_version_id = body.latest_version_id;
@@ -116,13 +139,14 @@ wire::Nonce NewNonce() {
 }
 
 Error Session::Create(std::string id, std::string_view session_key, std::string_view sign_key,
-                      Session& out) {
+                      Session& out, std::string_view version_sign_public) {
   Session s;
   if (!crypto::Session::Create(session_key, s.keys_)) {
     return Error::Of(ErrorCode::kBadResponse, "session key is not 32 bytes");
   }
   s.id_ = std::move(id);
   s.sign_key_.assign(sign_key);
+  s.version_sign_public_.assign(version_sign_public);
   out = std::move(s);
   return Error{};
 }
@@ -132,6 +156,7 @@ Session& Session::operator=(Session&& other) noexcept {
     crypto::Wipe(sign_key_);
     id_ = std::move(other.id_);
     sign_key_ = std::move(other.sign_key_);
+    version_sign_public_ = std::move(other.version_sign_public_);
     keys_ = std::move(other.keys_);
     crypto::Wipe(other.sign_key_);
   }
@@ -186,17 +211,31 @@ Error Session::Verify(const wire::ResponseHeader& header, std::string_view paylo
   return Error{};
 }
 
+Error Session::VerifyInSessionReject(const wire::ResponseHeader& header, std::string_view payload,
+                                     Result& out) const {
+  if (Error err = VerifyRejectSig(version_sign_public_, header, payload, out); !err.ok()) {
+    return err;
+  }
+  if (HasNonZeroSig(header.signature)) {
+    if (Error err = Verify(header, payload); !err.ok()) return err;
+    out.authenticated = true;
+  }
+  return Error{};
+}
+
 Error Session::ReadHeartbeat(const Request& req, std::string_view frame, Result& out) const {
   wire::ResponseHeader header;
   std::string_view payload;
   if (Error err = ReadCommon(req, frame, header, payload, out); !err.ok()) return err;
-  if (out.status != pb::Status::kSuccess) return Error{};
+  if (out.status != pb::Status::kSuccess) return VerifyInSessionReject(header, payload, out);
   if (Error err = Verify(header, payload); !err.ok()) return err;
   pb::HeartbeatResp body;
   if (!body.Decode(reinterpret_cast<const uint8_t*>(payload.data()), payload.size())) {
     return Bad("heartbeat response does not decode");
   }
   out.hint_flag = body.hint_flag;
+  out.grace_grant = std::move(body.grace_grant);
+  out.grace_grant_sig = std::move(body.grace_grant_sig);
   return Error{};
 }
 
@@ -204,7 +243,7 @@ Error Session::ReadDaily(const Request& req, std::string_view frame, Result& out
   wire::ResponseHeader header;
   std::string_view payload;
   if (Error err = ReadCommon(req, frame, header, payload, out); !err.ok()) return err;
-  if (out.status != pb::Status::kSuccess) return Error{};
+  if (out.status != pb::Status::kSuccess) return VerifyInSessionReject(header, payload, out);
   if (Error err = Verify(header, payload); !err.ok()) return err;
   pb::DailyResp body;
   if (!body.Decode(reinterpret_cast<const uint8_t*>(payload.data()), payload.size())) {
@@ -255,7 +294,9 @@ Error FirstAuth::Create(const Version& version, const pb::IdentityPlain& identit
   plain.inner_nonce = NonceBytes(header.nonce);
   plain.reply_pub = reply_public;
   if (plain.hard_key && sign_dog) {
-    if (!sign_dog(crypto::DogSignedMessage(plain.inner_nonce, plain.reply_pub, header.timestamp),
+    plain.hard_key->sig_version = 2;
+    if (!sign_dog(crypto::DogSignedMessageV2(version.software_id, version.version_id,
+                                             plain.inner_nonce, plain.reply_pub, header.timestamp),
                   plain.hard_key->dog_sig)) {
       return Error::Of(ErrorCode::kSystem, "the hardware key did not sign");
     }
@@ -288,7 +329,8 @@ Error FirstAuth::Read(std::string_view frame, Result& out, Bootstrap& boot) cons
 }
 
 Error Reissue::Create(const Version& version, std::string key_id, std::string_view key,
-                      int64_t now_ms, Reissue& out) {
+                      int64_t now_ms, Reissue& out, std::string device_id,
+                      std::optional<wire::Nonce> fixed_nonce) {
   crypto::VersionKey version_key;
   if (!crypto::ParsePublicKey(version.public_key, version_key)) {
     return Error::Of(ErrorCode::kInvalidArgument, "not a version public key string");
@@ -296,12 +338,13 @@ Error Reissue::Create(const Version& version, std::string key_id, std::string_vi
   wire::RequestHeader header;
   header.flag = wire::kFlagBoot | wire::kFlagReis;
   header.timestamp = UnixMs(now_ms);
-  header.nonce = NewNonce();
+  header.nonce = fixed_nonce.value_or(NewNonce());
   std::string aad;
   pb::ReissueReq body;
   body.software_id = version.software_id;
   body.version_id = version.version_id;
   body.reissue_key_id = std::move(key_id);
+  body.device_id = std::move(device_id);
   if (!wire::BootAad(header.SignedBytes(), version.software_id, version.version_id, aad) ||
       !crypto::SealReissueNonce(key, aad, NonceBytes(header.nonce), body.nonce_cipher)) {
     return Error::Of(ErrorCode::kInvalidArgument, "the stored reissue key cannot seal");

@@ -75,6 +75,13 @@ struct Grace {
   bool rolled_back = false;  ///< The clock went back or stood still; the window is used up.
 };
 
+/// A verified server-signed entitlement lease returned by Attest or cached from bootstrap.
+struct AttestResult {
+  std::string lease;
+  std::string lease_sig;
+  pb::EntitlementLease parsed;
+};
+
 /// What a host fills in when it builds its client. IDs and keys come from the version row in
 /// the console and are fixed for a build.
 struct Config {
@@ -96,12 +103,18 @@ struct Config {
   std::map<std::string, std::string> sso;
   /// The expected server certificates, each the SHA-256 hash of a certificate's
   /// SubjectPublicKeyInfo in standard base64, with or without "sha256/". A connection passes
-  /// when any certificate of the server's chain matches any pin, so pin the key of the edge
-  /// certificate or of an intermediate CA rather than an often renewed leaf. A mismatch does
-  /// not stop the client: the next sign-in reports the leaf's pin and the line's pin policy on
-  /// the server decides. Ordinary certificate validation applies either way. Empty checks
-  /// nothing; only https is checked, and a host transport must fill HttpResponse::cert_chain.
+  /// when any certificate of the server's chain matches any pin. In "strict" mode (default when
+  /// cert_pins is non-empty), a mismatch aborts the request before sending protocol bytes
+  /// (ErrorCode::kPinMismatch). In "report" mode, the leaf's pin is reported on the next sign-in.
   std::vector<std::string> cert_pins;
+  /// "strict" (default when cert_pins is non-empty) or "report".
+  std::string pin_mode;
+  /// Allow plain http:// server_url on non-loopback hosts (default false).
+  bool allow_insecure_http = false;
+  /// Allow legacy unauthenticated rejections to trigger destructive actions (default false).
+  bool allow_unauthenticated_rejects = false;
+  /// Use a purely process-local session area without creating Windows named IPC objects.
+  bool isolate_session = false;
 
   std::string device_id;         ///< Overrides the identifier derived from the machine.
   std::shared_ptr<Store> store;  ///< Null keeps the chain in a DPAPI-sealed file.
@@ -216,6 +229,16 @@ class Client {
   std::optional<pb::RightsSnapshot> Rights() const;
   /// The newest build the server offered at the last bootstrap.
   std::optional<pb::ReleaseOffer> Release() const;
+  /// The latest verified server-signed EntitlementLease from bootstrap or Attest, if any.
+  std::optional<AttestResult> Lease() const;
+  /// Requests a fresh server-signed EntitlementLease bound to host_nonce, verifies its Ed25519
+  /// signature and fields (software_id, version_id, host_nonce, expiry), and caches it.
+  Error Attest(const std::string& host_nonce, AttestResult& out, int64_t timeout_ms);
+  /// Verifies a raw EntitlementLease and signature against this client's version key, line,
+  /// version, expiry, and optional expected_nonce.
+  Error VerifyLease(std::string_view lease_bytes, std::string_view lease_sig,
+                    const std::optional<std::string>& expected_nonce,
+                    pb::EntitlementLease& out) const;
   /// Stops this instance. The last instance to close ends the session on the server, which
   /// frees an organization seat at once; the chain stays for the next Resume. Idempotent. It
   /// may be called from a callback, but the client must then be destroyed outside callbacks.
@@ -299,6 +322,8 @@ class Client {
   Error Next(const Ctx& ctx, std::shared_ptr<const frames::Session>& session, uint64_t& gen,
              uint64_t& seq);
   Error AdoptLocked(SharedState st);
+  Error VerifyAdoptedSession(const Ctx& ctx, const frames::Session& session, uint64_t gen);
+  void AbsorbGraceGrant(std::string_view grant_bytes, std::string_view grant_sig);
   void RefreshFromSharedBeatLocked(SharedState st, int64_t now_ms);
   bool SessionExpired() const;
   bool RemainingTtlMs(int64_t& out_ms) const;
@@ -308,7 +333,7 @@ class Client {
   void DropSession();
   Error IdentityKind(pb::IdentityPlain& plain, std::string& kind);
   Error FirstAuthLocked(const Ctx& ctx, SharedState st, const pb::IdentityPlain& identity);
-  Error ReissueLocked(const Ctx& ctx, SharedState st, const ChainRecord& record);
+  Error ReissueLocked(const Ctx& ctx, SharedState st, ChainRecord record);
   Error PublishLocked(SharedState st, int64_t srv_time_ms, frames::Bootstrap& boot,
                       const std::string& kind);
   Error Rebuild(const Ctx& ctx, uint64_t gen);
@@ -354,6 +379,7 @@ class Client {
 
   Config cfg_;
   frames::Version version_;
+  crypto::VersionKey version_key_;
   std::shared_ptr<Transport> transport_;
   std::shared_ptr<PinnedTransport> pins_;  // transport_ itself with cert_pins; else null.
   std::shared_ptr<Store> store_;
@@ -386,6 +412,10 @@ class Client {
   std::set<std::string> shown_;
   std::optional<pb::RightsSnapshot> rights_;
   std::optional<pb::ReleaseOffer> release_;
+  std::optional<AttestResult> lease_;
+  std::string pending_grace_grant_;
+  std::string pending_grace_grant_sig_;
+  bool grace_grant_due_ = false;
   uint64_t reported_ = 0;  // Generation whose end the host has heard about.
   std::optional<SessionEnd> ending_;
   bool jittered_ = false;

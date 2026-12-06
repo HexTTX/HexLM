@@ -31,6 +31,7 @@ enum class ErrorCode {
   kTransferRefused,  ///< The transfer endpoint refused; http_status and retry_after_ms say how.
   kReleaseRejected,  ///< An upgrade failed a check and must not be installed; detail says which.
   kEventInvalid,     ///< A telemetry event the server would refuse.
+  kPinMismatch,      ///< Server certificate matched no configured pin in strict mode.
 };
 
 /// A failure, or none. Copyable.
@@ -38,8 +39,9 @@ struct Error {
   ErrorCode code = ErrorCode::kOk;
   /// The server's status for kRefused, and for kSignInRequired when a 23 caused it.
   pb::Status status{};
-  /// What the server sent along with a refusal; unauthenticated and so advisory only.
+  /// What the server sent along with a refusal; only trusted for destructive actions when authenticated.
   std::optional<pb::RejectPayload> reject;
+  bool authenticated = false;  ///< True when the refusal carried a verified RejectPayload.sig or ResponseMAC.
   std::string detail;
   int http_status = 0;         ///< For kTransferRefused.
   int64_t retry_after_ms = 0;  ///< For kTransferRefused: when the instance was full.
@@ -52,11 +54,13 @@ struct Error {
     e.detail = std::move(detail);
     return e;
   }
-  static Error Refused(pb::Status status, std::optional<pb::RejectPayload> reject) {
+  static Error Refused(pb::Status status, std::optional<pb::RejectPayload> reject,
+                       bool authenticated = false) {
     Error e;
     e.code = ErrorCode::kRefused;
     e.status = status;
     e.reject = std::move(reject);
+    e.authenticated = authenticated;
     return e;
   }
 };

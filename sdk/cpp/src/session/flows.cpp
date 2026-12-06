@@ -362,6 +362,9 @@ Error Client::PollOAuth(const Ctx& ctx, const std::string& provider_id,
     if (err.code != ErrorCode::kRefused) return err;
     const pb::RejectPayload reject = err.reject.value_or(pb::RejectPayload{});
     if (err.status == pb::Status::kAuthPending) {
+      if (!err.authenticated && !cfg_.allow_unauthenticated_rejects) {
+        return Error::Of(ErrorCode::kBadResponse, "unauthenticated AUTH_PENDING rejection refused");
+      }
       if (!shown) {
         use_ticket(reject.auth_ticket);
         OAuthPrompt prompt;

@@ -6,8 +6,9 @@ raises `HexlmError` on failure. The protocol message types live in `hexlm.messag
 
 from .client import HexlmClient, sdk_version
 from .config import ChainStore, Dog, HexlmConfig, SoftDog
-from .errors import HexlmError
+from .errors import CERT_PIN_MISMATCH, CertPinMismatchError, HexlmError
 from .models import (
+    Attestation,
     CodeSent,
     DogInfo,
     Grace,
@@ -24,6 +25,9 @@ from .models import (
 __version__ = "1.0.1"
 
 __all__ = [
+    "Attestation",
+    "CERT_PIN_MISMATCH",
+    "CertPinMismatchError",
     "ChainStore",
     "CodeSent",
     "Dog",

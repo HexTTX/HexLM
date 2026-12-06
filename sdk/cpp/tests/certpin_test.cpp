@@ -100,7 +100,8 @@ HEXLM_TEST(SpkiHashesMatchGo) {
 HEXLM_TEST(PinnedTransportJudgesOnlyTheServer) {
   const std::string leaf = Unhex(kLeafHex), ca = Unhex(kCaHex);
   auto base = std::make_shared<ChainTransport>();
-  hexlm::PinnedTransport pinned(base, "https://LM.example.com", Pins({kCaPin}));
+  hexlm::PinnedTransport pinned(base, "https://LM.example.com", Pins({kCaPin}),
+                                hexlm::PinMode::kReport);
   const hexlm::Ctx ctx = hexlm::Ctx::WithTimeout(1000);
   hexlm::HttpResponse out;
 
@@ -116,5 +117,37 @@ HEXLM_TEST(PinnedTransportJudgesOnlyTheServer) {
   HEXLM_CHECK(pinned.ObservedPin() == std::string("sha256/") + kLeafPin);
   base->chain = {leaf, ca};
   HEXLM_CHECK(pinned.Send("POST", "https://lm.example.com/xfer/a", "", "", ctx, out).ok());
+  HEXLM_CHECK(pinned.ObservedPin().empty());
+}
+
+HEXLM_TEST(StrictPinnedTransportAbortsOnMismatchAndAllowsMatchAndPlainHttp) {
+  const std::string leaf = Unhex(kLeafHex), ca = Unhex(kCaHex);
+  auto base = std::make_shared<ChainTransport>();
+  // Default PinMode is strict.
+  hexlm::PinnedTransport pinned(base, "https://LM.example.com", Pins({kCaPin}));
+  HEXLM_CHECK(pinned.IsStrict());
+  const hexlm::Ctx ctx = hexlm::Ctx::WithTimeout(1000);
+  hexlm::HttpResponse out;
+
+  // Mismatch on another origin is not blocked.
+  base->chain = {leaf};
+  HEXLM_CHECK(pinned.Send("GET", "https://dl.example.com/pkg.bin", "", "", ctx, out).ok());
+
+  // Mismatch on the server origin fails with kPinMismatch.
+  const hexlm::Error mismatch = pinned.Send("POST", "https://lm.example.com/term", "", "", ctx, out);
+  HEXLM_CHECK(mismatch.code == hexlm::ErrorCode::kPinMismatch);
+
+  // Unreadable leaf certificate also fails closed in strict mode.
+  base->chain = {"not a cert"};
+  HEXLM_CHECK(pinned.Send("POST", "https://lm.example.com/term", "", "", ctx, out).code ==
+              hexlm::ErrorCode::kPinMismatch);
+
+  // Plain HTTP (no cert_chain) passes unaffected.
+  base->chain = {};
+  HEXLM_CHECK(pinned.Send("POST", "https://lm.example.com/term", "", "", ctx, out).ok());
+
+  // Matching chain passes.
+  base->chain = {leaf, ca};
+  HEXLM_CHECK(pinned.Send("POST", "https://lm.example.com/term", "", "", ctx, out).ok());
   HEXLM_CHECK(pinned.ObservedPin().empty());
 }

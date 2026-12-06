@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from .messages import MsgPriority, RejectPayload, Status
+from .messages import EntitlementLease, MsgPriority, RejectPayload, Status
 
 
 @dataclass(frozen=True)
@@ -142,3 +142,15 @@ class DogInfo:
 
     key_ver: str
     public_key: str
+
+
+@dataclass(frozen=True)
+class Attestation:
+    """A verified server-signed entitlement lease and its parsed claims.
+
+    Returned by `HexlmClient.attest` or read from local cache via `HexlmClient.latest_lease`.
+    """
+
+    lease: bytes
+    lease_sig: bytes
+    claims: EntitlementLease

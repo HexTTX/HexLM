@@ -40,16 +40,48 @@ public sealed class HexlmConfig
     /// <summary>The ProviderID of each enterprise single sign-on mapped to its authorization endpoint.</summary>
     public IDictionary<string, string> Sso { get; } = new Dictionary<string, string>();
 
+    /// <summary>Strict certificate pinning: abort TLS before sending protocol bytes on mismatch.</summary>
+    public const string PinModeStrict = "strict";
+
+    /// <summary>Report-only certificate pinning: send the observed leaf pin on the next sign-in.</summary>
+    public const string PinModeReport = "report";
+
     /// <summary>
     /// The expected server certificates, each the SHA-256 hash of a certificate's
     /// SubjectPublicKeyInfo in standard base64, with or without "sha256/". An https connection
     /// passes when any certificate of the server's chain matches any pin, so pin the edge
-    /// certificate's key or an intermediate CA rather than an often renewed leaf. A mismatch does
-    /// not stop the client: the next sign-in reports the leaf's pin and the line's pin policy on
-    /// the server decides. Ordinary certificate validation applies either way; empty checks
-    /// nothing. A malformed entry fails <see cref="HexlmClient.Create"/>.
+    /// certificate's key or an intermediate CA rather than an often renewed leaf. In "strict" mode
+    /// (the default when <see cref="CertPins"/> is non-empty), a mismatch aborts the TLS request
+    /// before protocol bytes are sent (<see cref="HexlmErrorCode.CertPinMismatch"/>). In "report"
+    /// mode, the next sign-in reports the leaf's pin and the line's pin policy decides. Ordinary
+    /// certificate validation applies either way; empty checks nothing. A malformed entry fails
+    /// <see cref="HexlmClient.Create"/>.
     /// </summary>
     public IList<string> CertPins { get; } = new List<string>();
+
+    /// <summary>
+    /// Certificate pin enforcement mode: <see cref="PinModeStrict"/> (default when
+    /// <see cref="CertPins"/> is non-empty) or <see cref="PinModeReport"/>.
+    /// </summary>
+    public string? PinMode { get; set; }
+
+    /// <summary>
+    /// Allows plain <c>http://</c> in <see cref="ServerUrl"/> for non-loopback hosts. Loopback
+    /// addresses (<c>localhost</c>, <c>127.0.0.1</c>, <c>::1</c>) are always allowed.
+    /// </summary>
+    public bool AllowInsecureHttp { get; set; }
+
+    /// <summary>
+    /// Allows legacy unauthenticated server rejections to trigger session-ending or chain-clearing
+    /// actions. Leave false unless talking to a pre-P1 server.
+    /// </summary>
+    public bool AllowUnauthenticatedRejects { get; set; }
+
+    /// <summary>
+    /// Uses a purely process-local session area without creating Windows named IPC objects shared
+    /// with other instances of the same software line.
+    /// </summary>
+    public bool IsolateSession { get; set; }
 
     /// <summary>Overrides the device identifier the SDK derives from the machine.</summary>
     public string? DeviceId { get; set; }

@@ -82,6 +82,40 @@ void ReadCertChain(HINTERNET request, std::vector<std::string>& chain) {
   }
 }
 
+// Reads the server certificate and builds its verified chain via CertGetCertificateChain during
+// WINHTTP_CALLBACK_STATUS_SENDING_REQUEST, before any HTTP headers or body are transmitted.
+void ReadCertChainPreSend(HINTERNET request, std::vector<std::string>& chain) {
+  auto add = [&chain](PCCERT_CONTEXT cert) {
+    if (!cert || !cert->pbCertEncoded || cert->cbCertEncoded == 0) return;
+    std::string der(reinterpret_cast<const char*>(cert->pbCertEncoded), cert->cbCertEncoded);
+    if (std::find(chain.begin(), chain.end(), der) == chain.end()) chain.push_back(std::move(der));
+  };
+  PCCERT_CONTEXT leaf = nullptr;
+  DWORD size = sizeof leaf;
+  if (!WinHttpQueryOption(request, WINHTTP_OPTION_SERVER_CERT_CONTEXT, &leaf, &size) || !leaf) {
+    return;
+  }
+  add(leaf);
+  for (PCCERT_CONTEXT cert = nullptr;
+       (cert = CertEnumCertificatesInStore(leaf->hCertStore, cert)) != nullptr;) {
+    add(cert);
+  }
+  CERT_CHAIN_PARA para{};
+  para.cbSize = sizeof para;
+  PCCERT_CHAIN_CONTEXT built = nullptr;
+  if (CertGetCertificateChain(nullptr, leaf, nullptr, leaf->hCertStore, &para, 0, nullptr,
+                              &built) &&
+      built) {
+    for (DWORD i = 0; i < built->cChain; i++) {
+      for (DWORD j = 0; j < built->rgpChain[i]->cElement; j++) {
+        add(built->rgpChain[i]->rgpElement[j]->pCertContext);
+      }
+    }
+    CertFreeCertificateChain(built);
+  }
+  CertFreeCertificateContext(leaf);
+}
+
 // Cap cached WinHTTP connection handles per transport; hosts typically talk to one server
 // plus at most a handful of download origins.
 constexpr size_t kMaxCachedConnections = 16;
@@ -97,10 +131,12 @@ struct ConnectionKey {
 
 class WinHttpTransport final : public Transport {
  public:
-  WinHttpTransport(HINTERNET session, int64_t connect_timeout_ms, bool keep_certificates)
+  WinHttpTransport(HINTERNET session, int64_t connect_timeout_ms, bool keep_certificates,
+                   PreSendPinCheck pin_check)
       : session_(session),
         connect_timeout_ms_(connect_timeout_ms),
-        keep_certificates_(keep_certificates) {}
+        keep_certificates_(keep_certificates),
+        pin_check_(std::move(pin_check)) {}
 
   Error Send(std::string_view method, std::string_view url, std::string_view content_type,
              std::string_view body, const Ctx& ctx, HttpResponse& out,
@@ -113,6 +149,7 @@ class WinHttpTransport final : public Transport {
   InternetHandle session_;
   const int64_t connect_timeout_ms_;
   const bool keep_certificates_;
+  const PreSendPinCheck pin_check_;
   std::mutex conn_mu_;
   std::map<ConnectionKey, std::shared_ptr<InternetHandle>> conns_;
 };
@@ -135,16 +172,44 @@ struct AsyncRequestState {
   std::condition_variable cv;
   bool cancelled = false;
   bool closed = false;
+  bool close_initiated = false;
   bool ready = false;
+  bool pin_mismatch = false;
   DWORD status = 0;
   DWORD error = 0;
   DWORD bytes = 0;
+  // Immutable after WinHttpSetStatusCallback; read without holding mu.
+  bool is_https = false;
+  std::string url;
+  const PreSendPinCheck* pin_check = nullptr;
 };
 
-void CALLBACK OnWinHttpStatus(HINTERNET, DWORD_PTR context, DWORD status, LPVOID info,
+void CALLBACK OnWinHttpStatus(HINTERNET hInternet, DWORD_PTR context, DWORD status, LPVOID info,
                               DWORD info_len) {
   auto* state = reinterpret_cast<AsyncRequestState*>(context);
   if (!state) return;
+  if (status == WINHTTP_CALLBACK_STATUS_SENDING_REQUEST) {
+    if (state->is_https && state->pin_check && *state->pin_check) {
+      std::vector<std::string> chain;
+      ReadCertChainPreSend(hInternet, chain);
+      if (!chain.empty() && !(*state->pin_check)(state->url, chain)) {
+        bool do_close = false;
+        {
+          std::lock_guard<std::mutex> lock(state->mu);
+          state->pin_mismatch = true;
+          state->ready = true;
+          if (!state->close_initiated) {
+            state->close_initiated = true;
+            do_close = true;
+          }
+        }
+        state->cv.notify_all();
+        // Close before returning from SENDING_REQUEST so WinHTTP never transmits HTTP bytes.
+        if (do_close) WinHttpCloseHandle(hInternet);
+      }
+    }
+    return;
+  }
   std::lock_guard<std::mutex> lock(state->mu);
   switch (status) {
     case WINHTTP_CALLBACK_STATUS_HANDLE_CLOSING:
@@ -218,15 +283,24 @@ Error WinHttpTransport::Send(std::string_view method, std::string_view url,
   std::string response;
   std::string piece;
   AsyncRequestState state;
+  state.is_https = (parts.nScheme == INTERNET_SCHEME_HTTPS);
+  state.url.assign(url);
+  state.pin_check = pin_check_ ? &pin_check_ : nullptr;
   bool callback_registered = false;
 
-  // All WinHttp* calls on request (including WinHttpCloseHandle) stay on this thread; OnCancel
-  // only signals state.cv so a cancelled handle can never be closed or recycled mid-call.
+  // Guarded close: either this thread or SENDING_REQUEST (on strict pin mismatch) closes the
+  // handle once, and we always wait for HANDLE_CLOSING before destroying referenced state.
   auto close_request = [&] {
-    if (!request) return;
-    HINTERNET to_close = request;
-    request = nullptr;
-    WinHttpCloseHandle(to_close);
+    HINTERNET to_close = nullptr;
+    {
+      std::lock_guard<std::mutex> lock(state.mu);
+      if (request && !state.close_initiated) {
+        state.close_initiated = true;
+        to_close = request;
+      }
+      request = nullptr;
+    }
+    if (to_close) WinHttpCloseHandle(to_close);
     if (callback_registered) {
       std::unique_lock<std::mutex> lock(state.mu);
       state.cv.wait(lock, [&] { return state.closed; });
@@ -237,14 +311,32 @@ Error WinHttpTransport::Send(std::string_view method, std::string_view url,
     ~CloseGuard() { fn(); }
   } close_guard{close_request};
 
+  // Forbid HTTP redirects on protocol (/term) and presigned transfer (/api/xfer) endpoints;
+  // allow non-downgrading redirects on release package downloads.
+  const std::wstring path_only = path.substr(0, path.find(L'?'));
+  const bool lock_redirects =
+      path_only == L"/term" ||
+      (path_only.size() >= 5 && path_only.compare(path_only.size() - 5, 5, L"/term") == 0) ||
+      path_only == L"/api/xfer" || path_only.find(L"/api/xfer/") != std::wstring::npos ||
+      (path_only.size() >= 9 && path_only.compare(path_only.size() - 9, 9, L"/api/xfer") == 0);
+  DWORD redirect_policy = lock_redirects ? WINHTTP_OPTION_REDIRECT_POLICY_NEVER
+                                         : WINHTTP_OPTION_REDIRECT_POLICY_DISALLOW_HTTPS_TO_HTTP;
+  if (!WinHttpSetOption(request, WINHTTP_OPTION_REDIRECT_POLICY, &redirect_policy,
+                        sizeof redirect_policy)) {
+    return Error::Of(ErrorCode::kNetwork, LastErrorText("WinHttpSetOption"));
+  }
+
   DWORD_PTR context_val = reinterpret_cast<DWORD_PTR>(&state);
   if (!WinHttpSetOption(request, WINHTTP_OPTION_CONTEXT_VALUE, &context_val, sizeof context_val)) {
     return Error::Of(ErrorCode::kNetwork, LastErrorText("WinHttpSetOption"));
   }
-  if (WinHttpSetStatusCallback(request, &OnWinHttpStatus,
-                               WINHTTP_CALLBACK_FLAG_ALL_COMPLETIONS |
-                                   WINHTTP_CALLBACK_STATUS_HANDLE_CLOSING,
-                               0) == WINHTTP_INVALID_STATUS_CALLBACK) {
+  const DWORD cb_flags = WINHTTP_CALLBACK_FLAG_ALL_COMPLETIONS |
+                         WINHTTP_CALLBACK_STATUS_HANDLE_CLOSING |
+                         (state.pin_check && state.is_https
+                              ? WINHTTP_CALLBACK_STATUS_SENDING_REQUEST
+                              : 0);
+  if (WinHttpSetStatusCallback(request, &OnWinHttpStatus, cb_flags, 0) ==
+      WINHTTP_INVALID_STATUS_CALLBACK) {
     return Error::Of(ErrorCode::kNetwork, LastErrorText("WinHttpSetStatusCallback"));
   }
   callback_registered = true;
@@ -294,6 +386,10 @@ Error WinHttpTransport::Send(std::string_view method, std::string_view url,
     } else {
       state.cv.wait_until(lock, ctx.deadline, done);
     }
+    if (state.pin_mismatch) {
+      return Error::Of(ErrorCode::kPinMismatch,
+                       "server certificate chain matched no configured pin");
+    }
     if (state.cancelled || (!state.ready && std::chrono::steady_clock::now() >= ctx.deadline)) {
       return Error::Of(ErrorCode::kCancelled);
     }
@@ -316,7 +412,15 @@ Error WinHttpTransport::Send(std::string_view method, std::string_view url,
   if (!WinHttpSendRequest(request, header.empty() ? WINHTTP_NO_ADDITIONAL_HEADERS : header.c_str(),
                           header.empty() ? 0 : static_cast<DWORD>(-1L), body_ptr, body_len,
                           body_len, context_val)) {
-    result = Error::Of(ErrorCode::kNetwork, LastErrorText("WinHttpSendRequest"));
+    bool pin_failed = false;
+    {
+      std::lock_guard<std::mutex> lock(state.mu);
+      pin_failed = state.pin_mismatch;
+    }
+    result = pin_failed
+                 ? Error::Of(ErrorCode::kPinMismatch,
+                             "server certificate chain matched no configured pin")
+                 : Error::Of(ErrorCode::kNetwork, LastErrorText("WinHttpSendRequest"));
   } else {
     result = wait_async(WINHTTP_CALLBACK_STATUS_SENDREQUEST_COMPLETE, "WinHttpSendRequest",
                         unused_bytes);
@@ -398,6 +502,7 @@ Error WinHttpTransport::Send(std::string_view method, std::string_view url,
   }
   close_request();
   if (!result.ok()) {
+    if (result.code == ErrorCode::kPinMismatch) return result;
     if (ctx.Done()) return Error::Of(ErrorCode::kCancelled);
     return result;
   }
@@ -410,8 +515,8 @@ Error WinHttpTransport::Send(std::string_view method, std::string_view url,
 
 }
 
-std::unique_ptr<Transport> NewWinHttpTransport(int64_t connect_timeout_ms,
-                                               bool keep_certificates) {
+std::unique_ptr<Transport> NewWinHttpTransport(int64_t connect_timeout_ms, bool keep_certificates,
+                                               PreSendPinCheck pin_check) {
   HINTERNET session = WinHttpOpen(L"HexLM-SDK", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
                                   WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS,
                                   WINHTTP_FLAG_ASYNC);
@@ -421,7 +526,8 @@ std::unique_ptr<Transport> NewWinHttpTransport(int64_t connect_timeout_ms,
   DWORD protocol = WINHTTP_PROTOCOL_FLAG_HTTP2;
   WinHttpSetOption(session, WINHTTP_OPTION_ENABLE_HTTP_PROTOCOL, &protocol, sizeof protocol);
 #endif
-  return std::make_unique<WinHttpTransport>(session, connect_timeout_ms, keep_certificates);
+  return std::make_unique<WinHttpTransport>(session, connect_timeout_ms, keep_certificates,
+                                            std::move(pin_check));
 }
 
 }

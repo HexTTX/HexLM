@@ -208,6 +208,77 @@ public sealed class HexlmClient : IDisposable
         return new DogInfo { KeyVer = r.Value.Get("key_ver")?.AsString() ?? string.Empty, PublicKey = r.Value.Get("public_key")?.AsString() ?? string.Empty };
     }
 
+    /// <summary>
+    /// The latest verified server-signed entitlement lease from sign-in, resume, or
+    /// <see cref="AttestAsync"/>; null before any.
+    /// </summary>
+    public Attestation? LatestLease()
+    {
+        var r = CallNow("lease", "{}");
+        return r.Ok && TryParseAttestation(r.Value, out var attestation) ? attestation : null;
+    }
+
+    /// <summary>
+    /// Requests a fresh server-signed entitlement lease bound to <paramref name="hostNonce"/>,
+    /// verifies its signature and claims against this build's version key, and caches it.
+    /// </summary>
+    public async Task<HexlmResult<Attestation>> AttestAsync(byte[]? hostNonce = null, CancellationToken ct = default)
+    {
+        var request = JsonValue.Object();
+        if (hostNonce != null && hostNonce.Length > 0)
+        {
+            request.Set("nonce", JsonValue.From(hostNonce));
+        }
+
+        var r = await CallAsync("attest", request, _config.CallTimeout, false, ct).ConfigureAwait(false);
+        if (!r.Ok)
+        {
+            return HexlmResult<Attestation>.Failure(r.Error!);
+        }
+
+        return TryParseAttestation(r.Value, out var attestation)
+            ? HexlmResult<Attestation>.Success(attestation)
+            : HexlmResult<Attestation>.Failure(HexlmError.BadResponse("attest returned an invalid lease payload"));
+    }
+
+    /// <summary>
+    /// Verifies a raw server-signed <see cref="EntitlementLease"/> and its signature against this
+    /// build's version key, software line, version, expiry, and optional <paramref name="expectedNonce"/>.
+    /// Pass null for <paramref name="expectedNonce"/> to skip nonce comparison.
+    /// </summary>
+    public HexlmResult<EntitlementLease> VerifyLease(byte[] lease, byte[] leaseSig, byte[]? expectedNonce = null)
+    {
+        if (lease == null)
+        {
+            return HexlmResult<EntitlementLease>.Failure(HexlmError.Invalid("lease is required"));
+        }
+
+        if (leaseSig == null)
+        {
+            return HexlmResult<EntitlementLease>.Failure(HexlmError.Invalid("leaseSig is required"));
+        }
+
+        var request = JsonValue.Object();
+        request.Set("lease", JsonValue.From(lease));
+        request.Set("lease_sig", JsonValue.From(leaseSig));
+        if (expectedNonce != null)
+        {
+            request.Set("nonce", JsonValue.From(expectedNonce));
+        }
+
+        var r = CallNow("verify_lease", request.ToString());
+        if (!r.Ok)
+        {
+            return HexlmResult<EntitlementLease>.Failure(r.Error!);
+        }
+
+        return r.Value.Get("valid")?.AsBool() == true &&
+               r.Value.Get("parsed") is { } parsed &&
+               EntitlementLease.TryFromJson(parsed, out var claims)
+            ? HexlmResult<EntitlementLease>.Success(claims)
+            : HexlmResult<EntitlementLease>.Failure(HexlmError.BadResponse("verify_lease returned no valid parsed lease"));
+    }
+
     // ---- Sign-in ----------------------------------------------------------------------------
 
     /// <summary>
@@ -561,6 +632,26 @@ public sealed class HexlmClient : IDisposable
         }
 
         v.Set("cert_pins", pins);
+        if (!string.IsNullOrEmpty(c.PinMode))
+        {
+            v.Set("pin_mode", JsonValue.From(c.PinMode!));
+        }
+
+        if (c.AllowInsecureHttp)
+        {
+            v.Set("allow_insecure_http", JsonValue.From(true));
+        }
+
+        if (c.AllowUnauthenticatedRejects)
+        {
+            v.Set("allow_unauthenticated_rejects", JsonValue.From(true));
+        }
+
+        if (c.IsolateSession)
+        {
+            v.Set("isolate_session", JsonValue.From(true));
+        }
+
         if (c.Dog != null)
         {
             var dog = JsonValue.Object();
@@ -653,6 +744,38 @@ public sealed class HexlmClient : IDisposable
 
     private static HexlmResult<T> Map<TIn, T>(HexlmResult<TIn> r, Func<TIn, T> pick) =>
         r.Ok ? HexlmResult<T>.Success(pick(r.Value)) : HexlmResult<T>.Failure(r.Error!);
+
+    private static bool TryParseAttestation(JsonValue v, out Attestation attestation)
+    {
+        attestation = new Attestation();
+        if (v.Kind != JsonKind.Object)
+        {
+            return false;
+        }
+
+        if (v.Get("lease") is not { } leaseVal || !leaseVal.TryBytes(out var lease))
+        {
+            return false;
+        }
+
+        if (v.Get("lease_sig") is not { } sigVal || !sigVal.TryBytes(out var leaseSig))
+        {
+            return false;
+        }
+
+        if (v.Get("parsed") is not { } parsedVal || !EntitlementLease.TryFromJson(parsedVal, out var claims))
+        {
+            return false;
+        }
+
+        attestation = new Attestation
+        {
+            Lease = lease,
+            LeaseSig = leaseSig,
+            Claims = claims,
+        };
+        return true;
+    }
 
     // Runs one native call off the caller's thread. A cancelled token ends the wait; the native
     // call cannot be stopped and runs on to its own timeout, its result dropped.

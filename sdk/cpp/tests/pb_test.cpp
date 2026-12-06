@@ -108,3 +108,46 @@ HEXLM_TEST(FromJsonRejectsWrongTypes) {
   HEXLM_CHECK(fresh.FromJson(v));
   HEXLM_CHECK(fresh.session_id.empty());
 }
+
+HEXLM_TEST(WaveP1MessagesRoundTripWireAndJson) {
+  pb::EntitlementLease lease;
+  lease.software_id = "Hex5d6e7f80";
+  lease.version_id = "vrATvKTH4U";
+  lease.end_user_id = "eu1";
+  lease.session_id = "se1";
+  lease.host_nonce = std::string("\x01\x02\x03\x04", 4);
+  lease.issued_at_ms = 1000;
+  lease.expires_at_ms = 2000;
+  lease.rights = pb::RightsSnapshot{};
+  lease.rights->feat_codes = {"pro"};
+  pb::EntitlementLease lease_back;
+  HEXLM_REQUIRE(pb::Parse(lease_back, pb::Serialize(lease)));
+  HEXLM_CHECK(lease_back.host_nonce == lease.host_nonce && lease_back.expires_at_ms == 2000);
+  pb::EntitlementLease lease_json;
+  HEXLM_REQUIRE(lease_json.FromJson(lease.ToJson()));
+  HEXLM_CHECK(pb::Serialize(lease_json) == pb::Serialize(lease));
+
+  pb::GraceGrant grant;
+  grant.software_id = "Hex5d6e7f80";
+  grant.version_id = "vrATvKTH4U";
+  grant.chain_id = "ch1";
+  grant.dog_id = "aabbcc";
+  grant.anchor_ms = 5000;
+  grant.grace_window_ms = 3600000;
+  pb::GraceGrant grant_back;
+  HEXLM_REQUIRE(pb::Parse(grant_back, pb::Serialize(grant)));
+  HEXLM_CHECK(grant_back.dog_id == "aabbcc" && grant_back.grace_window_ms == 3600000);
+
+  pb::FuncCallerClaims claims;
+  claims.software_id = "Hex5d6e7f80";
+  claims.version_id = "vrATvKTH4U";
+  claims.function_id = "fn1";
+  claims.end_user_id = "eu1";
+  claims.session_id = "se1";
+  claims.feat_codes = {"f1"};
+  claims.issued_at_ms = 10;
+  claims.expires_at_ms = 20;
+  pb::FuncCallerClaims claims_back;
+  HEXLM_REQUIRE(pb::Parse(claims_back, pb::Serialize(claims)));
+  HEXLM_CHECK(claims_back.function_id == "fn1" && claims_back.expires_at_ms == 20);
+}
