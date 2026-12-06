@@ -175,12 +175,21 @@ type Options struct {
 	Presence PresenceSink
 	// Requests hears of every daily request a session sends; nil hears nothing.
 	Requests RequestSink
+	// SessionDrift observes the client source address of verified heartbeat and daily frames; nil
+	// observes nothing.
+	SessionDrift SessionDriftSink
 	// RejectSigner signs rejection frames with the version Ed25519 key when a bootstrap or ended
 	// session identifies a known software line and version. Nil sends unsigned rejections.
 	RejectSigner func(ctx context.Context, appID, versionID string, headerSigned, bodyWithoutSig []byte) ([]byte, bool)
 	// GraceRefresher builds a fresh signed offline grace token on heartbeats for hardware-key
 	// chains with a nonzero grace window. Nil leaves HeartbeatResp without a grace grant.
 	GraceRefresher func(ctx context.Context, session termsession.Session, now time.Time) ([]byte, []byte)
+}
+
+// SessionDriftSink observes the client source of verified heartbeat and daily frames so the risk
+// engine can detect session IP drift or cross-province jumps after sign-in.
+type SessionDriftSink interface {
+	ObserveSessionSource(ctx context.Context, session termsession.Session, source string, now time.Time)
 }
 
 // RequestSink hears of a daily request a verified session sent, for the timing the risk engine

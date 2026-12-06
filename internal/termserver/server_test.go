@@ -843,6 +843,60 @@ func TestAuthenticatedRejectionsAndHeartbeatGraceRefresh(t *testing.T) {
 	require.False(t, unkRes.Authenticated)
 }
 
+type sessionDriftRecorder struct {
+	mu     sync.Mutex
+	events []struct {
+		sessionID string
+		source    string
+	}
+}
+
+func (r *sessionDriftRecorder) ObserveSessionSource(_ context.Context, session termsession.Session, source string, _ time.Time) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.events = append(r.events, struct {
+		sessionID string
+		source    string
+	}{sessionID: session.SessionID, source: source})
+}
+
+func TestSessionDriftObserverReceivesVerifiedHeartbeatAndDailySources(t *testing.T) {
+	drift := &sessionDriftRecorder{}
+	h := newHarness(t, func(opts *termserver.Options) { opts.SessionDrift = drift })
+	client := h.open("s-drift", func(s *termsession.Session) { s.IP = "198.51.100.1" })
+
+	hbReq, err := client.Heartbeat(h.now)
+	require.NoError(t, err)
+	status, frame := h.server.Serve(context.Background(), "2001:db8:abcd:1::42", bytes.NewReader(hbReq.Frame))
+	require.Equal(t, http.StatusOK, status)
+	res, err := client.ReadHeartbeat(hbReq, frame)
+	require.NoError(t, err)
+	require.Equal(t, termv1.Status_STATUS_SUCCESS, res.Status)
+
+	dailyReq, err := client.Daily(h.now, []byte("ping"), false)
+	require.NoError(t, err)
+	status, frame = h.server.Serve(context.Background(), "203.0.113.55", bytes.NewReader(dailyReq.Frame))
+	require.Equal(t, http.StatusOK, status)
+	res, err = client.ReadDaily(dailyReq, frame)
+	require.NoError(t, err)
+	require.Equal(t, termv1.Status_STATUS_SUCCESS, res.Status)
+
+	// Unauthenticated frames with a forged MAC must never reach the session drift observer.
+	forged, err := termclient.NewSession("s-drift", bytes.Repeat([]byte{1}, 32), bytes.Repeat([]byte{2}, 32))
+	require.NoError(t, err)
+	badReq, err := forged.Heartbeat(h.now)
+	require.NoError(t, err)
+	_, _ = h.server.Serve(context.Background(), "203.0.113.99", bytes.NewReader(badReq.Frame))
+
+	drift.mu.Lock()
+	defer drift.mu.Unlock()
+	require.Len(t, drift.events, 2)
+	require.Equal(t, "s-drift", drift.events[0].sessionID)
+	require.Equal(t, "2001:db8:abcd:1::/64", drift.events[0].source)
+	require.Equal(t, "s-drift", drift.events[1].sessionID)
+	require.Equal(t, "203.0.113.55", drift.events[1].source)
+}
+
 func hNow(ms int64) time.Time { return time.UnixMilli(ms) }
 
 func mustMarshal(t *testing.T, message proto.Message) []byte {

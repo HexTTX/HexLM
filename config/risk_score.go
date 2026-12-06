@@ -49,7 +49,7 @@ const (
 // DefaultRiskScore is the score table before any configuration.
 var DefaultRiskScore = RiskScoreConfig{
 	StartAccount: 100, StartHardKey: 90, StartOneCard: 80, StartTrial: 60,
-	ConcurrentDevice: 10, ReqPattern: 15, GeoJump: 5, LinkDensity: 5, PaymentRisk: 15,
+	ConcurrentDevice: 10, ReqPattern: 15, GeoJump: 5, LinkDensity: 15, PaymentRisk: 15,
 	NotifyBelow: 60, RestrictBelow: 40, DropBelow: 20, LevelShift: 10, CycleSeconds: DefaultRiskScoreCycleSeconds,
 }
 

@@ -28,6 +28,7 @@ var termFrameServer = sync.OnceValue(func() *termserver.Server {
 		Releases:       bootstrap,
 		Presence:       presenceSink{},
 		Requests:       requestSink{},
+		SessionDrift:   sessionDriftSink{},
 		RejectSigner:   bootstrap.SignReject,
 		GraceRefresher: bootstrap.RefreshGraceGrant,
 	})
@@ -55,6 +56,14 @@ type requestSink struct{}
 
 func (requestSink) Daily(_ context.Context, session termsession.Session, now time.Time) {
 	serviceProvider().Risk().ObserveDaily(session, now)
+}
+
+// sessionDriftSink hands the client source of verified heartbeat and daily frames to the risk
+// engine so session IP drift and cross-province jumps are caught after sign-in.
+type sessionDriftSink struct{}
+
+func (sessionDriftSink) ObserveSessionSource(_ context.Context, session termsession.Session, source string, now time.Time) {
+	serviceProvider().Risk().ObserveSessionSource(session, source, now)
 }
 
 // TermFrame serves POST /term, the one entry of the terminal protocol. Anything that can be

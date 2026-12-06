@@ -129,6 +129,9 @@ func (s *Server) heartbeat(x *exchange) []byte {
 	if s.opts.Presence != nil {
 		s.opts.Presence.Online(x.ctx, session, x.now)
 	}
+	if s.opts.SessionDrift != nil {
+		s.opts.SessionDrift.ObserveSessionSource(x.ctx, session, x.source, x.now)
+	}
 	// The hint rides on the session the heartbeat reads anyway; messages set and clear it.
 	var hint uint32
 	if touched.Hint {
@@ -189,6 +192,9 @@ func (s *Server) daily(x *exchange) []byte {
 	}
 	if s.opts.Requests != nil {
 		s.opts.Requests.Daily(x.ctx, session, x.now)
+	}
+	if s.opts.SessionDrift != nil {
+		s.opts.SessionDrift.ObserveSessionSource(x.ctx, session, x.source, x.now)
 	}
 
 	perMinute, burst := sessionRate(session, x.limits)
