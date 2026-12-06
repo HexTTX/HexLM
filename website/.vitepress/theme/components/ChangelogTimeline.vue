@@ -591,17 +591,7 @@ onBeforeUnmount(() => {
 }
 
 .cl-title-accent {
-  background: linear-gradient(115deg, #059669 0%, #10b981 50%, #0ea5e9 100%);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-}
-
-:global(.dark) .cl-title-accent {
-  background: linear-gradient(115deg, #34d399 0%, #10b981 48%, #38bdf8 100%);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
+  color: var(--hx-primary);
 }
 
 .cl-subtitle {
@@ -830,18 +820,17 @@ onBeforeUnmount(() => {
   display: block;
   margin-top: 0.9rem;
   padding: 0.56rem 0.9rem;
-  border-radius: 10px;
+  border-radius: 8px;
   text-align: center;
-  font-size: 0.86rem;
-  font-weight: 700;
+  font-size: 0.85rem;
+  font-weight: 600;
   text-decoration: none;
   color: #ffffff;
-  background: linear-gradient(135deg, #10b981 0%, #059669 100%);
-  box-shadow: 0 8px 20px -10px rgba(16, 185, 129, 0.75);
+  background: var(--hx-primary);
 }
 
 .cl-side-cta:hover {
-  filter: brightness(1.05);
+  background: var(--hx-primary-hover);
 }
 
 .cl-side-links {
@@ -875,12 +864,11 @@ onBeforeUnmount(() => {
 
 .cl-featured-card {
   display: grid;
-  grid-template-columns: 300px minmax(0, 1fr);
-  border-radius: 22px;
+  grid-template-columns: 290px minmax(0, 1fr);
+  border-radius: 16px;
   overflow: hidden;
-  border: 1px solid var(--hexlm-border-strong);
+  border: 1px solid var(--hexlm-border);
   background: var(--hexlm-surface);
-  box-shadow: 0 20px 50px -30px rgba(16, 185, 129, 0.28);
 }
 
 .cl-featured-left {
@@ -890,12 +878,8 @@ onBeforeUnmount(() => {
   justify-content: center;
   gap: 1.15rem;
   padding: 2.25rem 1.5rem;
-  background: linear-gradient(160deg, rgba(16, 185, 129, 0.1) 0%, rgba(14, 165, 233, 0.08) 100%);
+  background: var(--hexlm-surface-elevated);
   border-right: 1px solid var(--hexlm-border);
-}
-
-:global(.dark) .cl-featured-left {
-  background: linear-gradient(160deg, rgba(16, 185, 129, 0.14) 0%, rgba(6, 78, 59, 0.2) 100%);
 }
 
 .cl-version-marquee {
@@ -933,21 +917,11 @@ onBeforeUnmount(() => {
 .cl-corner.br { bottom: -4px; right: -4px; }
 
 .cl-version-giant {
-  font-size: 3.1rem;
-  font-weight: 900;
+  font-size: 3rem;
+  font-weight: 800;
   letter-spacing: -0.04em;
   line-height: 1;
-  background: linear-gradient(120deg, #0f172a 0%, #059669 58%, #0284c7 100%);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-}
-
-:global(.dark) .cl-version-giant {
-  background: linear-gradient(120deg, #ecfdf5 0%, #34d399 55%, #38bdf8 100%);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
+  color: var(--hexlm-ink);
 }
 
 .cl-featured-badges {

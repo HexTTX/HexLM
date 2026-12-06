@@ -8,10 +8,8 @@ async function copyText(key: string, text: string) {
     await navigator.clipboard.writeText(text)
     copiedField.value = key
     window.setTimeout(() => {
-      if (copiedField.value === key) {
-        copiedField.value = null
-      }
-    }, 1800)
+      if (copiedField.value === key) copiedField.value = null
+    }, 1600)
   } catch {
     copiedField.value = null
   }
@@ -19,76 +17,64 @@ async function copyText(key: string, text: string) {
 </script>
 
 <template>
-  <div class="demo-card">
-    <div class="demo-card-top">
-      <div class="demo-card-head">
-        <span class="demo-live-pill">
-          <span class="demo-live-dot" />
-          Official Live Sandbox · 运行中
-        </span>
-        <h2>在线演示控制台 · demo.hexlm.org</h2>
+  <div class="demo-panel">
+    <div class="demo-panel-head">
+      <div>
+        <div class="demo-status">
+          <span class="demo-dot" />
+          <span>在线沙箱运行中 · 每 6 小时自动还原</span>
+        </div>
+        <h2>demo.hexlm.org</h2>
         <p>
-          已预置完整商业软件线、多态授权身份、卡密批次、商城订单与 7 天全国/海外流量数据。
-          使用下方公开只读体验账号即可直接登录浏览全站模块，无需注册。
+          预置 2 条示范软件线、18 个多态身份、16 个卡密批次、14 条订单与 7 天模拟流量。
+          使用下方公开只读账号直接登录，无需注册。
         </p>
       </div>
-      <div class="demo-card-cta">
-        <a
-          class="demo-btn-launch"
-          href="https://demo.hexlm.org/login"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          立即打开演示控制台
-          <span aria-hidden="true">↗</span>
-        </a>
-        <span class="demo-reset-note">每 6 小时自动还原 · 支持多人同时登录</span>
-      </div>
+      <a
+        class="demo-launch"
+        href="https://demo.hexlm.org/login"
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        打开演示控制台 ↗
+      </a>
     </div>
 
-    <div class="demo-cred-grid">
-      <div class="demo-cred-item">
-        <span class="demo-cred-label">登录地址</span>
-        <div class="demo-cred-row">
+    <div class="demo-grid">
+      <div class="demo-cell">
+        <span class="demo-label">登录地址</span>
+        <div class="demo-val">
           <code>https://demo.hexlm.org/login</code>
-          <button
-            type="button"
-            class="demo-copy-btn"
-            @click="copyText('url', 'https://demo.hexlm.org/login')"
-          >
-            {{ copiedField === 'url' ? '已复制 ✓' : '复制' }}
+          <button type="button" @click="copyText('url', 'https://demo.hexlm.org/login')">
+            {{ copiedField === 'url' ? '已复制' : '复制' }}
           </button>
         </div>
       </div>
 
-      <div class="demo-cred-item">
-        <span class="demo-cred-label">体验账号</span>
-        <div class="demo-cred-row">
+      <div class="demo-cell">
+        <span class="demo-label">体验账号</span>
+        <div class="demo-val">
           <code>demo</code>
-          <button type="button" class="demo-copy-btn" @click="copyText('user', 'demo')">
-            {{ copiedField === 'user' ? '已复制 ✓' : '复制' }}
+          <button type="button" @click="copyText('user', 'demo')">
+            {{ copiedField === 'user' ? '已复制' : '复制' }}
           </button>
         </div>
       </div>
 
-      <div class="demo-cred-item">
-        <span class="demo-cred-label">体验密码</span>
-        <div class="demo-cred-row">
+      <div class="demo-cell">
+        <span class="demo-label">体验密码</span>
+        <div class="demo-val">
           <code>HexLM@Demo2026</code>
-          <button
-            type="button"
-            class="demo-copy-btn"
-            @click="copyText('pass', 'HexLM@Demo2026')"
-          >
-            {{ copiedField === 'pass' ? '已复制 ✓' : '复制' }}
+          <button type="button" @click="copyText('pass', 'HexLM@Demo2026')">
+            {{ copiedField === 'pass' ? '已复制' : '复制' }}
           </button>
         </div>
       </div>
 
-      <div class="demo-cred-item">
-        <span class="demo-cred-label">角色权限</span>
-        <div class="demo-cred-row">
-          <span class="demo-role-badge">readonly_ops · 全站只读</span>
+      <div class="demo-cell">
+        <span class="demo-label">角色权限</span>
+        <div class="demo-val">
+          <span class="demo-role">readonly_ops · 全站只读</span>
         </div>
       </div>
     </div>
@@ -96,173 +82,135 @@ async function copyText(key: string, text: string) {
 </template>
 
 <style scoped>
-.demo-card {
+.demo-panel {
   margin: 1.5rem 0 2rem;
-  padding: 1.65rem;
-  border-radius: 18px;
-  border: 1px solid var(--hexlm-border-strong);
-  background:
-    radial-gradient(640px 260px at 100% 0%, var(--hexlm-emerald-glow), transparent 62%),
-    var(--hexlm-surface-elevated);
-  box-shadow: 0 18px 44px -26px rgba(16, 185, 129, 0.35);
+  padding: 1.5rem;
+  border-radius: var(--hx-radius-lg);
+  border: 1px solid var(--hx-border);
+  background: var(--hx-surface);
 }
 
-.demo-card-top {
+.demo-panel-head {
   display: flex;
   flex-wrap: wrap;
-  justify-content: space-between;
   align-items: flex-start;
+  justify-content: space-between;
   gap: 1.25rem;
-  padding-bottom: 1.35rem;
-  border-bottom: 1px solid var(--hexlm-border);
+  padding-bottom: 1.25rem;
+  border-bottom: 1px solid var(--hx-border);
 }
 
-.demo-card-head {
+.demo-panel-head > div {
   max-width: 560px;
 }
 
-.demo-live-pill {
+.demo-status {
   display: inline-flex;
   align-items: center;
   gap: 0.45rem;
-  padding: 0.25rem 0.7rem;
-  border-radius: 999px;
-  font-size: 0.75rem;
-  font-weight: 600;
-  color: var(--vp-c-brand-1);
-  background: var(--vp-c-brand-soft);
-  border: 1px solid var(--hexlm-border);
+  font-size: 0.78rem;
+  color: var(--hx-ink-2);
 }
 
-.demo-live-dot {
+.demo-dot {
   width: 7px;
   height: 7px;
   border-radius: 999px;
-  background: #10b981;
-  box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.25);
+  background: var(--hx-primary);
 }
 
-.demo-card-head h2 {
-  margin: 0.75rem 0 0.45rem;
+.demo-panel-head h2 {
+  margin: 0.5rem 0 0.4rem;
   border: none;
   padding: 0;
-  font-size: 1.45rem;
-  font-weight: 700;
+  font-size: 1.35rem;
+  font-weight: 650;
   letter-spacing: -0.02em;
-  color: var(--hexlm-ink);
+  color: var(--hx-ink);
 }
 
-.demo-card-head p {
+.demo-panel-head p {
   margin: 0;
-  font-size: 0.94rem;
+  font-size: 0.9rem;
   line-height: 1.65;
-  color: var(--hexlm-ink-muted);
+  color: var(--hx-ink-2);
 }
 
-.demo-card-cta {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 0.5rem;
-}
-
-.demo-btn-launch {
+.demo-launch {
   display: inline-flex;
   align-items: center;
-  gap: 0.45rem;
-  padding: 0.72rem 1.35rem;
-  border-radius: 12px;
-  font-size: 0.94rem;
+  padding: 0.62rem 1.15rem;
+  border-radius: var(--hx-radius);
+  font-size: 0.9rem;
   font-weight: 600;
   text-decoration: none !important;
   color: #ffffff !important;
-  background: linear-gradient(135deg, #10b981 0%, #059669 100%);
-  box-shadow: 0 10px 26px -10px rgba(16, 185, 129, 0.75);
-  transition: transform 0.16s ease, box-shadow 0.16s ease;
+  background: var(--hx-primary);
+  transition: background 150ms ease;
 }
 
-.demo-btn-launch:hover {
-  transform: translateY(-1px);
-  box-shadow: 0 14px 30px -10px rgba(16, 185, 129, 0.9);
+.demo-launch:hover {
+  background: var(--hx-primary-hover);
 }
 
-.demo-reset-note {
-  font-size: 0.78rem;
-  color: var(--hexlm-ink-muted);
-}
-
-.demo-cred-grid {
-  margin-top: 1.25rem;
+.demo-grid {
+  margin-top: 1.1rem;
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
-  gap: 0.85rem;
+  gap: 0.75rem;
 }
 
-.demo-cred-item {
-  padding: 0.8rem 0.95rem;
-  border-radius: 12px;
-  border: 1px solid var(--hexlm-border);
-  background: var(--hexlm-surface);
+.demo-cell {
+  padding: 0.75rem 0.9rem;
+  border-radius: var(--hx-radius);
+  border: 1px solid var(--hx-border);
+  background: var(--hx-card);
 }
 
-.demo-cred-label {
+.demo-label {
   display: block;
   font-size: 0.72rem;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--hexlm-ink-muted);
-  margin-bottom: 0.4rem;
+  font-weight: 500;
+  color: var(--hx-ink-3);
+  margin-bottom: 0.35rem;
 }
 
-.demo-cred-row {
+.demo-val {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 0.5rem;
 }
 
-.demo-cred-row code {
-  font-size: 0.86rem;
+.demo-val code {
+  font-size: 0.84rem;
   font-weight: 600;
-  color: var(--hexlm-ink);
+  color: var(--hx-ink);
   background: transparent;
   padding: 0;
   word-break: break-all;
 }
 
-.demo-copy-btn {
+.demo-val button {
   flex-shrink: 0;
-  padding: 0.22rem 0.58rem;
-  border-radius: 7px;
-  font-size: 0.75rem;
-  font-weight: 600;
-  color: var(--vp-c-brand-1);
-  background: var(--vp-c-brand-soft);
-  border: 1px solid var(--hexlm-border);
+  padding: 0.18rem 0.52rem;
+  border-radius: var(--hx-radius-sm);
+  font-size: 0.74rem;
+  font-weight: 500;
+  color: var(--hx-ink-2);
+  background: var(--hx-surface);
+  border: 1px solid var(--hx-border);
   cursor: pointer;
-  transition: background 0.15s ease, border-color 0.15s ease;
 }
 
-.demo-copy-btn:hover {
-  border-color: var(--hexlm-border-strong);
+.demo-val button:hover {
+  color: var(--hx-ink);
+  border-color: var(--hx-border-hover);
 }
 
-.demo-role-badge {
-  display: inline-flex;
-  align-items: center;
-  padding: 0.2rem 0.55rem;
-  border-radius: 7px;
-  font-size: 0.8rem;
+.demo-role {
+  font-size: 0.82rem;
   font-weight: 600;
-  color: var(--vp-c-brand-1);
-  background: var(--vp-c-brand-soft);
-}
-
-@media (max-width: 640px) {
-  .demo-card-cta {
-    align-items: flex-start;
-    width: 100%;
-  }
+  color: var(--hx-primary);
 }
 </style>

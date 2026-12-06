@@ -1,92 +1,105 @@
-/* HexLM Brand Design System — Emerald Flame on Obsidian Carbon */
+/* HexLM Website Theme — Directly aligned with frontend/src/theme-palettes.css (theme-default) */
 
 :root {
-  --vp-c-brand-1: #059669;
-  --vp-c-brand-2: #047857;
+  /* HexLM signature emerald accent: hsl(160 84% 33%) */
+  --vp-c-brand-1: #0d9b6a;
+  --vp-c-brand-2: #0a7f56;
   --vp-c-brand-3: #10b981;
-  --vp-c-brand-soft: rgba(16, 185, 129, 0.12);
+  --vp-c-brand-soft: rgba(13, 155, 106, 0.1);
 
-  --hexlm-emerald: #10b981;
-  --hexlm-emerald-strong: #059669;
-  --hexlm-emerald-glow: rgba(16, 185, 129, 0.22);
-  --hexlm-surface: #ffffff;
-  --hexlm-surface-elevated: #f5faf7;
-  --hexlm-surface-subtle: #edf6f1;
-  --hexlm-border: rgba(5, 150, 105, 0.16);
-  --hexlm-border-strong: rgba(5, 150, 105, 0.34);
-  --hexlm-ink: #0a1410;
-  --hexlm-ink-muted: #4b6157;
-  --hexlm-code-bg: #0b120f;
+  /* Calm, flat neutral console surfaces */
+  --vp-c-bg: #ffffff;
+  --vp-c-bg-alt: #f7f7f7;
+  --vp-c-bg-elv: #ffffff;
+  --vp-c-bg-soft: #f7f7f7;
+  --vp-c-border: #e0e0e0;
+  --vp-c-divider: #e8e8e8;
+  --vp-c-gutter: #ededed;
 
-  /* Origin Story SVG Light Palette */
-  --os-surface-strong: #cbd5e1;
-  --os-card-fill: #ffffff;
-  --os-muted-bar: #e2e8f0;
-  --os-figure-fill: #334155;
-  --os-hand-fill: #eefbf5;
-  --os-axis-stroke: #cbd5e1;
-  --os-caption-fill: #64748b;
-  --os-label-warn: #c2410c;
-  --os-label-danger: #dc2626;
-  --os-danger-bg: #fef2f2;
-  --os-danger-stroke: #fca5a5;
+  --hx-bg: #ffffff;
+  --hx-surface: #f7f7f7;
+  --hx-surface-2: #efefef;
+  --hx-card: #ffffff;
+  --hx-border: #e2e2e2;
+  --hx-border-hover: #c9c9c9;
+  --hx-ink: #131a2a;
+  --hx-ink-2: #4b5563;
+  --hx-ink-3: #737373;
+  --hx-primary: #0d9b6a;
+  --hx-primary-hover: #0a8258;
+  --hx-primary-soft: rgba(13, 155, 106, 0.1);
+  --hx-code-bg: #171717;
+  --hx-radius-sm: 6px;
+  --hx-radius: 10px;
+  --hx-radius-lg: 14px;
+  --hx-ease: cubic-bezier(0.32, 0.72, 0, 1);
 }
 
 .dark {
-  --vp-c-bg: #070b09;
-  --vp-c-bg-alt: #0b110e;
-  --vp-c-bg-elv: #0f1713;
-  --vp-c-bg-soft: #111a16;
-  --vp-c-border: rgba(16, 185, 129, 0.14);
-  --vp-c-divider: rgba(255, 255, 255, 0.08);
-  --vp-c-gutter: rgba(255, 255, 255, 0.06);
+  /* HexLM dark theme-default neutral carbon: hsl(0 0% 13%) / hsl(0 0% 9%) / hsl(0 0% 22%) */
+  --vp-c-bg: #141414;
+  --vp-c-bg-alt: #1a1a1a;
+  --vp-c-bg-elv: #1c1c1c;
+  --vp-c-bg-soft: #1f1f1f;
+  --vp-c-border: #2e2e2e;
+  --vp-c-divider: #262626;
+  --vp-c-gutter: #242424;
 
-  --vp-c-brand-1: #34d399;
-  --vp-c-brand-2: #10b981;
-  --vp-c-brand-3: #059669;
-  --vp-c-brand-soft: rgba(16, 185, 129, 0.14);
+  --vp-c-brand-1: #10b981;
+  --vp-c-brand-2: #0ea572;
+  --vp-c-brand-3: #34d399;
+  --vp-c-brand-soft: rgba(16, 185, 129, 0.13);
 
-  --hexlm-emerald: #34d399;
-  --hexlm-emerald-strong: #10b981;
-  --hexlm-emerald-glow: rgba(16, 185, 129, 0.28);
-  --hexlm-surface: #0b120f;
-  --hexlm-surface-elevated: #0f1814;
-  --hexlm-surface-subtle: #14211b;
-  --hexlm-border: rgba(52, 211, 153, 0.14);
-  --hexlm-border-strong: rgba(52, 211, 153, 0.34);
-  --hexlm-ink: #ecfdf5;
-  --hexlm-ink-muted: #93afa1;
-  --hexlm-code-bg: #060a08;
-
-  /* Origin Story SVG Dark Palette */
-  --os-surface-strong: #26352e;
-  --os-card-fill: #0d1612;
-  --os-muted-bar: #1d2d26;
-  --os-figure-fill: #5a7a6b;
-  --os-hand-fill: #13281f;
-  --os-axis-stroke: #293c33;
-  --os-caption-fill: #8fa99b;
-  --os-label-warn: #fb923c;
-  --os-label-danger: #f87171;
-  --os-danger-bg: rgba(239, 68, 68, 0.14);
-  --os-danger-stroke: rgba(248, 113, 113, 0.4);
+  --hx-bg: #141414;
+  --hx-surface: #1b1b1b;
+  --hx-surface-2: #242424;
+  --hx-card: #181818;
+  --hx-border: #2c2c2c;
+  --hx-border-hover: #3d3d3d;
+  --hx-ink: #f0f0f0;
+  --hx-ink-2: #a8a8a8;
+  --hx-ink-3: #7a7a7a;
+  --hx-primary: #10b981;
+  --hx-primary-hover: #0ea572;
+  --hx-primary-soft: rgba(16, 185, 129, 0.14);
+  --hx-code-bg: #111111;
 }
 
-/* Refine VitePress navbar glass aesthetic */
+/* Keep legacy variable aliases mapped cleanly for ChangelogTimeline & inner components */
+:root {
+  --hexlm-emerald: var(--hx-primary);
+  --hexlm-emerald-strong: var(--hx-primary-hover);
+  --hexlm-emerald-glow: var(--hx-primary-soft);
+  --hexlm-surface: var(--hx-card);
+  --hexlm-surface-elevated: var(--hx-surface);
+  --hexlm-surface-subtle: var(--hx-surface-2);
+  --hexlm-border: var(--hx-border);
+  --hexlm-border-strong: var(--hx-border-hover);
+  --hexlm-ink: var(--hx-ink);
+  --hexlm-ink-muted: var(--hx-ink-2);
+  --hexlm-code-bg: var(--hx-code-bg);
+}
+
+/* Calm, restrained navbar matching HexLM console chrome */
 .VPNavBar {
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
+  border-bottom: 1px solid var(--hx-border);
+  background-color: var(--hx-bg);
 }
 
-.dark .VPNavBar:not(.home.top) {
-  background-color: rgba(7, 11, 9, 0.82);
+.VPNavBar.home.top {
+  background-color: var(--hx-bg);
 }
 
 .VPNavBarTitle .logo {
-  height: 26px;
+  height: 24px;
 }
 
-/* Clean docs tables & code blocks */
+.VPNavBarTitle .title {
+  font-weight: 650;
+  letter-spacing: -0.015em;
+}
+
+/* Crisp docs tables & links */
 .vp-doc table {
   display: table;
   width: 100%;
@@ -100,7 +113,7 @@
   text-underline-offset: 3px;
 }
 
-/* Full-bleed custom home & changelog layout reset */
+/* Full-width custom page layouts */
 .hexlm-home-page .VPPage,
 .hexlm-changelog-page .VPPage {
   padding: 0;
